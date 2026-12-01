@@ -141,6 +141,11 @@ Type DataBase = Object
   Procedure DBOpenRead;                {Open existing database read only}
   Procedure OpenFile(RO: Boolean);     {Internal use}
   Function  IsReadOnly: Boolean;       {Opened with DBOpenRead}
+  Procedure SetProductionIndex(On: Boolean);   {Header byte 28, bit 0: a structural CDX / production MDX or NSX with the table's name exists}
+  Function  HasProductionIndex: Boolean;
+  Function  IsProductionName(IndexName: String): Boolean;  {Does the index file name (path and extension ignored) equal the table's?}
+  Function  MarkProductionIndex(IndexName: String): Boolean;  {Set the flag if IndexName is the table's name and the table can be written; True if set}
+  Function  TableFlags: Byte;          {Header byte 28: 1 production index, 2 memo file, 4 database container}
   Procedure AddField(Nm: String; Tp: Char; Lg: Byte; Dec: Byte); {Internal use}
   Procedure AddCharField(Nm: String; Lg: Byte); {Add character field to struct}
   Procedure AddDateField(Nm: String);  {Add date field to structure}
@@ -2355,6 +2360,96 @@ Procedure Database.DBOpenRead;
 Function Database.IsReadOnly: Boolean;
   Begin
   IsReadOnly := DB^.ReadOnly;
+  End;
+
+
+{Bit 0 of header byte 28 tells dBase and FoxPro that a production index (a structural CDX, or a
+ production MDX) belongs to the table; the other bits (2 = memo file, 4 = database container) are
+ left as they are.  Written at once, not only when the table is closed.}
+Procedure Database.SetProductionIndex(On: Boolean);
+  Var
+    B: Byte;
+
+  Begin
+  DBError := 0;
+  If Not DB^.Opened Then
+    DBError := 1210
+  Else
+    If DB^.ReadOnly Then
+      DBError := 1090
+    Else
+      If DB^.Level2 Then
+        DBError := 1050                      {dBase II headers have no such byte}
+      Else
+        Begin
+        B := DB^.DBHdr.Rsvd[28];
+        If On Then
+          B := B Or 1
+        Else
+          B := B And $FE;
+        DB^.DBHdr.Rsvd[28] := B;
+        Seek(DB^.DBFile, 28);
+        DBError := IoResult;
+        If DBError = 0 Then
+          Begin
+          BlockWrite(DB^.DBFile, B, 1);
+          DBError := IoResult;
+          End;
+        End;
+  End;
+
+
+Function Database.HasProductionIndex: Boolean;
+  Begin
+  HasProductionIndex := DB^.Opened and Not DB^.Level2 and ((DB^.DBHdr.Rsvd[28] And 1) <> 0);
+  End;
+
+
+Function Database.TableFlags: Byte;
+  Begin
+  If DB^.Opened and Not DB^.Level2 Then
+    TableFlags := DB^.DBHdr.Rsvd[28]
+  Else
+    TableFlags := 0;
+  End;
+
+
+{the name of a file without its folder and extension, in capitals}
+Function BaseOfName(S: String): String;
+  Var
+    i, Start, Stop: Word;
+    R: String;
+
+  Begin
+  Start := 1;
+  For i := 1 to Length(S) Do
+    If (S[i] = '/') or (S[i] = '\') or (S[i] = ':') Then
+      Start := i + 1;
+  Stop := Length(S);
+  For i := Start to Length(S) Do
+    If S[i] = '.' Then
+      Stop := i - 1;
+  R := '';
+  For i := Start to Stop Do
+    R := R + UpCase(S[i]);
+  BaseOfName := R;
+  End;
+
+
+Function Database.IsProductionName(IndexName: String): Boolean;
+  Begin
+  IsProductionName := (BaseOfName(IndexName) <> '') and (BaseOfName(IndexName) = BaseOfName(DB^.Name));
+  End;
+
+
+Function Database.MarkProductionIndex(IndexName: String): Boolean;
+  Begin
+  MarkProductionIndex := False;
+  If DB^.Opened and Not DB^.ReadOnly and Not DB^.Level2 and IsProductionName(IndexName) Then
+    Begin
+    SetProductionIndex(True);
+    MarkProductionIndex := (DBError = 0);
+    End;
   End;
 
 

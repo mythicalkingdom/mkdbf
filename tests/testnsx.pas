@@ -829,6 +829,69 @@ Procedure TestHarbourEdit(Dir: String);
     If CopyFile('TESTNSX_HE.NSX', 'testnsx_keep_he_end.NSX') Then;
   End;
 
+Function RawByte28(Nm: String): Integer;
+  Var
+    F: File;
+    B: Byte;
+    N: Word;
+
+  Begin
+  RawByte28 := -1;
+  Assign(F, Nm);
+  FileMode := fmReadOnly + fmDenyNone;
+  Reset(F, 1);
+  If IoResult <> 0 Then
+    Exit;
+  Seek(F, 28);
+  BlockRead(F, B, 1, N);
+  If (IoResult = 0) and (N = 1) Then
+    RawByte28 := B;
+  Close(F);
+  If IoResult <> 0 Then;
+  End;
+
+Procedure TestProductionFlag(Dir: String);
+  Var
+    DB: DataBase;
+    W: Nsxw;
+
+  Begin
+  WriteLn('writer: DBF header byte 28 (production index flag)');
+  If Not CopyFile(Dir + '/num_nsx.dbf', 'tfn.dbf') Then
+    Begin
+    Check(False, 'copy num_nsx.dbf');
+    Exit;
+    End;
+  DB.Init('tfn');
+  DB.DBOpen;
+  DB.SetProductionIndex(False);
+  Check(RawByte28('tfn.dbf') = 0, 'flag cleared in the copy');
+  W.Init('OTHER');
+  W.AddTag('C1', 'c1', 0);
+  W.Build(DB);
+  Check((W.WError = 0) and Not W.TableFlagged and (RawByte28('tfn.dbf') = 0), 'an NSX with another name leaves the table alone');
+  W.Done;
+  W.Init('TFN');
+  W.AddTag('C1', 'c1', 0);
+  W.Build(DB);
+  Check((W.WError = 0) and W.TableFlagged, 'the production NSX marks the table, error ' + Long2Str(W.WError));
+  Check(RawByte28('tfn.dbf') = 1, 'byte 28 in the file is ' + Long2Str(RawByte28('tfn.dbf')));
+  W.Done;
+  DB.Done;
+  DB.Init('tfn');
+  DB.DBOpen;
+  DB.SetProductionIndex(False);
+  DB.Done;
+  DB.Init('tfn');
+  DB.DBOpenRead;
+  W.Init('TFN');
+  W.AddTag('C1', 'c1', 0);
+  W.Build(DB);
+  Check((W.WError = 0) and Not W.TableFlagged and (RawByte28('tfn.dbf') = 0), 'a read only table is not marked, and Build succeeds');
+  W.Done;
+  DB.Done;
+  End;
+
 Procedure TestWriterErrors;
   Var
     DB: DataBase;
@@ -949,6 +1012,7 @@ Begin
   TestEdit(3);
   If FileExist(Dir + '/bigsx.nsx') Then
     TestHarbourEdit(Dir);
+  TestProductionFlag(Dir);
   TestWriterErrors;
   WriteLn;
   WriteLn(Passed, ' passed, ', Failed, ' failed');

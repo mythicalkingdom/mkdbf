@@ -24,8 +24,9 @@ Unit MKCDXW;
      DBF, and an independent Python decoder (tests/cdxcheck.py) accepts it.
      NOT checked: that FoxPro itself opens these files.  Header fields whose
      meaning is not known (the statistics words at 16..31 of a tag header) are
-     written as zero.  Descending tags are not written.  Also remember that a
-     table with a structural CDX has byte 28 of its DBF header set to 1.
+     written as zero.  Descending tags are not written.  A table with a structural
+     CDX has byte 28 of its DBF header set to 1: Build does that (see TableFlagged) when
+     the table was opened for writing and the CDX has the table's name.
 }
 
 Interface
@@ -58,6 +59,7 @@ Type
   Cdxw = Object
     W: ^CdxwRecType;
     CwError: Word;
+    TableFlagged: Boolean;        {the DBF header's production index flag was set by Build}
     Procedure Init(Nm: String);
     Procedure Done;
     Procedure AddTag(Nm, KeyExpr, ForExpr: String; KeyLen: Word; Unique: Boolean);
@@ -646,6 +648,7 @@ Procedure Cdxw.Build(Var DB: DataBase);
 
   Begin
   CwError := 0;
+  TableFlagged := False;
   If W^.NumTags < 1 Then
     Begin
     CwError := 1173;
@@ -728,6 +731,8 @@ Procedure Cdxw.Build(Var DB: DataBase);
     CwError := IoResult
   Else
     If IoResult <> 0 Then;
+  If CwError = 0 Then
+    TableFlagged := DB.MarkProductionIndex(W^.CdxName);
   End;
 
 

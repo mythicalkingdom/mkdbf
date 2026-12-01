@@ -1164,6 +1164,72 @@ Procedure TestRealEdit(Dir, Name: String);
     If CopyFile('TESTMDX_REAL.MDX', 'testmdx_keep_ed' + Name + '.MDX') Then;
   End;
 
+Function RawByte28(Nm: String): Integer;
+  Var
+    F: File;
+    B: Byte;
+    N: Word;
+
+  Begin
+  RawByte28 := -1;
+  Assign(F, Nm);
+  FileMode := fmReadOnly + fmDenyNone;
+  Reset(F, 1);
+  If IoResult <> 0 Then
+    Exit;
+  Seek(F, 28);
+  BlockRead(F, B, 1, N);
+  If (IoResult = 0) and (N = 1) Then
+    RawByte28 := B;
+  Close(F);
+  If IoResult <> 0 Then;
+  End;
+
+Procedure TestProductionFlag(Dir: String);
+  Var
+    DB: DataBase;
+    W: Mdxw;
+
+  Begin
+  WriteLn('writer: DBF header byte 28 (production index flag)');
+  If Not CopyFile(Dir + '/engineer.dbf', 'tfm.dbf') Then
+    Begin
+    Check(False, 'copy engineer.dbf');
+    Exit;
+    End;
+  DB.Init('tfm');
+  DB.DBOpen;
+  DB.SetProductionIndex(False);
+  Check(RawByte28('tfm.dbf') = 0, 'flag cleared in the copy');
+  {an index with another name does not mark the table}
+  W.Init('OTHER');
+  W.AddTag('LAST', 'lastname', 0);
+  W.Build(DB);
+  Check((W.WError = 0) and Not W.TableFlagged and (RawByte28('tfm.dbf') = 0), 'an MDX with another name leaves the table alone');
+  W.Done;
+  {the table's own name: production index}
+  W.Init('TFM');
+  W.AddTag('LAST', 'lastname', 0);
+  W.Build(DB);
+  Check((W.WError = 0) and W.TableFlagged, 'the production MDX marks the table, error ' + Long2Str(W.WError));
+  Check(RawByte28('tfm.dbf') = 1, 'byte 28 in the file is ' + Long2Str(RawByte28('tfm.dbf')));
+  W.Done;
+  DB.Done;
+  {a table opened read only cannot be marked, and that is no error}
+  DB.Init('tfm');
+  DB.DBOpen;
+  DB.SetProductionIndex(False);
+  DB.Done;
+  DB.Init('tfm');
+  DB.DBOpenRead;
+  W.Init('TFM');
+  W.AddTag('LAST', 'lastname', 0);
+  W.Build(DB);
+  Check((W.WError = 0) and Not W.TableFlagged and (RawByte28('tfm.dbf') = 0), 'a read only table is not marked, and Build succeeds');
+  W.Done;
+  DB.Done;
+  End;
+
 Procedure TestWriterErrors;
   Var
     DB: DataBase;
@@ -1268,6 +1334,7 @@ Begin
   TestEdit(2);
   TestRealEdit(RealDir, 'qaid');
   TestRealEdit(RealDir, 'engineer');
+  TestProductionFlag(RealDir);
   TestWriterErrors;
   TestErrors(RealDir);
   WriteLn(Passed, ' passed, ', Failed, ' failed');

@@ -23,6 +23,10 @@ Unit MKNSXW;
      moves up instead), as the format description asks.  Branch pages may end up with
      fewer keys than they could hold.
 
+     A table with a production NSX has byte 28 of its DBF header set to 1 (Harbour does
+     this and opens such an index with the table): Build does that (see TableFlagged) when
+     the table was opened for writing and the NSX has the table's name.
+
      What is checked: files written for the Harbour-made tables are read back by
      MKNSX key for key, pass tests/nsxcheck.py, and are opened by Harbour 3.0.0
      (tests/harbour/open_nsx.prg).  NOT checked: that Six itself opens them.
@@ -57,6 +61,7 @@ Type
   Nsxw = Object
     W: ^NsxwRecType;
     WError: Word;
+    TableFlagged: Boolean;        {the DBF header's production index flag was set by Build}
     Procedure Init(Nm: String);
     Procedure Done;
     Procedure AddTag(Nm, KeyExpr: String; KeyLen: Word);
@@ -599,6 +604,7 @@ Procedure Nsxw.Build(Var DB: DataBase);
 
   Begin
   WError := 0;
+  TableFlagged := False;
   If W^.NumTags < 1 Then
     Begin
     WError := 1173;
@@ -657,6 +663,8 @@ Procedure Nsxw.Build(Var DB: DataBase);
   E := IoResult;
   If (E <> 0) and (WError = 0) Then
     WError := E;
+  If WError = 0 Then
+    TableFlagged := DB.MarkProductionIndex(W^.NsxName);
   End;
 
 End.

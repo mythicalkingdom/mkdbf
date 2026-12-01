@@ -46,8 +46,10 @@ Roughly in the order we mean to do them.
 - [ ] Decode the other field types instead of returning raw bytes: `I`, `Y`, `T`, `@`, `B`,
   `V`, `O`; and read numbers with decimals (`GetNumField` still gives whole numbers only).
 - [ ] Create Visual FoxPro and dBase Level 7 tables (only dBase II and III are written).
-- [ ] Set byte 28 of the DBF header (production index flag) when a structural CDX or
-  production MDX is written.
+- [x] Byte 28 of the DBF header (production index flag): `SetProductionIndex`, and set by the CDX,
+  MDX and NSX writers when the table is writable and the index has its name. Still open: clearing
+  it when a production index is deleted (nothing deletes indexes yet), bit 2 (database container)
+  and bit 1 (memo file) are only kept, not set (no memo support yet).
 - [ ] Records larger than 4000 bytes.
 
 ## Housekeeping

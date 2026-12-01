@@ -1022,6 +1022,69 @@ Procedure TestEdit(Mode: Word);
   DB.Done;
   End;
 
+Function RawByte28(Nm: String): Integer;
+  Var
+    F: File;
+    B: Byte;
+    N: Word;
+
+  Begin
+  RawByte28 := -1;
+  Assign(F, Nm);
+  FileMode := fmReadOnly + fmDenyNone;
+  Reset(F, 1);
+  If IoResult <> 0 Then
+    Exit;
+  Seek(F, 28);
+  BlockRead(F, B, 1, N);
+  If (IoResult = 0) and (N = 1) Then
+    RawByte28 := B;
+  Close(F);
+  If IoResult <> 0 Then;
+  End;
+
+Procedure TestProductionFlag(Dir: String);
+  Var
+    DB: DataBase;
+    W: Cdxw;
+
+  Begin
+  WriteLn('writer: DBF header byte 28 (production index flag), memo bit kept');
+  If Not CopyFile(Dir + '/foxprodb/calls.dbf', 'tfc.dbf') Then
+    Begin
+    Check(False, 'copy calls.dbf');
+    Exit;
+    End;
+  DB.Init('tfc');
+  DB.DBOpen;
+  DB.SetProductionIndex(False);
+  Check(RawByte28('tfc.dbf') = 2, 'flag cleared in the copy, the memo bit stays');
+  W.Init('OTHER');
+  W.AddTag('ID', 'call_id', '', 0, False);
+  W.Build(DB);
+  Check((W.CwError = 0) and Not W.TableFlagged and (RawByte28('tfc.dbf') = 2), 'a CDX with another name leaves the table alone, error ' + Long2Str(W.CwError));
+  W.Done;
+  W.Init('TFC');
+  W.AddTag('ID', 'call_id', '', 0, False);
+  W.Build(DB);
+  Check((W.CwError = 0) and W.TableFlagged, 'the structural CDX marks the table, error ' + Long2Str(W.CwError));
+  Check(RawByte28('tfc.dbf') = 3, 'byte 28 in the file is ' + Long2Str(RawByte28('tfc.dbf')) + ', expected 3 (index and memo)');
+  W.Done;
+  DB.Done;
+  DB.Init('tfc');
+  DB.DBOpen;
+  DB.SetProductionIndex(False);
+  DB.Done;
+  DB.Init('tfc');
+  DB.DBOpenRead;
+  W.Init('TFC');
+  W.AddTag('ID', 'call_id', '', 0, False);
+  W.Build(DB);
+  Check((W.CwError = 0) and Not W.TableFlagged and (RawByte28('tfc.dbf') = 2), 'a read only table is not marked, and Build succeeds');
+  W.Done;
+  DB.Done;
+  End;
+
 Procedure TestErrors(Dir: String);
   Var
     X: Cdx;
@@ -1108,6 +1171,8 @@ Begin
     TestHarbourNum(RealDir);
     TestWriter(RealDir, 'harbour/num_cdx', Keep);
     End;
+  If FileExist(RealDir + '/foxprodb/calls.dbf') Then
+    TestProductionFlag(RealDir);
   EdBuild := Keep;
   TestEdit(1);
   TestEdit(2);

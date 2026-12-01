@@ -315,6 +315,105 @@ Procedure TestVFP;
     End;
   End;
 
+{byte 28 of a DBF file, read behind the library's back}
+Function RawByte28(Nm: String): Integer;
+  Var
+    F: File;
+    B: Byte;
+    N: Word;
+
+  Begin
+  RawByte28 := -1;
+  Assign(F, Nm);
+  FileMode := fmReadOnly + fmDenyNone;
+  Reset(F, 1);
+  If IoResult <> 0 Then
+    Exit;
+  Seek(F, 28);
+  BlockRead(F, B, 1, N);
+  If (IoResult = 0) and (N = 1) Then
+    RawByte28 := B;
+  Close(F);
+  If IoResult <> 0 Then;
+  End;
+
+Procedure TestProductionFlag;
+  Var
+    DB: DataBase;
+    Ok: Boolean;
+
+  Begin
+  WriteLn('header byte 28: production index flag');
+  {real files: engineer has a production MDX, calls has a CDX and a memo file}
+  If OpenDB(DB, 'Data/engineer') Then
+    Begin
+    Check(DB.HasProductionIndex and (DB.TableFlags = 1), 'engineer: flag set, flags ' + Long2Str(DB.TableFlags));
+    DB.SetProductionIndex(False);
+    Check(DB.DBError = 1090, 'read only table refuses the flag, error ' + Long2Str(DB.DBError));
+    Check(Not DB.MarkProductionIndex('engineer'), 'read only table is not marked');
+    DB.Done;
+    End;
+  If FileExist(Dir + '/cdx/foxprodb/calls.dbf') Then
+    Begin
+    If OpenDB(DB, 'cdx/foxprodb/calls') Then
+      Begin
+      Check(DB.TableFlags = 3, 'calls: production index and memo, flags ' + Long2Str(DB.TableFlags));
+      DB.Done;
+      End;
+    {the memo bit stays when the flag is changed on a copy}
+    If CopyFile(Dir + '/cdx/foxprodb/calls.dbf', 'tflag_calls.dbf') Then
+      Begin
+      DB.Init('tflag_calls');
+      DB.DBOpen;
+      Check(DB.DBError = 0, 'copy of calls opens for writing, error ' + Long2Str(DB.DBError));
+      DB.SetProductionIndex(False);
+      Check((DB.DBError = 0) and Not DB.HasProductionIndex and (DB.TableFlags = 2), 'flag cleared, memo bit kept: ' + Long2Str(DB.TableFlags));
+      Check(RawByte28('tflag_calls.dbf') = 2, 'byte 28 in the file is ' + Long2Str(RawByte28('tflag_calls.dbf')) + ', expected 2');
+      Check(Not DB.IsProductionName('other'), 'another name is not the production name');
+      Check(Not DB.MarkProductionIndex('tflag_other.cdx'), 'an index with another name does not mark the table');
+      Check(RawByte28('tflag_calls.dbf') = 2, 'still 2');
+      Check(DB.IsProductionName('somewhere/else/TFLAG_CALLS.CDX'), 'folder, extension and case do not matter');
+      Check(DB.MarkProductionIndex('somewhere/TFLAG_CALLS.CDX'), 'an index with the table''s name marks it');
+      Check(RawByte28('tflag_calls.dbf') = 3, 'byte 28 in the file is ' + Long2Str(RawByte28('tflag_calls.dbf')) + ', expected 3');
+      DB.Done;
+      DB.Init('tflag_calls');
+      DB.DBOpenRead;
+      Check(DB.HasProductionIndex and (DB.TableFlags = 3), 'flag is there after reopening');
+      DB.Done;
+      End;
+    End;
+  {a table made here: no flag, then flag, then none}
+  DB.Init('tflag_new');
+  DB.AddCharField('NAME', 10);
+  DB.DBCreate;
+  Check(DB.DBError = 0, 'new table, error ' + Long2Str(DB.DBError));
+  Check((DB.TableFlags = 0) and Not DB.HasProductionIndex, 'a new table has no flag');
+  DB.SetProductionIndex(True);
+  Check((DB.DBError = 0) and DB.HasProductionIndex, 'flag set, error ' + Long2Str(DB.DBError));
+  Check(RawByte28('tflag_new.dbf') = 1, 'the file has byte 28 = 1 at once, not only on closing');
+  DB.ClearRecord;
+  DB.PutField(1, 'abc');
+  DB.AppendRecord;
+  DB.Done;
+  DB.Init('tflag_new');
+  DB.DBOpen;
+  Check(DB.HasProductionIndex and (DB.NumberOfRecords = 1), 'flag and record survive closing and opening');
+  DB.SetProductionIndex(False);
+  Check((DB.DBError = 0) and (DB.TableFlags = 0), 'flag cleared');
+  DB.Done;
+  Check(RawByte28('tflag_new.dbf') = 0, 'cleared in the file');
+  {dBase II has no such byte}
+  If CopyFile(Dir + '/dbase_02.dbf', 'tflag_02.dbf') Then
+    Begin
+    DB.Init('tflag_02');
+    DB.DBOpen;
+    DB.SetProductionIndex(True);
+    Check(DB.DBError = 1050, 'dBase II refuses the flag, error ' + Long2Str(DB.DBError));
+    Check(Not DB.HasProductionIndex, 'dBase II never has the flag');
+    DB.Done;
+    End;
+  End;
+
 Procedure TestEngineer;
   Const
     Last: Array[1..6] of String[8] = ('Kolosky', 'McGee', 'Kay', 'Smith', 'Smith', 'jones');
@@ -408,6 +507,7 @@ Begin
   TestVFP;
   TestEngineer;
   TestQaid;
+  TestProductionFlag;
   WriteLn(Passed, ' passed, ', Failed, ' failed');
   If Failed > 0 Then
     Halt(1);

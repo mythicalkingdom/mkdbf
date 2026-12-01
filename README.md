@@ -88,7 +88,8 @@ AddNumField/AddDateField/AddLogicField/AddMemoField GetRecord PutRecord AppendRe
 DeleteRecord UnDeleteRecord IsDeleted IsCurrRecDeleted ClearRecord NumberOfRecords
 RecordSize CurrRecordNum GetField PutField GetCharField PutCharField GetNumField
 PutNumField GetMemoField PutMemoField GetDateField PutDateField GetLogicField
-PutLogicField GetBooleanField GetAutoIncField FieldName IsLevel7 IsDBase2`.
+PutLogicField GetBooleanField GetAutoIncField FieldName IsLevel7 IsDBase2 SetProductionIndex
+HasProductionIndex IsProductionName MarkProductionIndex TableFlags`.
 
 **Read-only mode.** `DBOpenRead` / `IdxOpenRead` open the file read-only: nothing is
 written, not even the header on close, and write calls give error 1090. Plain
@@ -124,6 +125,25 @@ Positions are not preserved across inserts and deletes: seek again afterwards.
 Key sizes are rounded up to a multiple of 4 as dBase does. dBase II tables work with the
 same index code (the index only sees the table through `DataBase`). A native dBase II
 index file format is **not** supported (no specification or sample was found).
+
+#### The production index flag (header byte 28)
+
+Byte 28 of a dBase IV / FoxPro / Level 7 header holds table flags: **bit 0 (1)** says that a
+production index belongs to the table – a structural `.CDX` (FoxPro), a production `.MDX` (dBase),
+or, as Harbour does it, a production `.NSX` – so dBase and FoxPro open it with the table and keep
+it up to date; **bit 1 (2)** says there is a memo file; **bit 2 (4)** that the table is a database
+container. The sample files agree: `engineer` and `qaid` (MDX) have 1, the FoxPro tables with a
+`.CDX` have 1, or 3 when they have memo fields.
+
+`DB.SetProductionIndex(True/False)` changes bit 0 only and writes the byte at once (error 1090 on a
+table opened with `DBOpenRead`, 1050 for dBase II, which has no such byte); `HasProductionIndex` and
+`TableFlags` read it. The CDX, MDX and NSX writers (`Cdxw`, `Mdxw`, `Nsxw`) set it at the end of
+`Build` when the table was opened for writing (`DBOpen`) **and** the index file has the table's name
+(folder, extension and case do not matter – that is what makes it a production index); their
+`TableFlagged` field says whether they did. A table opened read only, or an index with another name,
+is left alone and `Build` still succeeds. NTX and NDX indexes are separate files that the program
+opens itself, so they never set it. If you build a production index from a read only table, call
+`SetProductionIndex(True)` yourself on a writable open afterwards.
 
 ### MKMDX – MDX: read, insert and delete keys (`src/MKMDX.pas`)
 
@@ -196,8 +216,9 @@ Key types written: character, and a field of type `+` used as it is (auto-increm
 Numeric, date and logical keys, unique and descending tags are refused (error 1190), because
 the numeric key format is not understood beyond a few values. Branch pages (tags over about 40
 to 125 keys) follow the DBD::XBase description and are checked only by reading them back, like
-the reader. Not verified: that dBase itself opens the result. Remember byte 28 of the DBF
-header must be 1 for a production MDX.
+the reader. Not verified: that dBase itself opens the result. `Build` also sets byte 28 of the DBF
+header (see [the production index flag](#the-production-index-flag-header-byte-28)) when the table
+was opened for writing and the MDX has the table's name.
 
 ### MKCDX – CDX: read, insert and delete keys (`src/MKCDX.pas`)
 
@@ -334,8 +355,9 @@ Up to 32 tags (names up to 10 characters), FOR conditions, unique tags; leaves p
 laid out as Visual FoxPro does. All 11 real sample files were rebuilt from their DBFs and
 come out with identical keys and record numbers. **Not verified:** that FoxPro itself opens
 the result (the statistics words at bytes 16–31 of a tag header are written as zero).
-Descending tags are not written. Remember a table with a structural CDX has byte 28 of its
-DBF header set to 1 (the library does not set it).
+Descending tags are not written. `Build` also sets byte 28 of the DBF header (see [the production
+index flag](#the-production-index-flag-header-byte-28)) when the table was opened for writing and
+the CDX has the table's name.
 
 ### MKNTX / MKNTXW – Clipper NTX (`src/MKNTX.pas`, `src/MKNTXW.pas`)
 
@@ -454,7 +476,7 @@ the project), then checks by checksum that the sample files were not modified.
 | `tests/cdxcheck.py` | independent CDX structure check: decodes the compressed leaves itself; `--strict` also demands no unreachable pages (true for files `MKCDXW` writes) |
 | `tests/dumpcdx.pas` | **tool**: `dumpcdx file[.cdx]` lists tags, expressions, tree height and key counts, and checks each tag walks in order |
 
-Current results: `testdbf` 105 checks, `testndx` 518, `testmdx` 288, `testntx` 312, `testnsx` 437, `testcdx` 591; 78 NDX files, 15 MDX
+Current results: `testdbf` 130 checks, `testndx` 518, `testmdx` 293, `testntx` 312, `testnsx` 441, `testcdx` 596; 78 NDX files, 15 MDX
 files, 10 NTX files, 2 real and 17 written or edited NSX files and 22 CDX files pass the independent Python checkers. Python 3 is optional – without it the
 made-up-file tests and the structure checks are skipped.
 

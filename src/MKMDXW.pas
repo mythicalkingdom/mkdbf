@@ -27,8 +27,9 @@ Unit MKMDXW;
      Key types written: character ('C') and auto increment ('+', a field of that
      type used as it is).  Numeric keys are refused (error 1190): the 12 byte
      packed decimal format is only known for the digits 1, 2, 3 and 5.  Dates,
-     logical keys, unique and descending tags are refused too.  Remember that a
-     table with a production MDX has byte 28 of its DBF header set to 1.
+     logical keys, unique and descending tags are refused too.  A table with a
+     production MDX has byte 28 of its DBF header set to 1: Build does that (see
+     TableFlagged) when the table was opened for writing and the MDX has the table's name.
 }
 
 Interface
@@ -60,6 +61,7 @@ Type
   Mdxw = Object
     W: ^MdxwRecType;
     WError: Word;
+    TableFlagged: Boolean;        {the DBF header's production index flag was set by Build}
     Procedure Init(Nm: String);
     Procedure Done;
     Procedure AddTag(Nm, KeyExpr: String; KeyLen: Word);
@@ -488,6 +490,7 @@ Procedure Mdxw.Build(Var DB: DataBase);
 
   Begin
   WError := 0;
+  TableFlagged := False;
   If W^.NumTags < 1 Then
     Begin
     WError := 1173;
@@ -604,6 +607,8 @@ Procedure Mdxw.Build(Var DB: DataBase);
     WError := IoResult
   Else
     If IoResult <> 0 Then;
+  If WError = 0 Then
+    TableFlagged := DB.MarkProductionIndex(W^.MdxName);
   End;
 
 
