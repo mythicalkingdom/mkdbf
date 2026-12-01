@@ -10,9 +10,9 @@ Program TestNDX;
   copies of the indexes it built as testndx_keep_*.ndx for inspection)
   Exit code: 0 = all passed, 1 = something failed.
 
-  Files are opened read only (DBOpenRead / IdxOpenRead). }
+  Files are opened read only (DBOpenRead / OpenIdxRead). }
 
-Uses Dos, MKDBF, MKString, MKFile;
+Uses Dos, MKDBF, MKIdxNdx, MKString, MKFile;
 
 Const
   MaxWalk = 5000;           {safety stop for runaway SeekNext loops}
@@ -40,7 +40,7 @@ Function Trim(S: String): String;
 
 {Walk the whole index from the first key, returning the DBF field 1 text of
  every record in index order, separated by spaces.  Also checks key order.}
-Function WalkAll(Var Ix: Index; Var DB: DataBase; Var Count: LongInt;
+Function WalkAll(Var Ix: NdxIdxObj; Var DB: DataBase; Var Count: LongInt;
                  Var Sorted: Boolean; NumKey: Boolean): String;
   Var
     Res: String;
@@ -86,7 +86,7 @@ Function WalkAll(Var Ix: Index; Var DB: DataBase; Var Count: LongInt;
   End;
 
 {From the current position, collect field 1 of the rest of the index}
-Function WalkRest(Var Ix: Index; Var DB: DataBase; Var Count: LongInt): String;
+Function WalkRest(Var Ix: NdxIdxObj; Var DB: DataBase; Var Count: LongInt): String;
   Var
     Res: String;
 
@@ -161,13 +161,13 @@ Function StrToFloatDefault(S: String): Double;
   StrToFloatDefault := D;
   End;
 
-Procedure OpenPair(Base: String; Var DB: DataBase; Var Ix: Index);
+Procedure OpenPair(Base: String; Var DB: DataBase; Var Ix: NdxIdxObj);
   Begin
   DB.Init(Dir + '/' + Base);
   DB.DBOpenRead;
   Check(DB.DBError = 0, Base + ': DBF open, error ' + Long2Str(DB.DBError));
   Ix.Init(Dir + '/' + Base);
-  Ix.IdxOpenRead;
+  Ix.OpenIdxRead;
   Check(Ix.IdxError = 0, Base + ': NDX open, error ' + Long2Str(Ix.IdxError));
   Check(Ix.IsReadOnly, Base + ': index should be read only');
   End;
@@ -178,7 +178,7 @@ Procedure TestChar;
     From6g = '6g 7 7 8 8 8d 9';
   Var
     DB: DataBase;
-    Ix: Index;
+    Ix: NdxIdxObj;
     Rn: LongInt;
     Ex, Sorted: Boolean;
     Cnt: LongInt;
@@ -220,7 +220,7 @@ Procedure TestChar;
 Procedure TestNum;
   Var
     DB: DataBase;
-    Ix: Index;
+    Ix: NdxIdxObj;
     Rn: LongInt;
     Ex, Sorted: Boolean;
     Cnt, Same: LongInt;
@@ -258,7 +258,7 @@ Procedure TestDate;
            '19971216 19971216 19971216';
   Var
     DB: DataBase;
-    Ix: Index;
+    Ix: NdxIdxObj;
     Rn: LongInt;
     Ex, Sorted: Boolean;
     Cnt: LongInt;
@@ -284,7 +284,7 @@ Procedure TestDate;
 {Indexes we create must have the same header geometry dBase wrote}
 Procedure TestCreate;
   Var
-    Ref, New_: Index;
+    Ref, New_: NdxIdxObj;
     F: File;
     i: Integer;
 
@@ -292,7 +292,7 @@ Procedure TestCreate;
   WriteLn('IdxCreate header geometry');
   New_.Init('testndx_tmp');
   Ref.Init(Dir + '/ndx-char');
-  Ref.IdxOpenRead;
+  Ref.OpenIdxRead;
   New_.IdxCreate('FIELD1', Ref.Idx^.IdxHdr.KeyLgth, Ref.Idx^.IdxHdr.DataType);
   Check(New_.IdxError = 0, 'create error ' + Long2Str(New_.IdxError));
   Check(New_.Idx^.IdxHdr.KeySize = Ref.Idx^.IdxHdr.KeySize,
@@ -307,7 +307,7 @@ Procedure TestCreate;
   Erase(F);
   i := IoResult;
   Ref.Init(Dir + '/ndx-num');
-  Ref.IdxOpenRead;
+  Ref.OpenIdxRead;
   New_.Init('testndx_tmp');
   New_.IdxCreate('FIELD1', Ref.Idx^.IdxHdr.KeyLgth, Ref.Idx^.IdxHdr.DataType);
   Check(New_.Idx^.IdxHdr.KeySize = Ref.Idx^.IdxHdr.KeySize,
@@ -341,7 +341,7 @@ Function Rnd(Range: LongInt): LongInt;
   End;
 
 {Walk the whole index, every record number once, keys ascending, right key}
-Procedure VerifyAll(Var Ix: Index; NumKey: Boolean; Total, Base: LongInt; Msg: String);
+Procedure VerifyAll(Var Ix: NdxIdxObj; NumKey: Boolean; Total, Base: LongInt; Msg: String);
   Var
     Cnt, i, Rn, Bad: LongInt;
     S, PS: String;
@@ -399,7 +399,7 @@ Procedure VerifyAll(Var Ix: Index; NumKey: Boolean; Total, Base: LongInt; Msg: S
   Check(Bad = 0, Msg + ': ' + Long2Str(Bad) + ' records missing or seen twice');
   End;
 
-Procedure ChkErr(Var Ix: Index; Msg: String);
+Procedure ChkErr(Var Ix: NdxIdxObj; Msg: String);
   Begin
   If Ix.IdxError <> 0 Then
     Check(False, Msg + ': error ' + Long2Str(Ix.IdxError));
@@ -408,7 +408,7 @@ Procedure ChkErr(Var Ix: Index; Msg: String);
 {Order: 0 = ascending, 1 = descending, 2 = random with duplicates}
 Procedure TestInsertChar(Order, N, KeyLen: Integer; Name: String);
   Var
-    Ix: Index;
+    Ix: NdxIdxObj;
     i, k, Rn: LongInt;
     Ex: Boolean;
     Lvl: Word;
@@ -447,7 +447,7 @@ Procedure TestInsertChar(Order, N, KeyLen: Integer; Name: String);
   Ix.Done;
   {read it back from disk}
   Ix.Init('testndx_tmp');
-  Ix.IdxOpenRead;
+  Ix.OpenIdxRead;
   VerifyAll(Ix, False, N, 1, Name + ' (reopened)');
   Ix.Done;
   CleanUp(Name);
@@ -455,7 +455,7 @@ Procedure TestInsertChar(Order, N, KeyLen: Integer; Name: String);
 
 Procedure TestInsertNum(Order, N: Integer; Name: String);
   Var
-    Ix: Index;
+    Ix: NdxIdxObj;
     i, Rn: LongInt;
     k: Double;
     Ex: Boolean;
@@ -491,7 +491,7 @@ Procedure TestInsertNum(Order, N: Integer; Name: String);
   Check(Errs = 0, Name + ': ' + Long2Str(Errs) + ' keys not found by FindNumKey');
   Ix.Done;
   Ix.Init('testndx_tmp');
-  Ix.IdxOpenRead;
+  Ix.OpenIdxRead;
   VerifyAll(Ix, True, N, 1, Name + ' (reopened)');
   Ix.Done;
   CleanUp(Name);
@@ -500,7 +500,7 @@ Procedure TestInsertNum(Order, N: Integer; Name: String);
 {Add keys to a real dBase index (copy of ndx-num: record numbers 1..594)}
 Procedure TestInsertIntoDBase;
   Var
-    Ix: Index;
+    Ix: NdxIdxObj;
     i, Rn: LongInt;
     Ex: Boolean;
     Errs: LongInt;
@@ -513,7 +513,7 @@ Procedure TestInsertIntoDBase;
     Exit;
     End;
   Ix.Init('testndx_tmp');
-  Ix.IdxOpen;
+  Ix.OpenIdx;
   Check(Ix.IdxError = 0, 'open read/write, error ' + Long2Str(Ix.IdxError));
   {expected keys: 594 existing ones are checked only by count/order, the new
    ones by record number 1000 and up}
@@ -553,7 +553,7 @@ Procedure TestInsertIntoDBase;
   Check(Errs = 0, Long2Str(Errs) + ' new records with the wrong key');
   Ix.Done;
   Ix.Init('testndx_tmp');
-  Ix.IdxOpenRead;
+  Ix.OpenIdxRead;
   i := 0;
   Ix.SeekFirst;
   While (Ix.IdxError = 0) and (i < 2000) Do
@@ -568,7 +568,7 @@ Procedure TestInsertIntoDBase;
 
 Procedure TestInsertErrors;
   Var
-    Ix: Index;
+    Ix: NdxIdxObj;
 
   Begin
   WriteLn('insert error handling');
@@ -579,7 +579,7 @@ Procedure TestInsertErrors;
   Ix.Done;
   CleanUp('errors');
   Ix.Init(Dir + '/ndx-num');
-  Ix.IdxOpenRead;
+  Ix.OpenIdxRead;
   Ix.InsertNumKey(5, 1);
   Check(Ix.IdxError = 1090, 'insert into read only index gives ' + Long2Str(Ix.IdxError));
   Ix.Done;
@@ -595,7 +595,7 @@ Var
   Gone: Array[1..MaxN] of Boolean;
 
 {Like VerifyAll, but records flagged in Gone must be absent}
-Procedure VerifyAlive(Var Ix: Index; NumKey: Boolean; N: LongInt; Msg: String);
+Procedure VerifyAlive(Var Ix: NdxIdxObj; NumKey: Boolean; N: LongInt; Msg: String);
   Var
     Cnt, i, Rn, Bad, Alive: LongInt;
     S, PS: String;
@@ -666,7 +666,7 @@ Procedure VerifyAlive(Var Ix: Index; NumKey: Boolean; N: LongInt; Msg: String);
   End;
 
 {Delete one record from the index by its expected key}
-Procedure DelRec(Var Ix: Index; NumKey: Boolean; Rec: LongInt; Var Errs: LongInt);
+Procedure DelRec(Var Ix: NdxIdxObj; NumKey: Boolean; Rec: LongInt; Var Errs: LongInt);
   Begin
   If NumKey Then
     Ix.DeleteNumKey(ExpN[Rec], Rec)
@@ -681,7 +681,7 @@ Procedure DelRec(Var Ix: Index; NumKey: Boolean; Rec: LongInt; Var Errs: LongInt
  Order: 0 = insertion order, 1 = reverse, 2 = random.  Survive = how many are left.}
 Procedure TestDelete(NumKey: Boolean; Order, N, KeyLen, Survive: Integer; Name: String);
   Var
-    Ix: Index;
+    Ix: NdxIdxObj;
     i, k, a, t, Errs, Step, Todo, Kpn, Nodes, MaxDepth: LongInt;
     Perm: Array[1..MaxN] of Integer;
 
@@ -751,7 +751,7 @@ Procedure TestDelete(NumKey: Boolean; Order, N, KeyLen, Survive: Integer; Name: 
   Ix.Done;
   Snapshot('afterdel-' + Name);
   Ix.Init('testndx_tmp');
-  Ix.IdxOpenRead;
+  Ix.OpenIdxRead;
   VerifyAlive(Ix, NumKey, N, Name + ' (reopened)');
   Ix.Done;
 
@@ -759,7 +759,7 @@ Procedure TestDelete(NumKey: Boolean; Order, N, KeyLen, Survive: Integer; Name: 
   If Survive < N Then
     Begin
     Ix.Init('testndx_tmp');
-    Ix.IdxOpen;
+    Ix.OpenIdx;
     For i := 1 to Todo Do
       Begin
       If NumKey Then
@@ -777,7 +777,7 @@ Procedure TestDelete(NumKey: Boolean; Order, N, KeyLen, Survive: Integer; Name: 
 {Delete keys from a copy of the dBase-written ndx-num.ndx}
 Procedure TestDeleteFromDBase;
   Var
-    Ix: Index;
+    Ix: NdxIdxObj;
     i, a, Errs, Cnt: LongInt;
     Key: Array[1..600] of Double;
     Recs: Array[1..600] of LongInt;
@@ -790,7 +790,7 @@ Procedure TestDeleteFromDBase;
     Exit;
     End;
   Ix.Init('testndx_tmp');
-  Ix.IdxOpen;
+  Ix.OpenIdx;
   Cnt := 0;
   Ix.SeekFirst;
   While (Ix.IdxError = 0) and (Cnt < 600) Do
@@ -824,7 +824,7 @@ Procedure TestDeleteFromDBase;
 
 Procedure TestDeleteErrors;
   Var
-    Ix: Index;
+    Ix: NdxIdxObj;
 
   Begin
   WriteLn('delete error handling');
@@ -848,7 +848,7 @@ Procedure TestDeleteErrors;
   Ix.Done;
   CleanUp('del-errors');
   Ix.Init(Dir + '/ndx-num');
-  Ix.IdxOpenRead;
+  Ix.OpenIdxRead;
   Ix.DeleteNumKey(1001, 1);
   Check(Ix.IdxError = 1090, 'delete from read only index gives ' + Long2Str(Ix.IdxError));
   Ix.Done;
@@ -864,7 +864,7 @@ Var
   AlphaDir: String;
 
 {Order sensitive checksum over every (key, record number) pair in the index}
-Function Fingerprint(Var Ix: Index; Var Count: LongInt): LongInt;
+Function Fingerprint(Var Ix: NdxIdxObj; Var Count: LongInt): LongInt;
   Var
     h: LongInt;
     Ctr, i, KS, KL: Word;
@@ -910,7 +910,7 @@ Function FileBlocks(Name: String): LongInt;
 {Insert + delete heavily, then compact: same contents, fewer blocks, still usable}
 Procedure TestCompactEdited(NumKey: Boolean; N, KeyLen, Survive: Integer; Name: String);
   Var
-    Ix: Index;
+    Ix: NdxIdxObj;
     i, k, a, t, Errs, Before, After: LongInt;
     Perm: Array[1..MaxN] of Integer;
     F1, F2, C1, C2: LongInt;
@@ -977,7 +977,7 @@ Procedure TestCompactEdited(NumKey: Boolean; N, KeyLen, Survive: Integer; Name: 
   VerifyAlive(Ix, NumKey, N, Name + ' compacted, then thinned');
   Ix.Done;
   Ix.Init('testndx_tmp');
-  Ix.IdxOpenRead;
+  Ix.OpenIdxRead;
   VerifyAlive(Ix, NumKey, N, Name + ' (reopened)');
   Ix.Done;
   CleanUp('compact-' + Name);
@@ -986,7 +986,7 @@ Procedure TestCompactEdited(NumKey: Boolean; N, KeyLen, Survive: Integer; Name: 
 {Compact a copy of a real index and compare contents}
 Procedure TestCompactReal(Path: String);
   Var
-    Ix: Index;
+    Ix: NdxIdxObj;
     F1, F2, C1, C2, Before, After: LongInt;
 
   Begin
@@ -996,7 +996,7 @@ Procedure TestCompactReal(Path: String);
     Exit;
     End;
   Ix.Init('testndx_tmp');
-  Ix.IdxOpen;
+  Ix.OpenIdx;
   F1 := Fingerprint(Ix, C1);
   Before := FileBlocks('testndx_tmp.ndx');
   Ix.Compact;
@@ -1008,7 +1008,7 @@ Procedure TestCompactReal(Path: String);
   Check(After <= Before, Path + ': grew from ' + Long2Str(Before) + ' to ' + Long2Str(After) + ' blocks');
   Ix.Done;
   Ix.Init('testndx_tmp');
-  Ix.IdxOpenRead;
+  Ix.OpenIdxRead;
   F2 := Fingerprint(Ix, C2);
   Check((F1 = F2) and (C1 = C2), Path + ': contents differ after reopening');
   Ix.Done;
@@ -1020,7 +1020,7 @@ Procedure TestCompactReal(Path: String);
  other product wrote}
 Procedure TestReindexReal(DBName, NdxPath: String; FldNum: Word);
   Var
-    Ix: Index;
+    Ix: NdxIdxObj;
     DB: DataBase;
     F1, F2, C1, C2: LongInt;
 
@@ -1038,7 +1038,7 @@ Procedure TestReindexReal(DBName, NdxPath: String; FldNum: Word);
     Exit;
     End;
   Ix.Init('testndx_tmp');
-  Ix.IdxOpen;
+  Ix.OpenIdx;
   F1 := Fingerprint(Ix, C1);
   If FldNum > 0 Then
     Ix.ReindexField(DB, FldNum, True)            {Alpha Four keeps its keys in capitals}
@@ -1056,14 +1056,14 @@ Procedure TestReindexReal(DBName, NdxPath: String; FldNum: Word);
 
 Procedure TestRebuildErrors;
   Var
-    Ix: Index;
+    Ix: NdxIdxObj;
     DB: DataBase;
     Cnt: LongInt;
 
   Begin
   WriteLn('compact / reindex error handling');
   Ix.Init(Dir + '/ndx-num');
-  Ix.IdxOpenRead;
+  Ix.OpenIdxRead;
   Ix.Compact;
   Check(Ix.IdxError = 1090, 'Compact on read only index gives ' + Long2Str(Ix.IdxError));
   Ix.Done;
@@ -1076,7 +1076,7 @@ Procedure TestRebuildErrors;
   Ix.Init('testndx_tmp');
   Ix.IdxCreate('V1+V2', 8, 1);
   Ix.Reindex(DB);
-  Check(Ix.IdxError = 1130, 'expression that is not a field gives ' + Long2Str(Ix.IdxError));
+  Check(Ix.IdxError = 1301, 'expression with an unknown field gives ' + Long2Str(Ix.IdxError));
   Ix.ReindexField(DB, 1, False);
   Check(Ix.IdxError = 1050, 'numeric index from a character field gives ' + Long2Str(Ix.IdxError));
   Ix.ReindexField(DB, 9, False);
@@ -1147,17 +1147,162 @@ Procedure TestRebuilds;
 {The index code only meets the table through DataBase, so a dBase II table
  should work like any other.  Check it on the real dBase II file and on one
  made here.}
+{ ---- Build: any expression MKExpr knows, and the file the same as a real dBase one ---- }
+
+Type
+  RecList = Array[1..700] of LongInt;
+
+Procedure ListRecs(Var Ix: NdxIdxObj; Var L: RecList; Var N: LongInt);
+  Begin
+  N := 0;
+  Ix.SeekFirst;
+  While (Ix.IdxError = 0) and (N < 700) Do
+    Begin
+    Inc(N);
+    L[N] := Ix.GetCurrRecord;
+    Ix.SeekNext;
+    End;
+  End;
+
+Procedure BuildLikeReal(DBName, Expr: String; Total: Word);
+  Var
+    DB: DataBase;
+    Real, Mine: NdxIdxObj;
+    A, B: RecList;
+    NA, NB, i, Bad: LongInt;
+
+  Begin
+  WriteLn('Build from the expression ', Expr, ' on ', DBName, ' against the dBase index');
+  DB.Init(Dir + '/' + DBName);
+  DB.DBOpenRead;
+  Real.Init(Dir + '/' + DBName);
+  Real.OpenIdxRead;
+  ListRecs(Real, B, NA);
+  Mine.Init('testndx_build');
+  Mine.AddTag('', Expr, '', 0, False);
+  Check(Mine.IdxError = 0, 'AddTag, error ' + Long2Str(Mine.IdxError));
+  Mine.Build(DB);
+  Check(Mine.IdxError = 0, 'Build, error ' + Long2Str(Mine.IdxError));
+  Check(Not Mine.IsOpen, 'Build leaves the file closed');
+  Mine.OpenIdxRead;
+  Check(Mine.IdxError = 0, 'open what was built, error ' + Long2Str(Mine.IdxError));
+  Check((Mine.GetKeyLength = Real.GetKeyLength) and (Mine.GetKeyType = Real.GetKeyType),
+        'key length ' + Long2Str(Mine.GetKeyLength) + ' type ' + Mine.GetKeyType + ', dBase has ' +
+        Long2Str(Real.GetKeyLength) + ' ' + Real.GetKeyType);
+  Check(Mine.GetKeyExpr = Expr, 'expression kept: ' + Mine.GetKeyExpr);
+  ListRecs(Mine, A, NB);
+  Bad := 0;
+  For i := 1 to NA Do
+    If A[i] <> B[i] Then
+      Inc(Bad);
+  Check((NA = Total) and (NB = Total) and (Bad = 0), Long2Str(NB) + ' keys, ' + Long2Str(Bad) + ' in a different place than in the dBase index');
+  Mine.Done;
+  Real.Done;
+  DB.Done;
+  End;
+
+Procedure TestBuildExpr;
+  Var
+    DB: DataBase;
+    Ix: NdxIdxObj;
+    N, Bad, Code: LongInt;
+    K, PK: String;
+    V: Double;
+
+  Begin
+  BuildLikeReal('ndx-char', 'V1', 28);
+  BuildLikeReal('ndx-num', 'FIELD1', 594);
+  BuildLikeReal('ndx-date', 'FIELD1', 297);
+  WriteLn('Build from expressions that are not a field');
+  DB.Init(Dir + '/ndx-char');
+  DB.DBOpenRead;
+  Ix.Init('testndx_build2');
+  Ix.AddTag('', 'LEFT(V1,2)', '', 0, False);
+  Ix.Build(DB);
+  Check(Ix.IdxError = 0, 'LEFT(V1,2), error ' + Long2Str(Ix.IdxError));
+  Ix.OpenIdxRead;
+  Check((Ix.GetKeyLength = 2) and (Ix.GetKeyType = 'C'), 'key length ' + Long2Str(Ix.GetKeyLength));
+  N := 0;
+  Bad := 0;
+  PK := '';
+  Ix.SeekFirst;
+  While (Ix.IdxError = 0) and (N < 100) Do
+    Begin
+    Inc(N);
+    K := Ix.GetCurrKeyStr;
+    DB.GetRecord(Ix.GetCurrRecord);
+    If K <> Copy(DB.GetField(1) + '  ', 1, 2) Then
+      Inc(Bad);
+    If K < PK Then
+      Inc(Bad);
+    PK := K;
+    Ix.SeekNext;
+    End;
+  Check((N = 28) and (Bad = 0), 'LEFT(V1,2): ' + Long2Str(N) + ' keys, ' + Long2Str(Bad) + ' wrong');
+  Ix.Done;
+  DB.Done;
+  DB.Init(Dir + '/ndx-num');
+  DB.DBOpenRead;
+  Ix.Init('testndx_build3');
+  Ix.AddTag('', 'FIELD1*2+1', '', 0, False);
+  Ix.Build(DB);
+  Check(Ix.IdxError = 0, 'FIELD1*2+1, error ' + Long2Str(Ix.IdxError));
+  Ix.OpenIdxRead;
+  N := 0;
+  Bad := 0;
+  Ix.SeekFirst;
+  While (Ix.IdxError = 0) and (N < 700) Do
+    Begin
+    Inc(N);
+    DB.GetRecord(Ix.GetCurrRecord);
+    Val(Trim(DB.GetField(1)), V, Code);
+    If Abs(Ix.GetCurrKeyNum - (V * 2 + 1)) > 0.001 Then
+      Inc(Bad);
+    Ix.SeekNext;
+    End;
+  Check((N = 594) and (Bad = 0), 'FIELD1*2+1: ' + Long2Str(N) + ' keys, ' + Long2Str(Bad) + ' wrong');
+  Ix.Done;
+  {Reindex now copes with such an expression too}
+  Ix.Init('testndx_build3');
+  Ix.OpenIdx;
+  Ix.Reindex(DB);
+  Check(Ix.IdxError = 0, 'Reindex of FIELD1*2+1, error ' + Long2Str(Ix.IdxError));
+  Ix.SeekFirst;
+  Check((Ix.IdxError = 0) and (Abs(Ix.GetCurrKeyNum - 2003) < 0.001), 'first key after Reindex: ' + Long2Str(Round(Ix.GetCurrKeyNum)));
+  Ix.Done;
+  DB.Done;
+  {what an NDX cannot hold}
+  Ix.Init('testndx_build4');
+  Ix.AddTag('', 'V1', 'V1 > ''A''', 0, False);
+  Check(Ix.IdxError = 1190, 'a FOR condition is refused, error ' + Long2Str(Ix.IdxError));
+  Ix.AddTag('', 'V1', '', 0, True);
+  Check(Ix.IdxError = 1190, 'a unique tag is refused, error ' + Long2Str(Ix.IdxError));
+  Ix.AddTag('', 'V1', '', 0, False);
+  Ix.AddTag('', 'V1', '', 0, False);
+  Check(Ix.IdxError = 1170, 'a second tag is refused, error ' + Long2Str(Ix.IdxError));
+  Ix.ClearTags;
+  DB.Init(Dir + '/ndx-char');
+  DB.DBOpenRead;
+  Ix.Build(DB);
+  Check(Ix.IdxError = 1173, 'Build without a tag gives ' + Long2Str(Ix.IdxError));
+  Ix.AddTag('', 'NOSUCH', '', 0, False);
+  Ix.Build(DB);
+  Check(Ix.IdxError <> 0, 'Build with an unknown field gives ' + Long2Str(Ix.IdxError));
+  Ix.Done;
+  DB.Done;
+  End;
+
 Procedure TestDBase2Index;
   Var
     DB, T2: DataBase;
-    Ix, Ix2: Index;
+    Ix, Ix2: NdxIdxObj;
     Seq: String;
     i, Cnt, F1, F2, C1, C2, Rn: LongInt;
     K: Double;
     Ex: Boolean;
     Path: String;
 
-  Function Walk(Var X: Index; Numeric: Boolean): String;
+  Function Walk(Var X: NdxIdxObj; Numeric: Boolean): String;
     Var
       S: String;
 
@@ -1245,7 +1390,7 @@ Procedure TestDBase2Index;
   Ix.Compact;
   Ix.Done;
   Ix.Init('testndx_tmp');
-  Ix.IdxOpen;
+  Ix.OpenIdx;
   Ix.Reindex(T2);
   Check(Ix.IdxError = 0, 'Reindex of NAME, error ' + Long2Str(Ix.IdxError));
   Check(Fingerprint(Ix, Cnt) = F1, 'NAME: Reindex gives the same index as inserting key by key');
@@ -1293,6 +1438,7 @@ Begin
   TestDeleteFromDBase;
   TestDeleteErrors;
   TestRebuilds;
+  TestBuildExpr;
   TestDBase2Index;
   WriteLn(Passed, ' passed, ', Failed, ' failed');
   If Failed > 0 Then

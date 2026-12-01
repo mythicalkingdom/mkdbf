@@ -8,7 +8,7 @@ Checks: header fields agree with each other, every reachable page is a page of
 the tree, all leaves are at the same depth, keys are in order (equal keys in
 record order), every record number appears once, and no page is reached twice.
 --minfill also requires every page except the root to hold at least half the maximum
-number of keys (true of files changed key by key by MKNTX, which keeps pages that full).
+number of keys (true of files changed key by key by MKIdxNtx, which keeps pages that full).
 Prints "<file>: OK ..." or "<file>: PROBLEMS" with the list."""
 import struct, sys
 

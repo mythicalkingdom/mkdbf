@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent structure check of FoxPro CDX files (does not use MKCDX).
+"""Independent structure check of FoxPro CDX files (does not use MKIdxCdx).
 Usage: cdxcheck.py [--strict] file.cdx [...]
 
 Walks the tag directory and every tag, decoding the compressed leaf pages with
@@ -9,7 +9,7 @@ by record number unless the tag is unique); each branch entry holds the last
 key and record number of its child; leaf header fields agree with each other
 (masks and bit counts add up to the packed width, free space is the real gap).
 --strict also requires that every page in the file is reachable (nothing left
-over), which holds for files MKCDXW writes but not for files edited by FoxPro."""
+over), which holds for files MKIdxCdxW writes but not for files edited by FoxPro."""
 import struct, sys
 
 STRICT = '--strict' in sys.argv

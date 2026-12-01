@@ -1,9 +1,10 @@
 { SPDX-License-Identifier: GPL-3.0-or-later }
-Unit MKMDXW;
+Unit MKIdxMdxW;
 {$I MKB.Def}
 
 {
-     MKMDXW - write dBase MDX (multiple index) files
+     MKIdxMdxW - write dBase MDX (multiple index) files.  The writer behind MdxIdxObj.AddTag and
+     Build (MKIdxMdx); it can also be used on its own.
 
      Describe the tags, then build the whole file from a DBF:
 

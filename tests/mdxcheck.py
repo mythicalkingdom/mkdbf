@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent structure check of dBase MDX files (does not use MKMDX).
+"""Independent structure check of dBase MDX files (does not use MKIdxMdx).
 Usage: mdxcheck.py [--strict] file.mdx [...]
 
 Checks the 3072 byte header and the tag table (43 byte entries; the tag names
@@ -7,7 +7,7 @@ form a binary tree through the left/right/parent bytes), each tag header, and
 each tag's tree: pages inside the file, all leaves at one depth, keys ascending
 (equal keys by record number), every branch entry holding the highest key of its
 child, entry counts within the page capacity.  --strict also requires that every
-block of the file is accounted for (nothing unused), true for files MKMDXW
+block of the file is accounted for (nothing unused), true for files MKIdxMdxW
 writes."""
 import struct, sys
 

@@ -11,10 +11,10 @@ Program DumpCDX;
   and last key.  Files are opened read only.  Exit code 2 if the file or a
   tag cannot be read. }
 
-Uses MKCDX, MKString;
+Uses MKIdxCdx, MKString;
 
 Var
-  X: Cdx;
+  X: CdxIdxObj;
   Name: String;
   t: Word;
   Cnt, Limit, Bad: LongInt;
@@ -43,26 +43,26 @@ Begin
     End;
   Err := 0;
   X.Init(Name);
-  X.Open;
-  If X.CdxError <> 0 Then
+  X.OpenIdxRead;
+  If X.IdxError <> 0 Then
     Begin
-    WriteLn(Name, ': open failed, error ', X.CdxError);
+    WriteLn(Name, ': open failed, error ', X.IdxError);
     Halt(2);
     End;
-  WriteLn('File : ', Name, '   tags: ', X.NumTags);
-  For t := 1 to X.NumTags Do
+  WriteLn('File : ', Name, '   tags: ', X.GetNumTags);
+  For t := 1 to X.GetNumTags Do
     Begin
     X.SelectTag(t);
-    If X.CdxError <> 0 Then
+    If X.IdxError <> 0 Then
       Begin
-      WriteLn('  ', X.TagName(t), ': select failed, error ', X.CdxError);
+      WriteLn('  ', X.GetTagName(t), ': select failed, error ', X.IdxError);
       Err := 2;
       Continue;
       End;
-    Write('  ', PadRight(X.TagName(t), ' ', 11), 'key ', X.KeyExpr, '  len ', X.KeyLength,
+    Write('  ', PadRight(X.GetTagName(t), ' ', 11), 'key ', X.GetKeyExpr, '  len ', X.GetKeyLength,
           '  opt $', HexByte(X.TagOptions));
     If X.HasFor Then
-      Write('  FOR ', X.ForExpr);
+      Write('  FOR ', X.GetForExpr);
     If X.IsDescending Then
       Write('  DESCENDING');
     WriteLn;
@@ -72,9 +72,9 @@ Begin
     First := '';
     Last := '';
     X.SeekFirst;
-    While ((X.CdxError = 0) and (Cnt < Limit)) Do
+    While ((X.IdxError = 0) and (Cnt < Limit)) Do
       Begin
-      K := X.CurrKeyStr;
+      K := X.GetCurrKeyStr;
       If (Cnt > 0) and (K < Prev) Then
         Sorted := False;
       If Cnt = 0 Then
@@ -85,12 +85,12 @@ Begin
       X.SeekNext;
       End;
     Bad := 0;
-    If ((X.CdxError <> 9999) and (Cnt < Limit)) Then
+    If ((X.IdxError <> 9999) and (Cnt < Limit)) Then
       Begin
-      WriteLn('      ERROR ', X.CdxError, ' after ', Cnt, ' keys');
+      WriteLn('      ERROR ', X.IdxError, ' after ', Cnt, ' keys');
       Err := 2;
       End;
-    WriteLn('      height ', X.TreeHeight, '  keys ', Cnt, '  ascending ', Sorted);
+    WriteLn('      height ', X.GetTreeHeight, '  keys ', Cnt, '  ascending ', Sorted);
     If Cnt > 0 Then
       WriteLn('      first [', StripTrail(Copy(First, 1, 40), ' '), ']  last [', StripTrail(Copy(Last, 1, 40), ' '), ']');
     End;

@@ -1,9 +1,10 @@
 { SPDX-License-Identifier: GPL-3.0-or-later }
-Unit MKNSXW;
+Unit MKIdxNsxW;
 {$I MKB.Def}
 
 {
-     MKNSXW - write NSX index files (Six / Apollo, DBFNSX in Harbour)
+     MKIdxNsxW - write NSX index files (Six / Apollo, DBFNSX in Harbour).  The writer behind
+     NsxIdxObj.AddTag and Build (MKIdxNsx); it can also be used on its own.
 
      Describe the tags, then build the whole file from a DBF:
 

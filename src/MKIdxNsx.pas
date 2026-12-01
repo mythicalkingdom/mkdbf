@@ -1,10 +1,10 @@
 { SPDX-License-Identifier: GPL-3.0-or-later }
-Unit MKNSX;
+Unit MKIdxNsx;
 {$I MKB.Def}
 
 {
-     MKNSX - access to NSX index files (Six / Apollo, DBFNSX in Harbour): reading, and
-     adding or removing single keys
+     MKIdxNsx - NSX index files (Six / Apollo, DBFNSX in Harbour), a descendant of AbsIdxObj
+     (MKIdxAbs): reading, adding and removing single keys, and writing a whole file
 
      One NSX file holds up to 50 indexes ("tags"), each a B-tree of 1024 byte
      pages.  Like NTX (and unlike NDX, MDX and CDX) the branch pages hold real
@@ -14,13 +14,13 @@ Unit MKNSX;
      run length), and the prefix is taken from the key that comes before in
      index order, which may be a key of a branch page.
 
-       Nsx.Init('PEOPLE');  Nsx.Open;              (file PEOPLE.NSX)
+       Nsx.Init('PEOPLE');  Nsx.OpenIdxRead;       (file PEOPLE.NSX)
        Nsx.SelectTag(Nsx.FindTag('NAME'));
        Nsx.SeekFirst;
-       While Nsx.NsxError = 0 Do
+       While Nsx.IdxError = 0 Do
          Begin
-         WriteLn(Nsx.CurrRecord, ' ', Nsx.CurrKeyStr);
-         Nsx.SeekNext;                             (NsxError = 9999 at the end)
+         WriteLn(Nsx.GetCurrRecord, ' ', Nsx.GetCurrKeyStr);
+         Nsx.SeekNext;                             (IdxError = 9999 at the end)
          End;
 
      Numeric and date keys are 8 byte doubles in the CDX form (NsxNumKey makes
@@ -34,7 +34,7 @@ Unit MKNSX;
      on), the FOR condition (not read), files over 4 GB (signature 'I'), keys
      longer than 250 bytes.
 
-     Changing an index: open it with OpenUpdate, select the tag, then
+     Changing an index: open it with OpenIdx, select the tag, then
 
        Nsx.InsertKey('SMITH', 17);   Nsx.DeleteKey('SMITH', 17);
        Nsx.InsertNumKey(12.5, 17);   Nsx.DeleteNumKey(12.5, 17);
@@ -47,14 +47,22 @@ Unit MKNSX;
      against that key); a page that runs empty takes a key from its neighbour or
      is joined with it, and a root left without keys is replaced by its child.
      Pages that go out of use stay in the file unreferenced (the free list is
-     not kept: write the index again with MKNSXW to reclaim them).  Unique and
+     not kept: call Reindex(DB) to reclaim them).  Unique and
      descending tags are refused (1050); the FOR condition is the caller's.
      Errors: 1090 not opened for update, 1112 the key and record are already
      there, 1110 not there.  Checked with tests/nsxcheck.py and by reading back;
      NOT checked: that Six opens the files.
+
+     Making an index: AddTag once for each tag, then Build(DB) writes the whole file from the
+     table; see MKIdxNsxW.  Character, numeric and date keys are written; logical keys, unique
+     and descending tags and FOR conditions are refused (1190).  When the table was opened
+     for writing and the file has the table's name, Build sets byte 28 of the DBF header
+     (TableFlagged says so).
 }
 
 Interface
+
+Uses MKDBF, MKIdxAbs, MKIdxNsxW;
 
 Const
   NsxMaxTags = 50;
@@ -86,6 +94,8 @@ Type
     FName: String[255];
     F: File;
     Opened: Boolean;
+    WInit: Boolean;                 {Wr is set up (AddTag was called)}
+    Wr: Nsxw;                       {the writer, for AddTag and Build}
     Writable: Boolean;              {opened with OpenUpdate}
     FilePages: LongInt;
     NumTags: Word;
@@ -112,36 +122,46 @@ Type
 Function NsxNumKey(V: Double): String;
 
 Type
-  Nsx = Object
+  NsxIdxObj = Object(AbsIdxObj)
     M: ^NsxRecType;
-    NsxError: Word;
-    Procedure Init(Nm: String);
-    Procedure Done;
-    Procedure Open;
-    Procedure OpenUpdate;                    {open for reading and changing, see InsertKey}
-    Function  NumTags: Word;
-    Function  TagName(N: Word): String;
-    Function  FindTag(Nm: String): Word;     {0 if there is no such tag}
-    Procedure SelectTag(N: Word);
-    Function  KeyExpr: String;
-    Function  ForExpr: String;
-    Function  KeyType: Char;                 {C character, N number, D date, L logical, T timestamp}
-    Function  KeyLength: Word;
-    Function  IsUnique: Boolean;
-    Function  IsDescending: Boolean;
-    Function  TreeHeight: Word;
-    Procedure SeekFirst;
-    Procedure SeekLast;
-    Procedure SeekNext;                      {NsxError 9999 when there is none}
-    Procedure SeekPrior;
-    Procedure FindKey(KeyVal: String; Var RecNum: LongInt; Var ExactMatch: Boolean);
-    Function  CurrRecord: LongInt;
-    Function  CurrKeyStr: String;
-    Function  CurrKeyNum: Double;            {for N and D keys}
-    Procedure InsertKey(KeyVal: String; RecNum: LongInt);   {add one key to the selected tag}
-    Procedure InsertNumKey(V: Double; RecNum: LongInt);     {numeric and date tags}
-    Procedure DeleteKey(KeyVal: String; RecNum: LongInt);   {remove one key}
-    Procedure DeleteNumKey(V: Double; RecNum: LongInt);
+    Constructor Init(Nm: String);
+    Destructor Done; Virtual;
+    Function  GetFormat: IdxFormatType; Virtual;
+    Function  GetFileName: String; Virtual;
+    Function  IdxFileExists: Boolean; Virtual;
+    Procedure OpenIdxRead; Virtual;
+    Procedure OpenIdx; Virtual;              {open for reading and changing, see InsertKey}
+    Procedure CloseIdx; Virtual;
+    Function  IsOpen: Boolean; Virtual;
+    Function  IsReadOnly: Boolean; Virtual;
+    Function  GetNumTags: Word; Virtual;
+    Function  GetTagName(N: Word): String; Virtual;
+    Function  FindTag(Nm: String): Word; Virtual;     {0 if there is no such tag}
+    Procedure SelectTag(N: Word); Virtual;
+    Function  GetCurrTag: Word; Virtual;
+    Function  GetKeyExpr: String; Virtual;
+    Function  GetForExpr: String; Virtual;
+    Function  GetKeyType: Char; Virtual;              {C character, N number, D date, L logical, T timestamp}
+    Function  GetKeyLength: Word; Virtual;
+    Function  IsUnique: Boolean; Virtual;
+    Function  IsDescending: Boolean; Virtual;
+    Function  GetTreeHeight: Word; Virtual;
+    Procedure SeekFirst; Virtual;
+    Procedure SeekLast; Virtual;
+    Procedure SeekNext; Virtual;                      {IdxError 9999 when there is none}
+    Procedure SeekPrior; Virtual;
+    Procedure FindKey(KeyVal: String; Var RecNum: LongInt; Var ExactMatch: Boolean); Virtual;
+    Procedure FindNumKey(V: Double; Var RecNum: LongInt; Var ExactMatch: Boolean); Virtual;
+    Function  GetCurrRecord: LongInt; Virtual;
+    Function  GetCurrKeyStr: String; Virtual;
+    Function  GetCurrKeyNum: Double; Virtual;         {for N and D keys}
+    Procedure InsertKey(KeyVal: String; RecNum: LongInt); Virtual;   {add one key to the selected tag}
+    Procedure InsertNumKey(V: Double; RecNum: LongInt); Virtual;     {numeric and date tags}
+    Procedure DeleteKey(KeyVal: String; RecNum: LongInt); Virtual;   {remove one key}
+    Procedure DeleteNumKey(V: Double; RecNum: LongInt); Virtual;
+    Procedure ClearTags; Virtual;
+    Procedure AddTag(Nm, KeyExpr, ForExpr: String; KeyLen: Word; Unique: Boolean); Virtual;
+    Procedure Build(Var DB: DataBase); Virtual;
     Procedure ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);   {internal}
     Procedure LoadLevel(L: Word);                          {internal}
     Procedure DecodeLeaf(L: Word);                         {internal}
@@ -154,6 +174,9 @@ Type
     Procedure StepPrior;                                   {internal}
     Function  CmpKey(Var A; Var SK): Integer;              {internal}
     End;
+
+Type
+  NsxIdxPtr = ^NsxIdxObj;
 
 Implementation
 
@@ -213,38 +236,41 @@ Function NsxNumKey(V: Double): String;
   End;
 
 
-Procedure Nsx.Init(Nm: String);
+Constructor NsxIdxObj.Init(Nm: String);
   Begin
   New(M);
   FillChar(M^, SizeOf(M^), 0);
   M^.NsxName := Nm;
-  NsxError := 0;
+  IdxError := 0;
+  TableFlagged := False;
   End;
 
 
-Procedure Nsx.Done;
+Destructor NsxIdxObj.Done;
   Begin
-  NsxError := 0;
+  IdxError := 0;
   If M^.Opened Then
     Begin
     Close(M^.F);
-    NsxError := IoResult;
+    IdxError := IoResult;
     End;
+  If M^.WInit Then
+    M^.Wr.Done;
   Dispose(M);
   M := Nil;
   End;
 
 
-Procedure Nsx.OpenUpdate;
+Procedure NsxIdxObj.OpenIdx;
   Begin
   M^.Writable := True;
-  Open;
-  If NsxError <> 0 Then
+  OpenIdxRead;
+  If IdxError <> 0 Then
     M^.Writable := False;
   End;
 
 
-Procedure Nsx.Open;
+Procedure NsxIdxObj.OpenIdxRead;
   Var
     H: NsxPageType;
     NumRead: Word;
@@ -252,34 +278,34 @@ Procedure Nsx.Open;
     Nm: String;
 
   Begin
-  NsxError := 0;
+  IdxError := 0;
   M^.FName := NsxFileName(M^.NsxName);
   Assign(M^.F, M^.FName);
-  NsxError := IoResult;
-  If NsxError = 0 Then
+  IdxError := IoResult;
+  If IdxError = 0 Then
     Begin
     If M^.Writable Then
       FileMode := fmReadWrite + fmDenyNone
     Else
       FileMode := fmReadOnly + fmDenyNone;
     Reset(M^.F, NsxPageBytes);
-    NsxError := IoResult;
+    IdxError := IoResult;
     End;
-  If NsxError <> 0 Then
+  If IdxError <> 0 Then
     Exit;
   M^.FilePages := FileSize(M^.F);
   FillChar(H, SizeOf(H), 0);
   BlockRead(M^.F, H, 1, NumRead);
-  NsxError := IoResult;
-  If ((NsxError = 0) and (NumRead < 1)) Then
-    NsxError := 1030;
-  If NsxError = 0 Then
+  IdxError := IoResult;
+  If ((IdxError = 0) and (NumRead < 1)) Then
+    IdxError := 1030;
+  If IdxError = 0 Then
     Begin
     M^.NumTags := U16(H, 2);
     If ((H[0] <> Ord('i')) or (M^.NumTags > NsxMaxTags)) Then
-      NsxError := 1040;
+      IdxError := 1040;
     End;
-  If NsxError = 0 Then
+  If IdxError = 0 Then
     Begin
     For i := 1 to M^.NumTags Do
       Begin
@@ -294,12 +320,12 @@ Procedure Nsx.Open;
       M^.Tags[i].Name := Nm;
       M^.Tags[i].HdrPage := U32(H, Base + 12);
       If (M^.Tags[i].HdrPage Mod NsxPageBytes <> 0) or (M^.Tags[i].HdrPage < NsxPageBytes) Then
-        NsxError := 1040
+        IdxError := 1040
       Else
         M^.Tags[i].HdrPage := M^.Tags[i].HdrPage Div NsxPageBytes;
       End;
     End;
-  If NsxError = 0 Then
+  If IdxError = 0 Then
     M^.Opened := True
   Else
     Begin
@@ -309,20 +335,20 @@ Procedure Nsx.Open;
   End;
 
 
-Function Nsx.NumTags: Word;
+Function NsxIdxObj.GetNumTags: Word;
   Begin
-  NumTags := M^.NumTags;
+  GetNumTags := M^.NumTags;
   End;
 
-Function Nsx.TagName(N: Word): String;
+Function NsxIdxObj.GetTagName(N: Word): String;
   Begin
   If (N >= 1) and (N <= M^.NumTags) Then
-    TagName := M^.Tags[N].Name
+    GetTagName := M^.Tags[N].Name
   Else
-    TagName := '';
+    GetTagName := '';
   End;
 
-Function Nsx.FindTag(Nm: String): Word;
+Function NsxIdxObj.FindTag(Nm: String): Word;
   Var
     i, r: Word;
     U: String;
@@ -349,7 +375,7 @@ Function Nsx.FindTag(Nm: String): Word;
 
 {decode the leaf on level L, which is in Pg; its first key is compressed against
  the key that comes before the page in index order (Path[L].Ctx)}
-Procedure Nsx.DecodeLeaf(L: Word);
+Procedure NsxIdxObj.DecodeLeaf(L: Word);
   Var
     n, rl, size, dup, dl, p, Used, i, k, o: Word;
     Prev: NsxKeyType;
@@ -364,7 +390,7 @@ Procedure Nsx.DecodeLeaf(L: Word);
   rl := M^.Pg[1];
   If (n > NsxMaxLeafKeys) or (rl < 1) or (rl > 4) or (Used > NsxPageBytes) or (Used < 6) Then
     Begin
-    NsxError := 1150;
+    IdxError := 1150;
     Exit;
     End;
   Prev := M^.Path[L].Ctx;
@@ -374,7 +400,7 @@ Procedure Nsx.DecodeLeaf(L: Word);
     Begin
     If p + rl + 1 > Used Then
       Begin
-      NsxError := 1150;
+      IdxError := 1150;
       Exit;
       End;
     Rn := 0;
@@ -385,7 +411,7 @@ Procedure Nsx.DecodeLeaf(L: Word);
       size := 256;
     If (size < rl + 1) or (p + size > Used) Then
       Begin
-      NsxError := 1150;
+      IdxError := 1150;
       Exit;
       End;
     If size > rl + 1 Then
@@ -394,7 +420,7 @@ Procedure Nsx.DecodeLeaf(L: Word);
       dl := size - rl - 2;
       If dup > M^.KeyLen Then
         Begin
-        NsxError := 1150;
+        IdxError := 1150;
         Exit;
         End;
       o := p + rl + 2;
@@ -420,14 +446,14 @@ Procedure Nsx.DecodeLeaf(L: Word);
             Begin
             If x + 1 >= dl Then
               Begin
-              NsxError := 1150;
+              IdxError := 1150;
               Exit;
               End;
             If M^.Pg[o + x + 1] = 1 Then
               Begin
               If cnt >= 255 Then
                 Begin
-                NsxError := 1150;
+                IdxError := 1150;
                 Exit;
                 End;
               Rest[cnt] := $FF;
@@ -438,7 +464,7 @@ Procedure Nsx.DecodeLeaf(L: Word);
               Begin
               If (x + 2 >= dl) or (cnt + M^.Pg[o + x + 1] > 255) Then
                 Begin
-                NsxError := 1150;
+                IdxError := 1150;
                 Exit;
                 End;
               FillChar(Rest[cnt], M^.Pg[o + x + 1], M^.Pg[o + x + 2]);
@@ -450,7 +476,7 @@ Procedure Nsx.DecodeLeaf(L: Word);
             Begin
             If cnt >= 255 Then
               Begin
-              NsxError := 1150;
+              IdxError := 1150;
               Exit;
               End;
             Rest[cnt] := M^.Pg[o + x];
@@ -461,7 +487,7 @@ Procedure Nsx.DecodeLeaf(L: Word);
         End;
       If dup + cnt > M^.KeyLen Then
         Begin
-        NsxError := 1150;
+        IdxError := 1150;
         Exit;
         End;
       x := 0;
@@ -482,30 +508,30 @@ Procedure Nsx.DecodeLeaf(L: Word);
   End;
 
 
-Procedure Nsx.LoadLevel(L: Word);
+Procedure NsxIdxObj.LoadLevel(L: Word);
   Var
     NumRead: Word;
 
   Begin
   If ((M^.Path[L].Blk < 1) or (M^.Path[L].Blk >= M^.FilePages)) Then
-    NsxError := 1150
+    IdxError := 1150
   Else
     Begin
     Seek(M^.F, M^.Path[L].Blk);
-    NsxError := IoResult;
-    If NsxError = 0 Then
+    IdxError := IoResult;
+    If IdxError = 0 Then
       Begin
       BlockRead(M^.F, M^.Pg, 1, NumRead);
-      NsxError := IoResult;
-      If ((NsxError = 0) and (NumRead <> 1)) Then
-        NsxError := 1010;
+      IdxError := IoResult;
+      If ((IdxError = 0) and (NumRead <> 1)) Then
+        IdxError := 1010;
       End;
     End;
-  If NsxError <> 0 Then
+  If IdxError <> 0 Then
     Exit;
   If M^.Pg[0] > 3 Then
     Begin
-    NsxError := 1150;
+    IdxError := 1150;
     Exit;
     End;
   M^.IsLeaf := (M^.Pg[0] And 2) <> 0;
@@ -515,7 +541,7 @@ Procedure Nsx.LoadLevel(L: Word);
   End;
 
 
-Function Nsx.BranchKeys: Word;
+Function NsxIdxObj.BranchKeys: Word;
   Var
     N: Word;
 
@@ -523,21 +549,21 @@ Function Nsx.BranchKeys: Word;
   N := U16(M^.Pg, 2);
   If 8 + LongInt(N) * (8 + M^.KeyLen) > NsxPageBytes Then
     Begin
-    NsxError := 1150;
+    IdxError := 1150;
     N := 0;
     End;
   BranchKeys := N;
   End;
 
 
-Function Nsx.BranchOfs(I: Word): Word;
+Function NsxIdxObj.BranchOfs(I: Word): Word;
   Begin
   BranchOfs := 8 + I * (8 + M^.KeyLen);
   End;
 
 
 {child C of a branch page: 0 is the lower page, C > 0 the page of key C - 1}
-Function Nsx.BranchChild(C: Word): LongInt;
+Function NsxIdxObj.BranchChild(C: Word): LongInt;
   Var
     P: LongInt;
 
@@ -548,7 +574,7 @@ Function Nsx.BranchChild(C: Word): LongInt;
     P := U32(M^.Pg, BranchOfs(C - 1));
   If (P Mod NsxPageBytes <> 0) or (P < NsxPageBytes) Then
     Begin
-    NsxError := 1150;
+    IdxError := 1150;
     P := 0;
     End
   Else
@@ -557,23 +583,23 @@ Function Nsx.BranchChild(C: Word): LongInt;
   End;
 
 
-Procedure Nsx.DownLeft(Blk: LongInt; L: Word);
+Procedure NsxIdxObj.DownLeft(Blk: LongInt; L: Word);
   Var
     C: LongInt;
 
   Begin
   M^.Positioned := False;
-  While NsxError = 0 Do
+  While IdxError = 0 Do
     Begin
     If L > NsxMaxLevel Then
       Begin
-      NsxError := 1150;
+      IdxError := 1150;
       Exit;
       End;
     M^.Path[L].Blk := Blk;
     M^.Path[L].Idx := 0;
     LoadLevel(L);
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     M^.Level := L;
     If M^.IsLeaf Then
@@ -583,34 +609,34 @@ Procedure Nsx.DownLeft(Blk: LongInt; L: Word);
       {a branch page without keys: only its lower page}
       End;
     C := BranchChild(0);
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     M^.Path[L + 1].Ctx := M^.Path[L].Ctx;
     Blk := C;
     Inc(L);
     End;
-  If NsxError = 0 Then
+  If IdxError = 0 Then
     M^.Positioned := True;
   End;
 
 
-Procedure Nsx.DownRight(Blk: LongInt; L: Word);
+Procedure NsxIdxObj.DownRight(Blk: LongInt; L: Word);
   Var
     N: Word;
     C: LongInt;
 
   Begin
   M^.Positioned := False;
-  While NsxError = 0 Do
+  While IdxError = 0 Do
     Begin
     If L > NsxMaxLevel Then
       Begin
-      NsxError := 1150;
+      IdxError := 1150;
       Exit;
       End;
     M^.Path[L].Blk := Blk;
     LoadLevel(L);
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     M^.Level := L;
     If M^.IsLeaf Then
@@ -622,11 +648,11 @@ Procedure Nsx.DownRight(Blk: LongInt; L: Word);
       Break;
       End;
     N := BranchKeys;
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     M^.Path[L].Idx := N;
     C := BranchChild(N);
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     If N > 0 Then
       Move(M^.Pg[BranchOfs(N - 1) + 8], M^.Path[L + 1].Ctx, M^.KeyLen)
@@ -635,12 +661,12 @@ Procedure Nsx.DownRight(Blk: LongInt; L: Word);
     Blk := C;
     Inc(L);
     End;
-  If NsxError = 0 Then
+  If IdxError = 0 Then
     M^.Positioned := True;
   End;
 
 
-Procedure Nsx.SelectTag(N: Word);
+Procedure NsxIdxObj.SelectTag(N: Word);
   Var
     H: NsxPageType;
     NumRead: Word;
@@ -648,22 +674,22 @@ Procedure Nsx.SelectTag(N: Word);
     KT: Word;
 
   Begin
-  NsxError := 0;
+  IdxError := 0;
   If (N < 1) or (N > M^.NumTags) Then
     Begin
-    NsxError := 1210;
+    IdxError := 1210;
     Exit;
     End;
   Seek(M^.F, M^.Tags[N].HdrPage);
-  NsxError := IoResult;
-  If NsxError = 0 Then
+  IdxError := IoResult;
+  If IdxError = 0 Then
     Begin
     BlockRead(M^.F, H, 1, NumRead);
-    NsxError := IoResult;
-    If ((NsxError = 0) and (NumRead <> 1)) Then
-      NsxError := 1010;
+    IdxError := IoResult;
+    If ((IdxError = 0) and (NumRead <> 1)) Then
+      IdxError := 1010;
     End;
-  If NsxError <> 0 Then
+  If IdxError <> 0 Then
     Exit;
   KT := U16(H, 6);
   M^.KeyLen := U16(H, 8);
@@ -673,7 +699,7 @@ Procedure Nsx.SelectTag(N: Word);
   If ((H[0] <> Ord('i')) or (M^.KeyLen < 1) or (M^.KeyLen > NsxMaxKey) or
       (M^.Root Mod NsxPageBytes <> 0) or (M^.Root < NsxPageBytes)) Then
     Begin
-    NsxError := 1040;
+    IdxError := 1040;
     Exit;
     End;
   M^.Root := M^.Root Div NsxPageBytes;
@@ -709,7 +735,7 @@ Procedure Nsx.SelectTag(N: Word);
   FillChar(M^.Path[1].Ctx, SizeOf(M^.Path[1].Ctx), 0);
   If M^.Root >= M^.FilePages Then
     Begin
-    NsxError := 1150;
+    IdxError := 1150;
     Exit;
     End;
   DownLeft(M^.Root, 1);
@@ -718,44 +744,44 @@ Procedure Nsx.SelectTag(N: Word);
   End;
 
 
-Function Nsx.KeyExpr: String;
+Function NsxIdxObj.GetKeyExpr: String;
   Begin
-  KeyExpr := M^.Expr;
+  GetKeyExpr := M^.Expr;
   End;
 
-Function Nsx.ForExpr: String;
+Function NsxIdxObj.GetForExpr: String;
   Begin
-  ForExpr := M^.ForExpr;
+  GetForExpr := M^.ForExpr;
   End;
 
-Function Nsx.KeyType: Char;
+Function NsxIdxObj.GetKeyType: Char;
   Begin
-  KeyType := M^.KeyType;
+  GetKeyType := M^.KeyType;
   End;
 
-Function Nsx.KeyLength: Word;
+Function NsxIdxObj.GetKeyLength: Word;
   Begin
-  KeyLength := M^.KeyLen;
+  GetKeyLength := M^.KeyLen;
   End;
 
-Function Nsx.IsUnique: Boolean;
+Function NsxIdxObj.IsUnique: Boolean;
   Begin
   IsUnique := M^.Unique;
   End;
 
-Function Nsx.IsDescending: Boolean;
+Function NsxIdxObj.IsDescending: Boolean;
   Begin
   IsDescending := M^.Descend;
   End;
 
-Function Nsx.TreeHeight: Word;
+Function NsxIdxObj.GetTreeHeight: Word;
   Begin
-  TreeHeight := M^.Height;
+  GetTreeHeight := M^.Height;
   End;
 
 
 {move to the next key in index order, which may be on an empty leaf}
-Procedure Nsx.StepNext;
+Procedure NsxIdxObj.StepNext;
   Var
     L, N: Word;
     C: LongInt;
@@ -763,7 +789,7 @@ Procedure Nsx.StepNext;
   Begin
   L := M^.Level;
   LoadLevel(L);
-  If NsxError <> 0 Then
+  If IdxError <> 0 Then
     Exit;
   If Not M^.IsLeaf Then
     Begin
@@ -771,7 +797,7 @@ Procedure Nsx.StepNext;
     N := BranchKeys;
     Inc(M^.Path[L].Idx);
     C := BranchChild(M^.Path[L].Idx);
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     Move(M^.Pg[BranchOfs(M^.Path[L].Idx - 1) + 8], M^.Path[L + 1].Ctx, M^.KeyLen);
     DownLeft(C, L + 1);
@@ -786,10 +812,10 @@ Procedure Nsx.StepNext;
     Begin
     Dec(L);
     LoadLevel(L);
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     N := BranchKeys;
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     If M^.Path[L].Idx < N Then
       Begin
@@ -797,11 +823,11 @@ Procedure Nsx.StepNext;
       Exit;
       End;
     End;
-  NsxError := 9999;
+  IdxError := 9999;
   End;
 
 
-Procedure Nsx.StepPrior;
+Procedure NsxIdxObj.StepPrior;
   Var
     L: Word;
     C: LongInt;
@@ -809,12 +835,12 @@ Procedure Nsx.StepPrior;
   Begin
   L := M^.Level;
   LoadLevel(L);
-  If NsxError <> 0 Then
+  If IdxError <> 0 Then
     Exit;
   If Not M^.IsLeaf Then
     Begin
     C := BranchChild(M^.Path[L].Idx);
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     If M^.Path[L].Idx > 0 Then
       Move(M^.Pg[BranchOfs(M^.Path[L].Idx - 1) + 8], M^.Path[L + 1].Ctx, M^.KeyLen)
@@ -839,90 +865,90 @@ Procedure Nsx.StepPrior;
       Exit;
       End;
     End;
-  NsxError := 9999;
+  IdxError := 9999;
   End;
 
 
-Procedure Nsx.SeekFirst;
+Procedure NsxIdxObj.SeekFirst;
   Begin
-  NsxError := 0;
+  IdxError := 0;
   M^.Positioned := False;
   If M^.Cur = 0 Then
     Begin
-    NsxError := 1140;
+    IdxError := 1140;
     Exit;
     End;
   FillChar(M^.Path[1].Ctx, SizeOf(M^.Path[1].Ctx), 0);
   DownLeft(M^.Root, 1);
   {leaves without keys are skipped}
-  While (NsxError = 0) and M^.IsLeaf and (M^.LeafN = 0) Do
+  While (IdxError = 0) and M^.IsLeaf and (M^.LeafN = 0) Do
     StepNext;
-  If NsxError = 9999 Then
+  If IdxError = 9999 Then
     M^.Positioned := False;
   End;
 
 
-Procedure Nsx.SeekLast;
+Procedure NsxIdxObj.SeekLast;
   Begin
-  NsxError := 0;
+  IdxError := 0;
   M^.Positioned := False;
   If M^.Cur = 0 Then
     Begin
-    NsxError := 1140;
+    IdxError := 1140;
     Exit;
     End;
   FillChar(M^.Path[1].Ctx, SizeOf(M^.Path[1].Ctx), 0);
   DownRight(M^.Root, 1);
-  While (NsxError = 0) and M^.IsLeaf and (M^.LeafN = 0) Do
+  While (IdxError = 0) and M^.IsLeaf and (M^.LeafN = 0) Do
     StepPrior;
-  If NsxError = 9999 Then
+  If IdxError = 9999 Then
     M^.Positioned := False;
   End;
 
 
-Procedure Nsx.SeekNext;
+Procedure NsxIdxObj.SeekNext;
   Begin
-  NsxError := 0;
+  IdxError := 0;
   If Not M^.Positioned Then
     Begin
-    NsxError := 1140;
+    IdxError := 1140;
     Exit;
     End;
   StepNext;
-  While (NsxError = 0) and M^.IsLeaf and (M^.LeafN = 0) Do
+  While (IdxError = 0) and M^.IsLeaf and (M^.LeafN = 0) Do
     StepNext;
-  If NsxError = 9999 Then
+  If IdxError = 9999 Then
     Begin
     {stay on the last key}
     M^.Positioned := False;
     SeekLast;
-    NsxError := 9999;
+    IdxError := 9999;
     End;
   End;
 
 
-Procedure Nsx.SeekPrior;
+Procedure NsxIdxObj.SeekPrior;
   Begin
-  NsxError := 0;
+  IdxError := 0;
   If Not M^.Positioned Then
     Begin
-    NsxError := 1140;
+    IdxError := 1140;
     Exit;
     End;
   StepPrior;
-  While (NsxError = 0) and M^.IsLeaf and (M^.LeafN = 0) Do
+  While (IdxError = 0) and M^.IsLeaf and (M^.LeafN = 0) Do
     StepPrior;
-  If NsxError = 9999 Then
+  If IdxError = 9999 Then
     Begin
     M^.Positioned := False;
     SeekFirst;
-    NsxError := 9999;
+    IdxError := 9999;
     End;
   End;
 
 
 {compare a stored key with the search key over the key length}
-Function Nsx.CmpKey(Var A; Var SK): Integer;
+Function NsxIdxObj.CmpKey(Var A; Var SK): Integer;
   Var
     d: Word;
     X, Y: Byte;
@@ -948,7 +974,7 @@ Function Nsx.CmpKey(Var A; Var SK): Integer;
 
 
 {first key that is >= the search key (padded with the fill byte); ExactMatch when equal}
-Procedure Nsx.FindKey(KeyVal: String; Var RecNum: LongInt; Var ExactMatch: Boolean);
+Procedure NsxIdxObj.FindKey(KeyVal: String; Var RecNum: LongInt; Var ExactMatch: Boolean);
   Var
     SK: KeyBuf;
     i, L, N, Lo: Word;
@@ -957,13 +983,13 @@ Procedure Nsx.FindKey(KeyVal: String; Var RecNum: LongInt; Var ExactMatch: Boole
     Cand: Array[1..NsxMaxLevel] of NsxPathRec;
 
   Begin
-  NsxError := 0;
+  IdxError := 0;
   RecNum := 0;
   ExactMatch := False;
   M^.Positioned := False;
   If M^.Cur = 0 Then
     Begin
-    NsxError := 1140;
+    IdxError := 1140;
     Exit;
     End;
   FillChar(SK, SizeOf(SK), M^.Trail);
@@ -974,16 +1000,16 @@ Procedure Nsx.FindKey(KeyVal: String; Var RecNum: LongInt; Var ExactMatch: Boole
   Blk := M^.Root;
   L := 1;
   CandLevel := 0;
-  While NsxError = 0 Do
+  While IdxError = 0 Do
     Begin
     If L > NsxMaxLevel Then
       Begin
-      NsxError := 1150;
+      IdxError := 1150;
       Break;
       End;
     M^.Path[L].Blk := Blk;
     LoadLevel(L);
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Break;
     If M^.IsLeaf Then
       Begin
@@ -999,7 +1025,7 @@ Procedure Nsx.FindKey(KeyVal: String; Var RecNum: LongInt; Var ExactMatch: Boole
       Break;
       End;
     N := BranchKeys;
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Break;
     Lo := 0;
     While (Lo < N) and (CmpKey(M^.Pg[BranchOfs(Lo) + 8], SK) < 0) Do
@@ -1011,7 +1037,7 @@ Procedure Nsx.FindKey(KeyVal: String; Var RecNum: LongInt; Var ExactMatch: Boole
       Move(M^.Path, Cand, SizeOf(Cand));
       End;
     C := BranchChild(Lo);
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Break;
     If Lo > 0 Then
       Move(M^.Pg[BranchOfs(Lo - 1) + 8], M^.Path[L + 1].Ctx, M^.KeyLen)
@@ -1020,20 +1046,20 @@ Procedure Nsx.FindKey(KeyVal: String; Var RecNum: LongInt; Var ExactMatch: Boole
     Blk := C;
     Inc(L);
     End;
-  If NsxError <> 0 Then
+  If IdxError <> 0 Then
     Exit;
   If CandLevel = 0 Then
     Begin
-    NsxError := 9999;                       {every key is smaller}
+    IdxError := 9999;                       {every key is smaller}
     Exit;
     End;
   Move(Cand, M^.Path, SizeOf(Cand));
   M^.Level := CandLevel;
   LoadLevel(CandLevel);
-  If NsxError <> 0 Then
+  If IdxError <> 0 Then
     Exit;
   M^.Positioned := True;
-  RecNum := CurrRecord;
+  RecNum := GetCurrRecord;
   If M^.IsLeaf Then
     ExactMatch := CmpKey(M^.LeafKey[M^.Path[CandLevel].Idx], SK) = 0
   Else
@@ -1041,22 +1067,22 @@ Procedure Nsx.FindKey(KeyVal: String; Var RecNum: LongInt; Var ExactMatch: Boole
   End;
 
 
-Function Nsx.CurrRecord: LongInt;
+Function NsxIdxObj.GetCurrRecord: LongInt;
   Begin
   If Not M^.Positioned Then
     Begin
-    NsxError := 1140;
-    CurrRecord := 0;
+    IdxError := 1140;
+    GetCurrRecord := 0;
     End
   Else
     If M^.IsLeaf Then
-      CurrRecord := M^.LeafRec[M^.Path[M^.Level].Idx]
+      GetCurrRecord := M^.LeafRec[M^.Path[M^.Level].Idx]
     Else
-      CurrRecord := U32(M^.Pg, BranchOfs(M^.Path[M^.Level].Idx) + 4);
+      GetCurrRecord := U32(M^.Pg, BranchOfs(M^.Path[M^.Level].Idx) + 4);
   End;
 
 
-Function Nsx.CurrKeyStr: String;
+Function NsxIdxObj.GetCurrKeyStr: String;
   Var
     S: String;
     i: Word;
@@ -1065,7 +1091,7 @@ Function Nsx.CurrKeyStr: String;
   Begin
   S := '';
   If Not M^.Positioned Then
-    NsxError := 1140
+    IdxError := 1140
   Else
     Begin
     If M^.IsLeaf Then
@@ -1075,11 +1101,11 @@ Function Nsx.CurrKeyStr: String;
     For i := 0 to M^.KeyLen - 1 Do
       S := S + Chr(PByteP(PtrUInt(P) + i)^);
     End;
-  CurrKeyStr := S;
+  GetCurrKeyStr := S;
   End;
 
 
-Function Nsx.CurrKeyNum: Double;
+Function NsxIdxObj.GetCurrKeyNum: Double;
   Var
     S: String;
     B: Array[0..7] of Byte;
@@ -1088,9 +1114,9 @@ Function Nsx.CurrKeyNum: Double;
     V: Double;
 
   Begin
-  S := CurrKeyStr;
-  CurrKeyNum := 0;
-  If (Length(S) < 8) or (NsxError <> 0) Then
+  S := GetCurrKeyStr;
+  GetCurrKeyNum := 0;
+  If (Length(S) < 8) or (IdxError <> 0) Then
     Exit;
   For i := 0 to 7 Do
     B[i] := Ord(S[i + 1]);
@@ -1106,7 +1132,7 @@ Function Nsx.CurrKeyNum: Double;
     B[7 - i] := T;
     End;
   Move(B, V, 8);
-  CurrKeyNum := V;
+  GetCurrKeyNum := V;
   End;
 
 
@@ -1145,21 +1171,21 @@ Procedure PutW(Var B; Ofs: Word; V: Word);
   End;
 
 
-Procedure Nsx.InsertKey(KeyVal: String; RecNum: LongInt);
+Procedure NsxIdxObj.InsertKey(KeyVal: String; RecNum: LongInt);
   Var
     K: KeyBuf;
     i: Word;
 
   Begin
-  NsxError := 0;
+  IdxError := 0;
   If Not M^.Opened Then
     Begin
-    NsxError := 1210;
+    IdxError := 1210;
     Exit;
     End;
   If M^.Cur = 0 Then
     Begin
-    NsxError := 1140;
+    IdxError := 1140;
     Exit;
     End;
   FillChar(K, SizeOf(K), M^.Trail);
@@ -1169,21 +1195,21 @@ Procedure Nsx.InsertKey(KeyVal: String; RecNum: LongInt);
   ModifyKey(True, K, RecNum);
   End;
 
-Procedure Nsx.DeleteKey(KeyVal: String; RecNum: LongInt);
+Procedure NsxIdxObj.DeleteKey(KeyVal: String; RecNum: LongInt);
   Var
     K: KeyBuf;
     i: Word;
 
   Begin
-  NsxError := 0;
+  IdxError := 0;
   If Not M^.Opened Then
     Begin
-    NsxError := 1210;
+    IdxError := 1210;
     Exit;
     End;
   If M^.Cur = 0 Then
     Begin
-    NsxError := 1140;
+    IdxError := 1140;
     Exit;
     End;
   FillChar(K, SizeOf(K), M^.Trail);
@@ -1193,25 +1219,25 @@ Procedure Nsx.DeleteKey(KeyVal: String; RecNum: LongInt);
   ModifyKey(False, K, RecNum);
   End;
 
-Procedure Nsx.InsertNumKey(V: Double; RecNum: LongInt);
+Procedure NsxIdxObj.InsertNumKey(V: Double; RecNum: LongInt);
   Begin
   If M^.Opened and (M^.Cur <> 0) and (M^.KeyLen <> 8) Then
-    NsxError := 1050
+    IdxError := 1050
   Else
     InsertKey(NsxNumKey(V), RecNum);
   End;
 
-Procedure Nsx.DeleteNumKey(V: Double; RecNum: LongInt);
+Procedure NsxIdxObj.DeleteNumKey(V: Double; RecNum: LongInt);
   Begin
   If M^.Opened and (M^.Cur <> 0) and (M^.KeyLen <> 8) Then
-    NsxError := 1050
+    IdxError := 1050
   Else
     DeleteKey(NsxNumKey(V), RecNum);
   End;
 
 
 {Add (Ins) or remove one entry of the selected tag.  Key holds KeyLen bytes.}
-Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
+Procedure NsxIdxObj.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
   Var
     KL, CbN: Word;
     Trail: Byte;
@@ -1406,27 +1432,27 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
       ii: LongInt;
 
     Begin
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     If (PgNo < 1) or (PgNo >= M^.FilePages) Then
       Begin
-      NsxError := 1150;
+      IdxError := 1150;
       Exit;
       End;
     Seek(M^.F, PgNo);
-    NsxError := IoResult;
-    If NsxError = 0 Then
+    IdxError := IoResult;
+    If IdxError = 0 Then
       Begin
       BlockRead(M^.F, Buf, 1, NumRead);
-      NsxError := IoResult;
-      If (NsxError = 0) and (NumRead <> 1) Then
-        NsxError := 1010;
+      IdxError := IoResult;
+      If (IdxError = 0) and (NumRead <> 1) Then
+        IdxError := 1010;
       End;
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     If Buf[0] > 3 Then
       Begin
-      NsxError := 1150;
+      IdxError := 1150;
       Exit;
       End;
     Nd^.Leaf := (Buf[0] And 2) <> 0;
@@ -1435,7 +1461,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
       Begin
       If (n > CbN) Then
         Begin
-        NsxError := 1150;
+        IdxError := 1150;
         Exit;
         End;
       Nd^.N := n;
@@ -1454,7 +1480,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
     rl := Buf[1];
     If (n > NodeMax) or (rl < 1) or (rl > 4) or (Used > 1024) or (Used < 6) Then
       Begin
-      NsxError := 1150;
+      IdxError := 1150;
       Exit;
       End;
     Prev := Ctx;
@@ -1463,7 +1489,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
       Begin
       If p + rl + 1 > Used Then
         Begin
-        NsxError := 1150;
+        IdxError := 1150;
         Exit;
         End;
       Rn := 0;
@@ -1474,7 +1500,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
         size := 256;
       If (size < rl + 1) or (p + size > Used) Then
         Begin
-        NsxError := 1150;
+        IdxError := 1150;
         Exit;
         End;
       If size > rl + 1 Then
@@ -1483,7 +1509,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
         dl := size - rl - 2;
         If dup > KL Then
           Begin
-          NsxError := 1150;
+          IdxError := 1150;
           Exit;
           End;
         o := p + rl + 2;
@@ -1504,7 +1530,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
               Begin
               If x + 1 >= dl Then
                 Begin
-                NsxError := 1150;
+                IdxError := 1150;
                 Exit;
                 End;
               If Buf[o + x + 1] = 1 Then
@@ -1517,7 +1543,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
                 Begin
                 If (x + 2 >= dl) or (cnt + Buf[o + x + 1] > 255) Then
                   Begin
-                  NsxError := 1150;
+                  IdxError := 1150;
                   Exit;
                   End;
                 FillChar(Rest[cnt], Buf[o + x + 1], Buf[o + x + 2]);
@@ -1535,7 +1561,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
           End;
         If dup + cnt > KL Then
           Begin
-          NsxError := 1150;
+          IdxError := 1150;
           Exit;
           End;
         For x := 1 to cnt Do
@@ -1558,13 +1584,13 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
       o: Word;
 
     Begin
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     If Nd^.Leaf Then
       Begin
       If Not EncSlice(Nd^, 0, LongInt(Nd^.N) - 1, Ctx, Have, IsRoot, Buf) Then
         Begin
-        NsxError := 1160;
+        IdxError := 1160;
         Exit;
         End;
       End
@@ -1586,11 +1612,11 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
         End;
       End;
     Seek(M^.F, PgNo);
-    NsxError := IoResult;
-    If NsxError = 0 Then
+    IdxError := IoResult;
+    If IdxError = 0 Then
       Begin
       BlockWrite(M^.F, Buf, 1);
-      NsxError := IoResult;
+      IdxError := IoResult;
       End;
     End;
 
@@ -1600,17 +1626,17 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
       NumRead: Word;
 
     Begin
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     Seek(M^.F, 0);
     BlockRead(M^.F, H, 1, NumRead);
-    NsxError := IoResult;
-    If NsxError = 0 Then
+    IdxError := IoResult;
+    If IdxError = 0 Then
       Begin
       PutL(H, 10, M^.FilePages * 1024);
       Seek(M^.F, 0);
       BlockWrite(M^.F, H, 1);
-      NsxError := IoResult;
+      IdxError := IoResult;
       End;
     End;
 
@@ -1619,7 +1645,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
     Begin
     NewPage := M^.FilePages;
     SaveNode(M^.FilePages, Nd, Ctx, Have, IsRoot);
-    If NsxError = 0 Then
+    If IdxError = 0 Then
       Begin
       Inc(M^.FilePages);
       SetFileSize;
@@ -1632,19 +1658,19 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
       NumRead: Word;
 
     Begin
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     Seek(M^.F, M^.Tags[M^.Cur].HdrPage);
     BlockRead(M^.F, H, 1, NumRead);
-    NsxError := IoResult;
-    If NsxError = 0 Then
+    IdxError := IoResult;
+    If IdxError = 0 Then
       Begin
       PutL(H, 2, PgNo * 1024);
       Seek(M^.F, M^.Tags[M^.Cur].HdrPage);
       BlockWrite(M^.F, H, 1);
-      NsxError := IoResult;
+      IdxError := IoResult;
       End;
-    If NsxError = 0 Then
+    If IdxError = 0 Then
       Begin
       M^.Root := PgNo;
       FillChar(M^.Path[1].Ctx, SizeOf(M^.Path[1].Ctx), 0);
@@ -1762,7 +1788,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
 
     Begin
     Done2 := False;
-    While (Not Done2) and (NsxError = 0) Do
+    While (Not Done2) and (IdxError = 0) Do
       Begin
       CtxOfCur(Ctx, Have);
       IsRt := (Depth = 0);
@@ -1809,7 +1835,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
               End;
             If Not Ok Then
               Begin
-              NsxError := 1160;
+              IdxError := 1160;
               Break;
               End;
             End
@@ -1830,7 +1856,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
           Cur^.N := Mid;
           SaveNode(CurPg, Cur, Ctx, Have, False);
           NewPg := NewPage(Sib, SepK, True, False);
-          If NsxError <> 0 Then
+          If IdxError <> 0 Then
             Break;
           If Depth = 0 Then
             Begin
@@ -1867,7 +1893,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
           ParPg := Path[Depth].Pg;
           pi := Path[Depth].Idx;
           LoadNode(ParPg, Par, ZeroCtx);
-          If NsxError <> 0 Then
+          If IdxError <> 0 Then
             Break;
           CtxOfPar(PCtx, PHave);
           If pi > 0 Then
@@ -1876,7 +1902,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
             SibPg := Par^.Ch[pi - 1] Div 1024;
             ChildCtx(Par, pi - 1, PCtx, PHave, SCtx, SHave);
             LoadNode(SibPg, Sib, SCtx);
-            If NsxError <> 0 Then
+            If IdxError <> 0 Then
               Break;
             n2 := Sib^.N;
             {try to join: neighbour, separator, (this page is empty; a branch brings its one child)}
@@ -1924,7 +1950,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
             SibPg := Par^.Ch[1] Div 1024;
             ChildCtx(Par, 1, PCtx, PHave, SCtx, SHave);
             LoadNode(SibPg, Sib, SCtx);
-            If NsxError <> 0 Then
+            If IdxError <> 0 Then
               Break;
             ChildCtx(Par, 0, PCtx, PHave, C2, C2Have);
             {try to join: this page (empty), separator, neighbour, all in this page}
@@ -1981,12 +2007,12 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
   Begin
   If Not M^.Writable Then
     Begin
-    NsxError := 1090;
+    IdxError := 1090;
     Exit;
     End;
   If M^.Unique or M^.Descend Then
     Begin
-    NsxError := 1050;
+    IdxError := 1050;
     Exit;
     End;
   M^.Positioned := False;
@@ -2007,10 +2033,10 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
   CurCtx := ZeroCtx;
   CurHave := False;
   {walk down}
-  While NsxError = 0 Do
+  While IdxError = 0 Do
     Begin
     LoadNode(CurPg, Cur, CurCtx);
-    If NsxError <> 0 Then
+    If IdxError <> 0 Then
       Break;
     i := 0;
     While (i < Cur^.N) and (CmpKR(Cur^.Ky[i], Cur^.Rc[i], Key, Rec) < 0) Do
@@ -2029,7 +2055,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
       End;
     If Depth >= NsxMaxLevel Then
       Begin
-      NsxError := 1100;
+      IdxError := 1100;
       Break;
       End;
     Inc(Depth);
@@ -2040,16 +2066,16 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
     CurHave := Path[Depth].CHave;
     CurPg := Cur^.Ch[i] Div 1024;
     End;
-  If NsxError = 0 Then
+  If IdxError = 0 Then
     If Ins Then
       Begin
       If Found Then
-        NsxError := 1112
+        IdxError := 1112
       Else
         Begin
         i := FoundIdx;
         If Cur^.N >= NodeMax Then
-          NsxError := 1160
+          IdxError := 1160
         Else
           Begin
           OpenGap(Cur, i);
@@ -2062,7 +2088,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
     Else
       Begin
       If Not Found Then
-        NsxError := 1110
+        IdxError := 1110
       Else
         If Cur^.Leaf Then
           Begin
@@ -2081,16 +2107,16 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
           CurCtx := Path[Depth].CCtx;
           CurHave := Path[Depth].CHave;
           CurPg := Cur^.Ch[i] Div 1024;
-          While NsxError = 0 Do
+          While IdxError = 0 Do
             Begin
             LoadNode(CurPg, Cur, CurCtx);
-            If NsxError <> 0 Then
+            If IdxError <> 0 Then
               Break;
             If Cur^.Leaf Then
               Break;
             If Depth >= NsxMaxLevel Then
               Begin
-              NsxError := 1100;
+              IdxError := 1100;
               Break;
               End;
             Inc(Depth);
@@ -2101,9 +2127,9 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
             CurHave := Path[Depth].CHave;
             CurPg := Cur^.Ch[Cur^.N] Div 1024;
             End;
-          If (NsxError = 0) and (Cur^.N = 0) Then
-            NsxError := 1160;
-          If NsxError = 0 Then
+          If (IdxError = 0) and (Cur^.N = 0) Then
+            IdxError := 1160;
+          If IdxError = 0 Then
             Begin
             PredK := Cur^.Ky[Cur^.N - 1];
             PredR := Cur^.Rc[Cur^.N - 1];
@@ -2111,17 +2137,17 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
             Settle;
             End;
           {the page of the key may have changed: find the key again and put the one before it there}
-          If NsxError = 0 Then
+          If IdxError = 0 Then
             Begin
             Depth := 0;
             CurPg := M^.Root;
             CurCtx := ZeroCtx;
             CurHave := False;
             Found := False;
-            While NsxError = 0 Do
+            While IdxError = 0 Do
               Begin
               LoadNode(CurPg, Cur, CurCtx);
-              If NsxError <> 0 Then
+              If IdxError <> 0 Then
                 Break;
               i := 0;
               While (i < Cur^.N) and (CmpKR(Cur^.Ky[i], Cur^.Rc[i], Key, Rec) < 0) Do
@@ -2141,10 +2167,10 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
               CurHave := Path[Depth].CHave;
               CurPg := Cur^.Ch[i] Div 1024;
               End;
-            If (NsxError = 0) and Not Found Then
-              NsxError := 1160;
+            If (IdxError = 0) and Not Found Then
+              IdxError := 1160;
             End;
-          If NsxError = 0 Then
+          If IdxError = 0 Then
             If Cur^.Leaf Then
               Begin
               Cur^.Ky[i] := PredK;
@@ -2168,16 +2194,16 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
               CurCtx := Path[Depth].CCtx;
               CurHave := Path[Depth].CHave;
               CurPg := Par^.Ch[i + 1] Div 1024;
-              While NsxError = 0 Do
+              While IdxError = 0 Do
                 Begin
                 LoadNode(CurPg, Cur, CurCtx);
-                If NsxError <> 0 Then
+                If IdxError <> 0 Then
                   Break;
                 If Cur^.Leaf Then
                   Break;
                 If Depth >= NsxMaxLevel Then
                   Begin
-                  NsxError := 1100;
+                  IdxError := 1100;
                   Break;
                   End;
                 Inc(Depth);
@@ -2187,7 +2213,7 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
                 Path[Depth].CHave := CurHave;
                 CurPg := Cur^.Ch[0] Div 1024;
                 End;
-              If NsxError = 0 Then
+              If IdxError = 0 Then
                 Begin
                 Par^.Ky[FoundIdx] := PredK;
                 Par^.Rc[FoundIdx] := PredR;
@@ -2206,5 +2232,130 @@ Procedure Nsx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
   Dispose(Sib);
   Dispose(Par);
   End;
+
+
+{ ---- the calls every index object has ---- }
+
+Function NsxIdxObj.GetFormat: IdxFormatType;
+  Begin
+  GetFormat := ifNsx;
+  End;
+
+
+Function NsxIdxObj.GetFileName: String;
+  Begin
+  If M^.FName = '' Then
+    GetFileName := NsxFileName(M^.NsxName)
+  Else
+    GetFileName := M^.FName;
+  End;
+
+
+Function NsxIdxObj.IdxFileExists: Boolean;
+  Begin
+  IdxFileExists := FileExist(NsxFileName(M^.NsxName));
+  End;
+
+
+Procedure NsxIdxObj.CloseIdx;
+  Begin
+  IdxError := 0;
+  If M^.Opened Then
+    Begin
+    Close(M^.F);
+    IdxError := IoResult;
+    M^.Opened := False;
+    M^.Cur := 0;
+    M^.Positioned := False;
+    M^.Height := 0;
+    M^.Writable := False;
+    End;
+  End;
+
+
+Function NsxIdxObj.IsOpen: Boolean;
+  Begin
+  IsOpen := M^.Opened;
+  End;
+
+
+Function NsxIdxObj.IsReadOnly: Boolean;
+  Begin
+  IsReadOnly := Not M^.Writable;
+  End;
+
+
+Function NsxIdxObj.GetCurrTag: Word;
+  Begin
+  GetCurrTag := M^.Cur;
+  End;
+
+
+Procedure NsxIdxObj.FindNumKey(V: Double; Var RecNum: LongInt; Var ExactMatch: Boolean);
+  Begin
+  If M^.Opened and (M^.Cur <> 0) and (M^.KeyLen = 8) and ((M^.KeyType = 'N') or (M^.KeyType = 'D')) Then
+    FindKey(NsxNumKey(V), RecNum, ExactMatch)
+  Else
+    Begin
+    RecNum := 0;
+    ExactMatch := False;
+    If Not M^.Opened Then
+      IdxError := 1210
+    Else
+      If M^.Cur = 0 Then
+        IdxError := 1140
+      Else
+        IdxError := 1050;                     {not a number or date tag}
+    End;
+  End;
+
+
+{ ---- making an index ---- }
+
+Procedure NsxIdxObj.ClearTags;
+  Begin
+  If M^.WInit Then
+    Begin
+    M^.Wr.Done;
+    M^.WInit := False;
+    End;
+  End;
+
+
+Procedure NsxIdxObj.AddTag(Nm, KeyExpr, ForExpr: String; KeyLen: Word; Unique: Boolean);
+  Begin
+  IdxError := 0;
+  If (ForExpr <> '') or Unique Then
+    Begin
+    IdxError := 1190;                         {not written: FOR conditions, unique tags}
+    Exit;
+    End;
+  If Not M^.WInit Then
+    Begin
+    M^.Wr.Init(M^.NsxName);
+    M^.WInit := True;
+    End;
+  M^.Wr.WError := 0;
+  M^.Wr.AddTag(Nm, KeyExpr, KeyLen);
+  IdxError := M^.Wr.WError;
+  End;
+
+
+{Write the whole file from the table.  The index is closed afterwards: open it again to use it.}
+Procedure NsxIdxObj.Build(Var DB: DataBase);
+  Begin
+  IdxError := 0;
+  TableFlagged := False;
+  If Not M^.WInit Then
+    Begin
+    IdxError := 1173;
+    Exit;
+    End;
+  CloseIdx;
+  M^.Wr.Build(DB);
+  IdxError := M^.Wr.WError;
+  TableFlagged := M^.Wr.TableFlagged;
+  End;
+
 
 End.

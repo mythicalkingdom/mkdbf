@@ -1,9 +1,11 @@
 { SPDX-License-Identifier: GPL-3.0-or-later }
-Unit MKNTXW;
+Unit MKIdxNtxW;
 {$I MKB.Def}
 
 {
-     MKNTXW - write Clipper NTX index files
+     MKIdxNtxW - write Clipper NTX index files.  The writer behind NtxIdxObj.AddTag and Build
+     (MKIdxNtx); it can also be used on its own.  It also holds NtxNumKey and NtxKeyNum, the text
+     Clipper keeps numbers in.
 
      Build a whole index from a DBF:
 
@@ -14,7 +16,7 @@ Unit MKNTXW;
      the expression gives".  Character, numeric and date keys are written; a
      logical key is refused (error 1190).  A numeric key is as wide as its field
      when the expression is a plain field name, otherwise set KeyLen and the Dec
-     field (decimals) first.  The text forms are those of NtxNumKey in MKNTX.
+     field (decimals) first.  The text forms are those of NtxNumKey, below.
      Equal keys are in record order.
 
      The tree is built bottom up with every page as full as the tree height
@@ -22,7 +24,7 @@ Unit MKNTXW;
      (Clipper's own files, grown by insertion, are about two thirds full).
 
      What is checked: files written for ntx-char.dbf and for a 3000 record
-     table read back, key for key, with MKNTX and with the independent Python
+     table read back, key for key, with MKIdxNtx and with the independent Python
      checker tests/ntxcheck.py (which also accepts the real ntx-char.ntx).
      NOT checked: that Clipper (or Harbour) opens the files.
 }
@@ -30,6 +32,14 @@ Unit MKNTXW;
 Interface
 
 Uses MKDBF;
+
+{Clipper's key text for a number: the absolute value, zero filled to Width characters
+ with Dec decimals; for a negative number every digit d is replaced by chr(92 - d), so
+ the bytes still sort in numeric order.  A date key is simply YYYYMMDD.  NtxNumKey
+ returns '' when the number does not fit.}
+Function NtxNumKey(V: Double; Width, Dec: Word): String;
+Function NtxKeyNum(S: String): Double;
+
 
 Type
   NtxwRecType = Record
@@ -50,7 +60,7 @@ Type
 
 Implementation
 
-Uses MKFile, MKString, MKExpr, MKNTX;
+Uses MKFile, MKString, MKExpr;
 
 Const
   PageBytes = 1024;
@@ -70,6 +80,55 @@ Procedure PutW(Var B; Ofs: Word; V: Word);
   Begin
   PByteP(PtrUInt(@B) + Ofs)^ := V And $FF;
   PByteP(PtrUInt(@B) + Ofs + 1)^ := V Shr 8;
+  End;
+
+
+Function NtxNumKey(V: Double; Width, Dec: Word): String;
+  Var
+    S: String;
+    i: Word;
+
+  Begin
+  If Width > 80 Then
+    Begin
+    NtxNumKey := '';
+    Exit;
+    End;
+  Str(Abs(V):Width:Dec, S);
+  If Length(S) > Width Then
+    Begin
+    NtxNumKey := '';
+    Exit;
+    End;
+  For i := 1 to Length(S) Do
+    If S[i] = ' ' Then
+      S[i] := '0';
+  If V < 0 Then
+    For i := 1 to Length(S) Do
+      If S[i] <> '.' Then
+        S[i] := Chr(92 - Ord(S[i]));
+  NtxNumKey := S;
+  End;
+
+
+Function NtxKeyNum(S: String): Double;
+  Var
+    i: Word;
+    Neg: Boolean;
+    R: Double;
+    Code: Integer;
+
+  Begin
+  Neg := (Length(S) > 0) and (S[1] < '0') and (S[1] <> '.') and (S[1] <> ' ');
+  For i := 1 to Length(S) Do
+    If Neg and (S[i] <> '.') Then
+      S[i] := Chr(92 - Ord(S[i]));
+  Val(StripBoth(S, ' '), R, Code);
+  If Code <> 0 Then
+    R := 0;
+  If Neg Then
+    R := -R;
+  NtxKeyNum := R;
   End;
 
 

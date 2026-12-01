@@ -1,23 +1,23 @@
 { SPDX-License-Identifier: GPL-3.0-or-later }
-Unit MKCDX;
+Unit MKIdxCdx;
 {$I MKB.Def}
 
 {
-     MKCDX - access to FoxPro CDX (compound index) files: reading, and adding or
-     removing single keys
+     MKIdxCdx - FoxPro / Visual FoxPro CDX (compound index) files, a descendant of AbsIdxObj
+     (MKIdxAbs): reading, adding and removing single keys, and writing a whole file
 
      A CDX file holds many indexes ("tags").  The first part of the file is a
      directory of tag names; each tag is a B+ tree of 512 byte pages whose
      leaf pages store their keys compressed.  Select a tag, then walk it in key
      order or look a key up.
 
-       Cdx.Init('ROOMS');  Cdx.Open;               (file ROOMS.CDX)
+       Cdx.Init('ROOMS');  Cdx.OpenIdxRead;        (file ROOMS.CDX)
        Cdx.SelectTag(Cdx.FindTag('ROOMNAME'));
        Cdx.SeekFirst;
-       While Cdx.CdxError = 0 Do
+       While Cdx.IdxError = 0 Do
          Begin
-         WriteLn(Cdx.CurrRecord);                  (record number in the DBF)
-         Cdx.SeekNext;                             (CdxError = 9999 at the end)
+         WriteLn(Cdx.GetCurrRecord);               (record number in the DBF)
+         Cdx.SeekNext;                             (IdxError = 9999 at the end)
          End;
 
      What is verified and what is not:
@@ -34,7 +34,7 @@ Unit MKCDX;
        3.0.0 (num_cdx.cdx).  NOT verified against a real file: descending
        tags (the flag is exposed, the order is not changed).
 
-     Changing an index: open it with OpenUpdate, select the tag, then
+     Changing an index: open it with OpenIdx, select the tag, then
 
        Cdx.InsertKey('SMITH', 17);   Cdx.DeleteKey('SMITH', 17);
        Cdx.InsertNumKey(12.5, 17);   Cdx.DeleteNumKey(12.5, 17);
@@ -47,7 +47,7 @@ Unit MKCDX;
      up to a new root); an emptied leaf is unlinked and removed from its
      branch, and a root with one entry left is dropped.  Pages that go out of use
      stay in the file unreferenced (the free list is not kept: write the index
-     again with MKCDXW to reclaim them).  Tags that are unique or descending
+     again with MKIdxCdxW to reclaim them).  Tags that are unique or descending
      are refused (1050).  The FOR condition is the caller's: call InsertKey only
      for records that satisfy it.  Errors: 1090 not opened for update, 1112 the
      key and record are already there, 1110 not there.  The files written this
@@ -56,6 +56,8 @@ Unit MKCDX;
 }
 
 Interface
+
+Uses MKDBF, MKIdxAbs, MKIdxCdxW;
 
 Const
   CdxMaxTags = 64;
@@ -74,6 +76,8 @@ Type
     FName: String[255];
     F: File;
     Opened: Boolean;
+    WInit: Boolean;               {Wr is set up (AddTag was called)}
+    Wr: Cdxw;                     {the writer, for AddTag and Build}
     Writable: Boolean;            {opened with OpenUpdate}
     FileBlocks: LongInt;          {512 byte blocks in the file}
     NumTags: Word;
@@ -99,38 +103,49 @@ Type
     End;
 
 Type
-  Cdx = Object
+  CdxIdxObj = Object(AbsIdxObj)
     M: ^CdxRecType;
-    CdxError: Word;
-    Procedure Init(Nm: String);
-    Procedure Done;
-    Procedure Open;                          {open read only, read the tag directory}
-    Procedure OpenUpdate;                    {open for reading and changing, see InsertKey}
-    Function  NumTags: Word;
-    Function  TagName(N: Word): String;
-    Function  FindTag(Nm: String): Word;     {0 if there is no such tag}
-    Procedure SelectTag(N: Word);
-    Procedure SetKeyKind(Kind: Char);        {C for character keys (default), N or D for numbers}
-    Function  KeyExpr: String;
-    Function  ForExpr: String;
-    Function  KeyLength: Word;
-    Function  IsUnique: Boolean;
-    Function  HasFor: Boolean;
-    Function  IsDescending: Boolean;
+    Constructor Init(Nm: String);
+    Destructor Done; Virtual;
+    Function  GetFormat: IdxFormatType; Virtual;
+    Function  GetFileName: String; Virtual;
+    Function  IdxFileExists: Boolean; Virtual;
+    Procedure OpenIdxRead; Virtual;          {open read only, read the tag directory}
+    Procedure OpenIdx; Virtual;              {open for reading and changing, see InsertKey}
+    Procedure CloseIdx; Virtual;
+    Function  IsOpen: Boolean; Virtual;
+    Function  IsReadOnly: Boolean; Virtual;
+    Function  GetNumTags: Word; Virtual;
+    Function  GetTagName(N: Word): String; Virtual;
+    Function  FindTag(Nm: String): Word; Virtual;     {0 if there is no such tag}
+    Procedure SelectTag(N: Word); Virtual;
+    Function  GetCurrTag: Word; Virtual;
+    Procedure SetKeyKind(Kind: Char); Virtual;        {C for character keys (default), N or D for numbers}
+    Function  GetKeyExpr: String; Virtual;
+    Function  GetForExpr: String; Virtual;
+    Function  GetKeyType: Char; Virtual;              {C unless SetKeyKind said N or D: the file does not say}
+    Function  GetKeyLength: Word; Virtual;
+    Function  IsUnique: Boolean; Virtual;
+    Function  HasFor: Boolean; Virtual;
+    Function  IsDescending: Boolean; Virtual;
     Function  TagOptions: Byte;
-    Function  TreeHeight: Word;              {levels walked down on the last SeekFirst/SeekLast/FindKey}
-    Procedure SeekFirst;
-    Procedure SeekLast;
-    Procedure SeekNext;                      {CdxError 9999 when there is none}
-    Procedure SeekPrior;
-    Procedure FindKey(KeyVal: String; Var RecNum: LongInt; Var ExactMatch: Boolean);
-    Function  CurrRecord: LongInt;
-    Function  CurrKeyStr: String;            {the key, blank (or zero) padded to its full length}
-    Function  CurrKeyNum: Double;            {numeric / date keys}
-    Procedure InsertKey(KeyVal: String; RecNum: LongInt);     {add one key to the selected tag}
-    Procedure InsertNumKey(V: Double; RecNum: LongInt);       {numeric and date keys (8 byte tags)}
-    Procedure DeleteKey(KeyVal: String; RecNum: LongInt);     {remove one key of the selected tag}
-    Procedure DeleteNumKey(V: Double; RecNum: LongInt);
+    Function  GetTreeHeight: Word; Virtual;           {levels walked down on the last SeekFirst/SeekLast/FindKey}
+    Procedure SeekFirst; Virtual;
+    Procedure SeekLast; Virtual;
+    Procedure SeekNext; Virtual;                      {IdxError 9999 when there is none}
+    Procedure SeekPrior; Virtual;
+    Procedure FindKey(KeyVal: String; Var RecNum: LongInt; Var ExactMatch: Boolean); Virtual;
+    Procedure FindNumKey(V: Double; Var RecNum: LongInt; Var ExactMatch: Boolean); Virtual;
+    Function  GetCurrRecord: LongInt; Virtual;
+    Function  GetCurrKeyStr: String; Virtual;         {the key, blank (or zero) padded to its full length}
+    Function  GetCurrKeyNum: Double; Virtual;         {numeric / date keys}
+    Procedure InsertKey(KeyVal: String; RecNum: LongInt); Virtual;     {add one key to the selected tag}
+    Procedure InsertNumKey(V: Double; RecNum: LongInt); Virtual;       {numeric and date keys (8 byte tags)}
+    Procedure DeleteKey(KeyVal: String; RecNum: LongInt); Virtual;     {remove one key of the selected tag}
+    Procedure DeleteNumKey(V: Double; RecNum: LongInt); Virtual;
+    Procedure ClearTags; Virtual;
+    Procedure AddTag(Nm, KeyExpr, ForExpr: String; KeyLen: Word; Unique: Boolean); Virtual;
+    Procedure Build(Var DB: DataBase); Virtual;
     Procedure ReadPage(Ofs: LongInt);                          {internal: into M^.Pg}
     Procedure LoadTagDef(Ofs: LongInt);                        {internal}
     Procedure DecodeLeaf(Ofs: LongInt);                        {internal: M^.Pg is the page}
@@ -138,6 +153,9 @@ Type
     Procedure GoDown(Mode: Byte; Var SK);                      {internal}
     Function  ValidOfs(O: LongInt): Boolean;                   {internal}
     End;
+
+Type
+  CdxIdxPtr = ^CdxIdxObj;
 
 {the 8 bytes a numeric or date key is stored as: a big endian double, with the sign bit
  flipped for positive numbers and every bit flipped for negative ones}
@@ -210,7 +228,7 @@ Function CdxFileName(Base: String): String;
   End;
 
 
-Procedure Cdx.Init(Nm: String);
+Constructor CdxIdxObj.Init(Nm: String);
   Begin
   New(M);
   FillChar(M^, SizeOf(M^), 0);
@@ -218,47 +236,50 @@ Procedure Cdx.Init(Nm: String);
   M^.KeyKind := 'C';
   M^.LeafLeft := -1;
   M^.LeafRight := -1;
-  CdxError := 0;
+  IdxError := 0;
+  TableFlagged := False;
   End;
 
 
-Procedure Cdx.Done;
+Destructor CdxIdxObj.Done;
   Begin
-  CdxError := 0;
+  IdxError := 0;
   If M^.Opened Then
     Begin
     Close(M^.F);
-    CdxError := IoResult;
+    IdxError := IoResult;
     End;
+  If M^.WInit Then
+    M^.Wr.Done;
   Dispose(M);
   M := Nil;
   End;
 
 
-Function Cdx.ValidOfs(O: LongInt): Boolean;
+Function CdxIdxObj.ValidOfs(O: LongInt): Boolean;
   Begin
   ValidOfs := ((O >= 0) and (O Mod 512 = 0) and (O Div 512 + 1 <= M^.FileBlocks));
   End;
 
 
 {read the 512 byte page at byte offset Ofs into M^.Pg}
-Procedure Cdx.ReadPage(Ofs: LongInt);
+Procedure CdxIdxObj.ReadPage(Ofs: LongInt);
   Var
     NumRead: Word;
 
   Begin
   If Not ValidOfs(Ofs) Then
-    CdxError := 1150
+    IdxError := 1150
   Else
     Begin
     Seek(M^.F, Ofs Div 512);
-    CdxError := IoResult;
-    If CdxError = 0 Then
+    IdxError := IoResult;
+    If IdxError = 0 Then
       Begin
       BlockRead(M^.F, M^.Pg, 1, NumRead);
-      CdxError := IoResult;
-      If ((CdxError = 0) and (NumRead <> 1)) Then
-        CdxError := 1010;
+      IdxError := IoResult;
+      If ((IdxError = 0) and (NumRead <> 1)) Then
+        IdxError := 1010;
       End;
     End;
   End;
@@ -266,29 +287,29 @@ Procedure Cdx.ReadPage(Ofs: LongInt);
 
 {Read the tag (or compound) header at byte offset Ofs: 512 bytes of fields,
  then 512 bytes holding the key expression and the FOR expression}
-Procedure Cdx.LoadTagDef(Ofs: LongInt);
+Procedure CdxIdxObj.LoadTagDef(Ofs: LongInt);
   Var
     H: Hdr1024;
     NumRead: Word;
     Used: Word;
 
   Begin
-  CdxError := 0;
+  IdxError := 0;
   If Not ValidOfs(Ofs) Or Not ValidOfs(Ofs + 512) Then
     Begin
-    CdxError := 1150;
+    IdxError := 1150;
     Exit;
     End;
   Seek(M^.F, Ofs Div 512);
-  CdxError := IoResult;
-  If CdxError = 0 Then
+  IdxError := IoResult;
+  If IdxError = 0 Then
     Begin
     BlockRead(M^.F, H, 2, NumRead);
-    CdxError := IoResult;
-    If ((CdxError = 0) and (NumRead <> 2)) Then
-      CdxError := 1010;
+    IdxError := IoResult;
+    If ((IdxError = 0) and (NumRead <> 2)) Then
+      IdxError := 1010;
     End;
-  If CdxError <> 0 Then
+  If IdxError <> 0 Then
     Exit;
   M^.Root := U32(H, 0);
   M^.KeyLen := U16(H, 12);
@@ -299,7 +320,7 @@ Procedure Cdx.LoadTagDef(Ofs: LongInt);
   If Used < 510 Then
     M^.ForX := AsciiZ(H, 512 + Used, 510 - Used, Used);
   If ((M^.KeyLen < 1) or (M^.KeyLen > CdxMaxKey) or Not ValidOfs(M^.Root)) Then
-    CdxError := 1040;                         {not a tag header}
+    IdxError := 1040;                         {not a tag header}
   End;
 
 
@@ -307,7 +328,7 @@ Procedure Cdx.LoadTagDef(Ofs: LongInt);
  (record number, count of bytes shared with the previous key, count of
  blanks dropped from the end) and the rest of the key, stored from the end of
  the page backwards.}
-Procedure Cdx.DecodeLeaf(Ofs: LongInt);
+Procedure CdxIdxObj.DecodeLeaf(Ofs: LongInt);
   Var
     N, Hold, i, Take, KL: Word;
     RecMask, DupMask, TrlMask: LongInt;
@@ -338,7 +359,7 @@ Procedure Cdx.DecodeLeaf(Ofs: LongInt);
   If ((N > CdxMaxLeaf) or (Hold < 1) or (Hold > 7) or
       (RecBits + DupBits + TrlBits > Hold * 8) or (24 + N * Hold > 512)) Then
     Begin
-    CdxError := 1160;
+    IdxError := 1160;
     Exit;
     End;
   M^.LeafN := N;
@@ -355,14 +376,14 @@ Procedure Cdx.DecodeLeaf(Ofs: LongInt);
     Trl := LongInt(V And TrlMask);
     If ((Dup + Trl > KL) or ((i = 1) and (Dup > 0))) Then
       Begin
-      CdxError := 1160;
+      IdxError := 1160;
       Exit;
       End;
     Take := KL - Trl - Dup;
     EndPos := EndPos - Take;
     If EndPos < 24 + N * Hold Then
       Begin
-      CdxError := 1160;                       {key bytes would run into the entries}
+      IdxError := 1160;                       {key bytes would run into the entries}
       Exit;
       End;
     M^.LeafRecs[i] := Rec;
@@ -404,7 +425,7 @@ Function KeyCmp(Var A; Var B; Len: Word): Integer;
 
 {Walk from the root to a leaf.  Mode 0: leftmost, 1: rightmost, 2: first key
  not below SK.  Leaves what it found in the Leaf fields and Ctr.}
-Procedure Cdx.GoDown(Mode: Byte; Var SK);
+Procedure CdxIdxObj.GoDown(Mode: Byte; Var SK);
   Var
     Ofs, Child: LongInt;
     Depth, N, i, ES: Word;
@@ -415,23 +436,23 @@ Procedure Cdx.GoDown(Mode: Byte; Var SK);
   Ofs := M^.Root;
   Depth := 0;
   M^.Positioned := False;
-  While CdxError = 0 Do
+  While IdxError = 0 Do
     Begin
     Inc(Depth);
     If Depth > 32 Then
       Begin
-      CdxError := 1100;
+      IdxError := 1100;
       Break;
       End;
     ReadPage(Ofs);
-    If CdxError <> 0 Then
+    If IdxError <> 0 Then
       Break;
     N := U16(M^.Pg, 2);
     If (Bt(M^.Pg, 0) And 2) <> 0 Then
       Begin                                    {leaf}
       DecodeLeaf(Ofs);
       M^.Height := Depth;
-      If CdxError <> 0 Then
+      If IdxError <> 0 Then
         Break;
       Case Mode of
         0: M^.Ctr := 1;
@@ -453,7 +474,7 @@ Procedure Cdx.GoDown(Mode: Byte; Var SK);
       ES := M^.KeyLen + 8;
       If ((N < 1) or (12 + N * ES > 512)) Then
         Begin
-        CdxError := 1160;
+        IdxError := 1160;
         Break;
         End;
       Case Mode of
@@ -470,7 +491,7 @@ Procedure Cdx.GoDown(Mode: Byte; Var SK);
       Child := BE32(M^.Pg, 12 + (Ent - 1) * ES + M^.KeyLen + 4);
       If Not ValidOfs(Child) Then
         Begin
-        CdxError := 1150;
+        IdxError := 1150;
         Break;
         End;
       Ofs := Child;
@@ -479,16 +500,16 @@ Procedure Cdx.GoDown(Mode: Byte; Var SK);
   End;
 
 
-Procedure Cdx.OpenUpdate;
+Procedure CdxIdxObj.OpenIdx;
   Begin
   M^.Writable := True;
-  Open;
-  If CdxError <> 0 Then
+  OpenIdxRead;
+  If IdxError <> 0 Then
     M^.Writable := False;
   End;
 
 
-Procedure Cdx.Open;
+Procedure CdxIdxObj.OpenIdxRead;
   Var
     NumRead: Word;
     Name: String;
@@ -496,26 +517,26 @@ Procedure Cdx.Open;
     DirKind: Char;
 
   Begin
-  CdxError := 0;
+  IdxError := 0;
   M^.FName := CdxFileName(M^.CdxName);
   Assign(M^.F, M^.FName);
-  CdxError := IoResult;
-  If CdxError = 0 Then
+  IdxError := IoResult;
+  If IdxError = 0 Then
     Begin
     If M^.Writable Then
       FileMode := fmReadWrite + fmDenyNone
     Else
       FileMode := fmReadOnly + fmDenyNone;
     Reset(M^.F, 512);
-    CdxError := IoResult;
+    IdxError := IoResult;
     End;
-  If CdxError <> 0 Then
+  If IdxError <> 0 Then
     Exit;
   M^.FileBlocks := FileSize(M^.F);
   M^.Opened := True;
   M^.NumTags := 0;
   LoadTagDef(0);                              {the compound header: the tag directory}
-  If CdxError = 0 Then
+  If IdxError = 0 Then
     Begin
     If (M^.Options And $40) = 0 Then
       Begin                                    {a single index, not a compound one}
@@ -529,7 +550,7 @@ Procedure Cdx.Open;
       M^.KeyKind := 'C';
       M^.InDir := True;
       SeekFirst;
-      While ((CdxError = 0) and (M^.NumTags < CdxMaxTags)) Do
+      While ((IdxError = 0) and (M^.NumTags < CdxMaxTags)) Do
         Begin
         Name := '';
         For i := 0 to M^.KeyLen - 1 Do
@@ -542,15 +563,15 @@ Procedure Cdx.Open;
         M^.Tags[M^.NumTags].HdrOfs := M^.LeafRecs[M^.Ctr];
         SeekNext;
         End;
-      If CdxError = 9999 Then
-        CdxError := 0;
+      If IdxError = 9999 Then
+        IdxError := 0;
       M^.InDir := False;
       M^.KeyKind := DirKind;
       End;
     End;
   M^.Cur := 0;
   M^.Positioned := False;
-  If CdxError <> 0 Then
+  If IdxError <> 0 Then
     Begin
     Close(M^.F);
     If IoResult <> 0 Then;
@@ -559,22 +580,22 @@ Procedure Cdx.Open;
   End;
 
 
-Function Cdx.NumTags: Word;
+Function CdxIdxObj.GetNumTags: Word;
   Begin
-  NumTags := M^.NumTags;
+  GetNumTags := M^.NumTags;
   End;
 
 
-Function Cdx.TagName(N: Word): String;
+Function CdxIdxObj.GetTagName(N: Word): String;
   Begin
   If ((N >= 1) and (N <= M^.NumTags)) Then
-    TagName := M^.Tags[N].Name
+    GetTagName := M^.Tags[N].Name
   Else
-    TagName := '';
+    GetTagName := '';
   End;
 
 
-Function Cdx.FindTag(Nm: String): Word;
+Function CdxIdxObj.FindTag(Nm: String): Word;
   Var
     i, j: Word;
     A, B: String;
@@ -598,172 +619,172 @@ Function Cdx.FindTag(Nm: String): Word;
   End;
 
 
-Procedure Cdx.SelectTag(N: Word);
+Procedure CdxIdxObj.SelectTag(N: Word);
   Begin
-  CdxError := 0;
+  IdxError := 0;
   M^.Cur := 0;
   M^.Positioned := False;
   If Not M^.Opened Then
-    CdxError := 1210
+    IdxError := 1210
   Else
     If ((N < 1) or (N > M^.NumTags)) Then
-      CdxError := 1140;
-  If CdxError = 0 Then
+      IdxError := 1140;
+  If IdxError = 0 Then
     Begin
     M^.KeyKind := 'C';                        {SetKeyKind applies to this selection only}
     LoadTagDef(M^.Tags[N].HdrOfs);
-    If CdxError = 0 Then
+    If IdxError = 0 Then
       M^.Cur := N;
     End;
   End;
 
 
-Procedure Cdx.SetKeyKind(Kind: Char);
+Procedure CdxIdxObj.SetKeyKind(Kind: Char);
   Begin
   M^.KeyKind := UpCase(Kind);
   M^.Positioned := False;                     {leaf pages decode differently}
   End;
 
-Function Cdx.KeyExpr: String;
+Function CdxIdxObj.GetKeyExpr: String;
   Begin
-  KeyExpr := M^.Expr;
+  GetKeyExpr := M^.Expr;
   End;
 
-Function Cdx.ForExpr: String;
+Function CdxIdxObj.GetForExpr: String;
   Begin
-  ForExpr := M^.ForX;
+  GetForExpr := M^.ForX;
   End;
 
-Function Cdx.KeyLength: Word;
+Function CdxIdxObj.GetKeyLength: Word;
   Begin
-  KeyLength := M^.KeyLen;
+  GetKeyLength := M^.KeyLen;
   End;
 
-Function Cdx.IsUnique: Boolean;
+Function CdxIdxObj.IsUnique: Boolean;
   Begin
   IsUnique := (M^.Options And $01) <> 0;
   End;
 
-Function Cdx.HasFor: Boolean;
+Function CdxIdxObj.HasFor: Boolean;
   Begin
   HasFor := (M^.Options And $08) <> 0;
   End;
 
-Function Cdx.IsDescending: Boolean;
+Function CdxIdxObj.IsDescending: Boolean;
   Begin
   IsDescending := M^.Descending;
   End;
 
-Function Cdx.TagOptions: Byte;
+Function CdxIdxObj.TagOptions: Byte;
   Begin
   TagOptions := M^.Options;
   End;
 
-Function Cdx.TreeHeight: Word;
+Function CdxIdxObj.GetTreeHeight: Word;
   Begin
-  TreeHeight := M^.Height;
+  GetTreeHeight := M^.Height;
   End;
 
 
-Procedure Cdx.SeekFirst;
+Procedure CdxIdxObj.SeekFirst;
   Var
     Dummy: KeyBuf;
 
   Begin
-  CdxError := 0;
+  IdxError := 0;
   M^.Positioned := False;
   FillChar(Dummy, SizeOf(Dummy), 0);
   If Not M^.Opened Then
-    CdxError := 1210
+    IdxError := 1210
   Else
     If ((M^.Cur = 0) and Not M^.InDir) Then
-      CdxError := 1140
+      IdxError := 1140
   Else
     Begin
     GoDown(0, Dummy);
-    If CdxError = 0 Then
+    If IdxError = 0 Then
       If M^.LeafN = 0 Then
-        CdxError := 9999
+        IdxError := 9999
       Else
         M^.Positioned := True;
     End;
   End;
 
 
-Procedure Cdx.SeekLast;
+Procedure CdxIdxObj.SeekLast;
   Var
     Dummy: KeyBuf;
 
   Begin
-  CdxError := 0;
+  IdxError := 0;
   M^.Positioned := False;
   FillChar(Dummy, SizeOf(Dummy), 0);
   If Not M^.Opened Then
-    CdxError := 1210
+    IdxError := 1210
   Else
     If ((M^.Cur = 0) and Not M^.InDir) Then
-      CdxError := 1140
+      IdxError := 1140
   Else
     Begin
     GoDown(1, Dummy);
-    If CdxError = 0 Then
+    If IdxError = 0 Then
       If M^.LeafN = 0 Then
-        CdxError := 9999
+        IdxError := 9999
       Else
         M^.Positioned := True;
     End;
   End;
 
 
-Procedure Cdx.SeekNext;
+Procedure CdxIdxObj.SeekNext;
   Begin
-  CdxError := 0;
+  IdxError := 0;
   If Not M^.Positioned Then
-    CdxError := 1020
+    IdxError := 1020
   Else
     If M^.Ctr < M^.LeafN Then
       Inc(M^.Ctr)
     Else
       If M^.LeafRight < 0 Then
-        CdxError := 9999                      {that was the last key}
+        IdxError := 9999                      {that was the last key}
       Else
         Begin
         ReadPage(M^.LeafRight);
-        If CdxError = 0 Then
+        If IdxError = 0 Then
           DecodeLeaf(M^.LeafRight);
-        If CdxError = 0 Then
+        If IdxError = 0 Then
           If M^.LeafN = 0 Then
-            CdxError := 1160
+            IdxError := 1160
           Else
             M^.Ctr := 1;
-        If CdxError <> 0 Then
+        If IdxError <> 0 Then
           M^.Positioned := False;
         End;
   End;
 
 
-Procedure Cdx.SeekPrior;
+Procedure CdxIdxObj.SeekPrior;
   Begin
-  CdxError := 0;
+  IdxError := 0;
   If Not M^.Positioned Then
-    CdxError := 1020
+    IdxError := 1020
   Else
     If M^.Ctr > 1 Then
       Dec(M^.Ctr)
     Else
       If M^.LeafLeft < 0 Then
-        CdxError := 9999                      {that was the first key}
+        IdxError := 9999                      {that was the first key}
       Else
         Begin
         ReadPage(M^.LeafLeft);
-        If CdxError = 0 Then
+        If IdxError = 0 Then
           DecodeLeaf(M^.LeafLeft);
-        If CdxError = 0 Then
+        If IdxError = 0 Then
           If M^.LeafN = 0 Then
-            CdxError := 1160
+            IdxError := 1160
           Else
             M^.Ctr := M^.LeafN;
-        If CdxError <> 0 Then
+        If IdxError <> 0 Then
           M^.Positioned := False;
         End;
   End;
@@ -771,19 +792,19 @@ Procedure Cdx.SeekPrior;
 
 {Position on the first key that is not below KeyVal, which is padded to the
  key length.  RecNum is the record there, -1 when every key is lower.}
-Procedure Cdx.FindKey(KeyVal: String; Var RecNum: LongInt; Var ExactMatch: Boolean);
+Procedure CdxIdxObj.FindKey(KeyVal: String; Var RecNum: LongInt; Var ExactMatch: Boolean);
   Var
     SK: KeyBuf;
     i: Word;
 
   Begin
-  CdxError := 0;
-  RecNum := -1;
+  IdxError := 0;
+  RecNum := 0;
   ExactMatch := False;
   M^.Positioned := False;
   If M^.Cur = 0 Then
     Begin
-    CdxError := 1140;
+    IdxError := 1140;
     Exit;
     End;
   If M^.KeyKind = 'C' Then
@@ -794,7 +815,7 @@ Procedure Cdx.FindKey(KeyVal: String; Var RecNum: LongInt; Var ExactMatch: Boole
     If i <= M^.KeyLen Then
       SK[i - 1] := Ord(KeyVal[i]);
   GoDown(2, SK);
-  If CdxError = 0 Then
+  If IdxError = 0 Then
     Begin
     If M^.Ctr > M^.LeafN Then
       Begin
@@ -802,38 +823,45 @@ Procedure Cdx.FindKey(KeyVal: String; Var RecNum: LongInt; Var ExactMatch: Boole
       If M^.LeafRight >= 0 Then
         Begin
         ReadPage(M^.LeafRight);
-        If CdxError = 0 Then
+        If IdxError = 0 Then
           DecodeLeaf(M^.LeafRight);
-        If (CdxError = 0) and (M^.LeafN > 0) Then
+        If (IdxError = 0) and (M^.LeafN > 0) Then
           M^.Ctr := 1;
         End;
       End;
-    If (CdxError = 0) and (M^.Ctr >= 1) and (M^.Ctr <= M^.LeafN) Then
+    If (IdxError = 0) and (M^.Ctr >= 1) and (M^.Ctr <= M^.LeafN) Then
       Begin
       M^.Positioned := True;
       RecNum := M^.LeafRecs[M^.Ctr];
       ExactMatch := (KeyCmp(M^.LeafKeys[(M^.Ctr - 1) * CdxMaxKey], SK, M^.KeyLen) = 0);
       End
     Else
-      If (M^.LeafN > 0) and (CdxError = 0) Then
+      Begin
+      If (M^.LeafN > 0) and (IdxError = 0) Then
         M^.Ctr := M^.LeafN;
+      If IdxError = 0 Then
+        Begin
+        RecNum := 0;
+        IdxError := 9999;                     {every key is lower}
+        End;
+      End;
     End;
   End;
 
 
-Function Cdx.CurrRecord: LongInt;
+Function CdxIdxObj.GetCurrRecord: LongInt;
   Begin
   If Not M^.Positioned Then
     Begin
-    CdxError := 1020;
-    CurrRecord := 0;
+    IdxError := 1020;
+    GetCurrRecord := 0;
     End
   Else
-    CurrRecord := M^.LeafRecs[M^.Ctr];
+    GetCurrRecord := M^.LeafRecs[M^.Ctr];
   End;
 
 
-Function Cdx.CurrKeyStr: String;
+Function CdxIdxObj.GetCurrKeyStr: String;
   Var
     S: String;
     i, Cnt: Word;
@@ -841,7 +869,7 @@ Function Cdx.CurrKeyStr: String;
   Begin
   S := '';
   If Not M^.Positioned Then
-    CdxError := 1020
+    IdxError := 1020
   Else
     Begin
     Cnt := M^.KeyLen;
@@ -850,14 +878,14 @@ Function Cdx.CurrKeyStr: String;
     For i := 0 to Cnt - 1 Do
       S := S + Chr(M^.LeafKeys[(M^.Ctr - 1) * CdxMaxKey + i]);
     End;
-  CurrKeyStr := S;
+  GetCurrKeyStr := S;
   End;
 
 
 {Numbers are stored so that they sort as bytes: a positive value has its top
  bit set, a negative one has every bit inverted.  Undo that, then read the
  8 bytes as a big endian IEEE double (or 4 bytes as an unsigned long).}
-Function Cdx.CurrKeyNum: Double;
+Function CdxIdxObj.GetCurrKeyNum: Double;
   Var
     B: Array[0..7] of Byte;
     i, KL: Word;
@@ -865,16 +893,16 @@ Function Cdx.CurrKeyNum: Double;
     V: Int64;
 
   Begin
-  CurrKeyNum := 0;
+  GetCurrKeyNum := 0;
   If Not M^.Positioned Then
     Begin
-    CdxError := 1020;
+    IdxError := 1020;
     Exit;
     End;
   KL := M^.KeyLen;
   If ((KL <> 8) and (KL <> 4)) Then
     Begin
-    CdxError := 1050;
+    IdxError := 1050;
     Exit;
     End;
   For i := 0 to KL - 1 Do
@@ -890,14 +918,14 @@ Function Cdx.CurrKeyNum: Double;
     For i := 0 to 7 Do
       V := (V Shl 8) Or B[i];
     Move(V, D, 8);
-    CurrKeyNum := D;
+    GetCurrKeyNum := D;
     End
   Else
     Begin
     V := 0;
     For i := 0 to 3 Do
       V := (V Shl 8) Or B[i];
-    CurrKeyNum := V;
+    GetCurrKeyNum := V;
     End;
   End;
 
@@ -973,21 +1001,21 @@ Function CdxNumKey(V: Double): String;
   End;
 
 
-Procedure Cdx.InsertKey(KeyVal: String; RecNum: LongInt);
+Procedure CdxIdxObj.InsertKey(KeyVal: String; RecNum: LongInt);
   Var
     K: KeyBuf;
     i: Word;
 
   Begin
-  CdxError := 0;
+  IdxError := 0;
   If Not M^.Opened Then
     Begin
-    CdxError := 1210;
+    IdxError := 1210;
     Exit;
     End;
   If M^.Cur = 0 Then
     Begin
-    CdxError := 1140;
+    IdxError := 1140;
     Exit;
     End;
   If M^.KeyKind = 'C' Then
@@ -1000,21 +1028,21 @@ Procedure Cdx.InsertKey(KeyVal: String; RecNum: LongInt);
   ModifyKey(True, K, RecNum);
   End;
 
-Procedure Cdx.DeleteKey(KeyVal: String; RecNum: LongInt);
+Procedure CdxIdxObj.DeleteKey(KeyVal: String; RecNum: LongInt);
   Var
     K: KeyBuf;
     i: Word;
 
   Begin
-  CdxError := 0;
+  IdxError := 0;
   If Not M^.Opened Then
     Begin
-    CdxError := 1210;
+    IdxError := 1210;
     Exit;
     End;
   If M^.Cur = 0 Then
     Begin
-    CdxError := 1140;
+    IdxError := 1140;
     Exit;
     End;
   If M^.KeyKind = 'C' Then
@@ -1027,25 +1055,25 @@ Procedure Cdx.DeleteKey(KeyVal: String; RecNum: LongInt);
   ModifyKey(False, K, RecNum);
   End;
 
-Procedure Cdx.InsertNumKey(V: Double; RecNum: LongInt);
+Procedure CdxIdxObj.InsertNumKey(V: Double; RecNum: LongInt);
   Begin
   If (M^.Opened) and (M^.Cur <> 0) and (M^.KeyLen <> 8) Then
-    CdxError := 1050
+    IdxError := 1050
   Else
     InsertKey(CdxNumKey(V), RecNum);
   End;
 
-Procedure Cdx.DeleteNumKey(V: Double; RecNum: LongInt);
+Procedure CdxIdxObj.DeleteNumKey(V: Double; RecNum: LongInt);
   Begin
   If (M^.Opened) and (M^.Cur <> 0) and (M^.KeyLen <> 8) Then
-    CdxError := 1050
+    IdxError := 1050
   Else
     DeleteKey(CdxNumKey(V), RecNum);
   End;
 
 
 {Add (Ins) or remove one entry of the selected tag.  Key holds KeyLen bytes.}
-Procedure Cdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
+Procedure CdxIdxObj.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
   Var
     KL, ES, N, p, i: Word;
     Fill: Byte;
@@ -1078,34 +1106,34 @@ Procedure Cdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
       NumRead: Word;
 
     Begin
-    If CdxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     If Not ValidOfs(O) Then
       Begin
-      CdxError := 1150;
+      IdxError := 1150;
       Exit;
       End;
     Seek(M^.F, O Div 512);
-    CdxError := IoResult;
-    If CdxError = 0 Then
+    IdxError := IoResult;
+    If IdxError = 0 Then
       Begin
       BlockRead(M^.F, Buf, 1, NumRead);
-      CdxError := IoResult;
-      If (CdxError = 0) and (NumRead <> 1) Then
-        CdxError := 1010;
+      IdxError := IoResult;
+      If (IdxError = 0) and (NumRead <> 1) Then
+        IdxError := 1010;
       End;
     End;
 
   Procedure PutPage(O: LongInt; Var Buf: Page512);
     Begin
-    If CdxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     Seek(M^.F, O Div 512);
-    CdxError := IoResult;
-    If CdxError = 0 Then
+    IdxError := IoResult;
+    If IdxError = 0 Then
       Begin
       BlockWrite(M^.F, Buf, 1);
-      CdxError := IoResult;
+      IdxError := IoResult;
       End;
     End;
 
@@ -1118,7 +1146,7 @@ Procedure Cdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
   Procedure AppendPage(Var Buf: Page512);
     Begin
     PutPage(M^.FileBlocks * 512, Buf);
-    If CdxError = 0 Then
+    If IdxError = 0 Then
       Inc(M^.FileBlocks);
     End;
 
@@ -1127,10 +1155,10 @@ Procedure Cdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
       Nb: Page512;
 
     Begin
-    If (O < 0) or (CdxError <> 0) Then
+    If (O < 0) or (IdxError <> 0) Then
       Exit;
     PageAt(O, Nb);
-    If CdxError = 0 Then
+    If IdxError = 0 Then
       Begin
       PutL(Nb, At, V);
       PutPage(O, Nb);
@@ -1145,12 +1173,12 @@ Procedure Cdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
     Begin
     HO := M^.Tags[M^.Cur].HdrOfs;
     PageAt(HO, Hd);
-    If CdxError = 0 Then
+    If IdxError = 0 Then
       Begin
       PutL(Hd, 0, NewRoot);
       PutPage(HO, Hd);
       End;
-    If CdxError = 0 Then
+    If IdxError = 0 Then
       M^.Root := NewRoot;
     End;
 
@@ -1274,10 +1302,10 @@ Procedure Cdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
       Eo, Cnt: Word;
 
     Begin
-    While (Level >= 1) and (CdxError = 0) Do
+    While (Level >= 1) and (IdxError = 0) Do
       Begin
       PageAt(Path[Level].Ofs, Pb);
-      If CdxError <> 0 Then
+      If IdxError <> 0 Then
         Exit;
       Cnt := Pb[2] + Pb[3] * 256;
       Eo := 12 + (Path[Level].Ent - 1) * ES;
@@ -1306,7 +1334,7 @@ Procedure Cdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
       LR2: LongInt;
 
     Begin
-    If CdxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     If Level = 0 Then
       Begin
@@ -1327,7 +1355,7 @@ Procedure Cdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
       Exit;
       End;
     PageAt(Path[Level].Ofs, Pb);
-    If CdxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     Cnt := Pb[2] + Pb[3] * 256;
     e := Path[Level].Ent;
@@ -1386,12 +1414,12 @@ Procedure Cdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
       LKey: KeyBuf;
 
     Begin
-    If CdxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     SetNeighbour(CL, 8, CR);
     SetNeighbour(CR, 4, CL);
     PageAt(Path[Level].Ofs, Pb);
-    If CdxError <> 0 Then
+    If IdxError <> 0 Then
       Exit;
     Cnt := Pb[2] + Pb[3] * 256;
     e := Path[Level].Ent;
@@ -1423,11 +1451,11 @@ Procedure Cdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
       PropagateLast(Level - 1, LKey, BE32(Pb, 12 + (Cnt - 2) * ES + KL));
       End;
     {a root branch with one entry left is not needed: its child becomes the root}
-    While (Level = 1) and (CdxError = 0) and (Cnt - 1 = 1) Do
+    While (Level = 1) and (IdxError = 0) and (Cnt - 1 = 1) Do
       Begin
       Child := BE32(Pb, 12 + KL + 4);
       PageAt(Child, Pc);
-      If CdxError <> 0 Then
+      If IdxError <> 0 Then
         Exit;
       Pc[0] := Pc[0] Or 1;
       PutL(Pc, 4, -1);
@@ -1445,17 +1473,17 @@ Procedure Cdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
   Begin
   If Not M^.Writable Then
     Begin
-    CdxError := 1090;
+    IdxError := 1090;
     Exit;
     End;
   If (M^.Options And $01) <> 0 Then
     Begin
-    CdxError := 1050;                        {unique tags: not supported}
+    IdxError := 1050;                        {unique tags: not supported}
     Exit;
     End;
   If M^.Descending Then
     Begin
-    CdxError := 1050;
+    IdxError := 1050;
     Exit;
     End;
   M^.Positioned := False;
@@ -1468,17 +1496,17 @@ Procedure Cdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
   {walk down to the leaf that holds (or should hold) the entry}
   Depth := 0;
   Ofs := M^.Root;
-  While CdxError = 0 Do
+  While IdxError = 0 Do
     Begin
     ReadPage(Ofs);
-    If CdxError <> 0 Then
+    If IdxError <> 0 Then
       Break;
     If (Bt(M^.Pg, 0) And 2) <> 0 Then
       Break;
     N := U16(M^.Pg, 2);
     If (N < 1) or (12 + N * ES > 512) or (Depth >= MaxDepth) Then
       Begin
-      CdxError := 1160;
+      IdxError := 1160;
       Break;
       End;
     i := 1;
@@ -1489,13 +1517,13 @@ Procedure Cdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
     Path[Depth].Ent := i;
     Ofs := BE32(M^.Pg, 12 + (i - 1) * ES + KL + 4);
     If Not ValidOfs(Ofs) Then
-      CdxError := 1150;
+      IdxError := 1150;
     End;
-  If CdxError <> 0 Then
+  If IdxError <> 0 Then
     Exit;
   LeafOfs := Ofs;
   DecodeLeaf(LeafOfs);
-  If CdxError <> 0 Then
+  If IdxError <> 0 Then
     Exit;
   OldLeft := M^.LeafLeft;
   OldRight := M^.LeafRight;
@@ -1508,12 +1536,12 @@ Procedure Cdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
     Begin
     If (p <= N) and (CmpKR(M^.LeafKeys[(p - 1) * CdxMaxKey], M^.LeafRecs[p], Key, Rec) = 0) Then
       Begin
-      CdxError := 1112;
+      IdxError := 1112;
       Exit;
       End;
     If N >= CdxMaxLeaf Then
       Begin
-      CdxError := 1160;
+      IdxError := 1160;
       Exit;
       End;
     If p <= N Then
@@ -1531,7 +1559,7 @@ Procedure Cdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
     Begin
     If (p > N) or (CmpKR(M^.LeafKeys[(p - 1) * CdxMaxKey], M^.LeafRecs[p], Key, Rec) <> 0) Then
       Begin
-      CdxError := 1110;
+      IdxError := 1110;
       Exit;
       End;
     If p < N Then
@@ -1578,7 +1606,7 @@ Procedure Cdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
     Inc(i);
     If i > N * 2 Then
       Begin
-      CdxError := 1160;
+      IdxError := 1160;
       Exit;
       End;
     If Odd(i) Then
@@ -1590,8 +1618,135 @@ Procedure Cdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
   AppendPage(Pr);
   PutPage(LeafOfs, Pl);
   SetNeighbour(OldRight, 4, Ofs);
-  If CdxError = 0 Then
+  If IdxError = 0 Then
     AddChild(Depth, LeafOfs, M^.LeafKeys[(p - 1) * CdxMaxKey], M^.LeafRecs[p], Ofs, LastK, LastR);
   End;
+
+
+{ ---- the calls every index object has ---- }
+
+Function CdxIdxObj.GetFormat: IdxFormatType;
+  Begin
+  GetFormat := ifCdx;
+  End;
+
+
+Function CdxIdxObj.GetFileName: String;
+  Begin
+  If M^.FName = '' Then
+    GetFileName := CdxFileName(M^.CdxName)
+  Else
+    GetFileName := M^.FName;
+  End;
+
+
+Function CdxIdxObj.IdxFileExists: Boolean;
+  Begin
+  IdxFileExists := FileExist(CdxFileName(M^.CdxName));
+  End;
+
+
+Procedure CdxIdxObj.CloseIdx;
+  Begin
+  IdxError := 0;
+  If M^.Opened Then
+    Begin
+    Close(M^.F);
+    IdxError := IoResult;
+    M^.Opened := False;
+    M^.Cur := 0;
+    M^.NumTags := 0;
+    M^.Positioned := False;
+    M^.Writable := False;
+    End;
+  End;
+
+
+Function CdxIdxObj.IsOpen: Boolean;
+  Begin
+  IsOpen := M^.Opened;
+  End;
+
+
+Function CdxIdxObj.IsReadOnly: Boolean;
+  Begin
+  IsReadOnly := Not M^.Writable;
+  End;
+
+
+Function CdxIdxObj.GetCurrTag: Word;
+  Begin
+  GetCurrTag := M^.Cur;
+  End;
+
+
+{the file does not say what kind of values the keys are: it is what SetKeyKind set}
+Function CdxIdxObj.GetKeyType: Char;
+  Begin
+  GetKeyType := M^.KeyKind;
+  End;
+
+
+Procedure CdxIdxObj.FindNumKey(V: Double; Var RecNum: LongInt; Var ExactMatch: Boolean);
+  Begin
+  If M^.Opened and (M^.Cur <> 0) and (M^.KeyLen = 8) Then
+    FindKey(CdxNumKey(V), RecNum, ExactMatch)
+  Else
+    Begin
+    RecNum := 0;
+    ExactMatch := False;
+    If Not M^.Opened Then
+      IdxError := 1210
+    Else
+      If M^.Cur = 0 Then
+        IdxError := 1140
+      Else
+        IdxError := 1050;                     {not an 8 byte number key}
+    End;
+  End;
+
+
+{ ---- making an index ---- }
+
+Procedure CdxIdxObj.ClearTags;
+  Begin
+  If M^.WInit Then
+    Begin
+    M^.Wr.Done;
+    M^.WInit := False;
+    End;
+  End;
+
+
+Procedure CdxIdxObj.AddTag(Nm, KeyExpr, ForExpr: String; KeyLen: Word; Unique: Boolean);
+  Begin
+  IdxError := 0;
+  If Not M^.WInit Then
+    Begin
+    M^.Wr.Init(M^.CdxName);
+    M^.WInit := True;
+    End;
+  M^.Wr.CwError := 0;
+  M^.Wr.AddTag(Nm, KeyExpr, ForExpr, KeyLen, Unique);
+  IdxError := M^.Wr.CwError;
+  End;
+
+
+{Write the whole file from the table.  The index is closed afterwards: open it again to use it.}
+Procedure CdxIdxObj.Build(Var DB: DataBase);
+  Begin
+  IdxError := 0;
+  TableFlagged := False;
+  If Not M^.WInit Then
+    Begin
+    IdxError := 1173;
+    Exit;
+    End;
+  CloseIdx;
+  M^.Wr.Build(DB);
+  IdxError := M^.Wr.CwError;
+  TableFlagged := M^.Wr.TableFlagged;
+  End;
+
 
 End.

@@ -2,7 +2,7 @@
 Program TestCDX;
 {$I MKB.Def}
 
-{ TestCDX - check the MKCDX reader.
+{ TestCDX - check the MKIdxCdx reader.
 
   Usage: testcdx <samples folder> [folder with synthc.cdx or -] [keep]
   (the folder holds rooms.cdx, rooms.dbf and the foxprodb / stonefield / prrolls
@@ -14,7 +14,7 @@ Program TestCDX;
   lacks.
   Exit code: 0 = all passed, 1 = something failed. }
 
-Uses MKCDX, MKCDXW, MKDBF, MKExpr, MKString, MKFile;
+Uses MKIdxCdx, MKDBF, MKExpr, MKString, MKFile;
 
 Type
   KeyArr = Array[0..255] of Byte;
@@ -55,7 +55,7 @@ Function Same(A, B: String): Boolean;
 
 Procedure TestRooms(Dir: String);
   Var
-    X: Cdx;
+    X: CdxIdxObj;
     DB: DataBase;
     t, Fld: Word;
     Cnt, Rn, Bad, i, After: LongInt;
@@ -70,41 +70,41 @@ Procedure TestRooms(Dir: String);
   DB.DBOpenRead;
   Check(DB.DBError = 0, 'rooms.dbf: open, error ' + Long2Str(DB.DBError));
   X.Init(Dir + '/rooms');
-  X.Open;
-  Check(X.CdxError = 0, 'open, error ' + Long2Str(X.CdxError));
-  If (X.CdxError <> 0) or (DB.DBError <> 0) Then
+  X.OpenIdxRead;
+  Check(X.IdxError = 0, 'open, error ' + Long2Str(X.IdxError));
+  If (X.IdxError <> 0) or (DB.DBError <> 0) Then
     Begin
     X.Done;
     DB.Done;
     Exit;
     End;
-  Check(X.NumTags = 5, 'tags: ' + Long2Str(X.NumTags));
-  Check((X.TagName(1) = 'AUDIO') and (X.TagName(2) = 'FACILITY') and (X.TagName(3) = 'FILM') and
-        (X.TagName(4) = 'MAIN') and (X.TagName(5) = 'ROOMNAME'),
-        'tag names: ' + X.TagName(1) + ' ' + X.TagName(2) + ' ' + X.TagName(3) + ' ' + X.TagName(4) + ' ' +
-        X.TagName(5));
+  Check(X.GetNumTags = 5, 'tags: ' + Long2Str(X.GetNumTags));
+  Check((X.GetTagName(1) = 'AUDIO') and (X.GetTagName(2) = 'FACILITY') and (X.GetTagName(3) = 'FILM') and
+        (X.GetTagName(4) = 'MAIN') and (X.GetTagName(5) = 'ROOMNAME'),
+        'tag names: ' + X.GetTagName(1) + ' ' + X.GetTagName(2) + ' ' + X.GetTagName(3) + ' ' + X.GetTagName(4) + ' ' +
+        X.GetTagName(5));
   Check(X.FindTag('roomname') = 5, 'FindTag ignores case');
   Check(X.FindTag('NOSUCH') = 0, 'FindTag of an unknown tag');
 
   For t := 1 to 5 Do
     Begin
-    TagName := X.TagName(t);
+    TagName := X.GetTagName(t);
     X.SelectTag(t);
-    Check(X.CdxError = 0, TagName + ': select, error ' + Long2Str(X.CdxError));
-    Check(X.KeyLength = 10, TagName + ': key length ' + Long2Str(X.KeyLength));
+    Check(X.IdxError = 0, TagName + ': select, error ' + Long2Str(X.IdxError));
+    Check(X.GetKeyLength = 10, TagName + ': key length ' + Long2Str(X.GetKeyLength));
     Check(Not X.IsUnique and Not X.IsDescending, TagName + ': ascending, not unique');
     ForOk := (TagName = 'AUDIO') or (TagName = 'FILM') or (TagName = 'MAIN');
     Check(X.HasFor = ForOk, TagName + ': FOR flag');
     If ForOk Then
       Begin
-      Check(X.KeyExpr = 'roomname', TagName + ': key expression [' + X.KeyExpr + ']');
-      Check(X.ForExpr = 'TRIM(UPPER(facility))=="' + TagName + '"', TagName + ': FOR [' + X.ForExpr + ']');
+      Check(X.GetKeyExpr = 'roomname', TagName + ': key expression [' + X.GetKeyExpr + ']');
+      Check(X.GetForExpr = 'TRIM(UPPER(facility))=="' + TagName + '"', TagName + ': FOR [' + X.GetForExpr + ']');
       FieldName := 'ROOMNAME';
       End
     Else
       Begin
-      Check(X.ForExpr = '', TagName + ': no FOR expression');
-      FieldName := Upper(X.KeyExpr);
+      Check(X.GetForExpr = '', TagName + ': no FOR expression');
+      FieldName := Upper(X.GetKeyExpr);
       End;
     Fld := 1;
     If FieldName = 'FACILITY' Then
@@ -118,10 +118,10 @@ Procedure TestRooms(Dir: String);
     First := '';
     Last := '';
     X.SeekFirst;
-    While ((X.CdxError = 0) and (Cnt < 100)) Do
+    While ((X.IdxError = 0) and (Cnt < 100)) Do
       Begin
-      Rn := X.CurrRecord;
-      K := X.CurrKeyStr;
+      Rn := X.GetCurrRecord;
+      K := X.GetCurrKeyStr;
       DB.GetRecord(Rn);
       If (Rn >= 1) and (Rn <= 42) Then
         Inc(Seen[Rn])
@@ -143,7 +143,7 @@ Procedure TestRooms(Dir: String);
       Inc(Cnt);
       X.SeekNext;
       End;
-    Check(X.CdxError = 9999, TagName + ': walk ended with ' + Long2Str(X.CdxError));
+    Check(X.IdxError = 9999, TagName + ': walk ended with ' + Long2Str(X.IdxError));
     If TagName = 'AUDIO' Then Want := '13'
     Else If TagName = 'FILM' Then Want := '6'
     Else If TagName = 'MAIN' Then Want := '21'
@@ -167,19 +167,19 @@ Procedure TestRooms(Dir: String);
     {backwards}
     Bad := 0;
     X.SeekLast;
-    While ((X.CdxError = 0) and (Bad < 100)) Do
+    While ((X.IdxError = 0) and (Bad < 100)) Do
       Begin
       Inc(Bad);
       X.SeekPrior;
       End;
-    Check((Bad = Cnt) and (X.CdxError = 9999), TagName + ': backwards walk saw ' + Long2Str(Bad));
+    Check((Bad = Cnt) and (X.IdxError = 9999), TagName + ': backwards walk saw ' + Long2Str(Bad));
     End;
 
   X.SelectTag(X.FindTag('FILM'));
   X.SeekFirst;
-  Check(Trim(X.CurrKeyStr) = 'BullPen', 'FILM first key [' + Trim(X.CurrKeyStr) + ']');
+  Check(Trim(X.GetCurrKeyStr) = 'BullPen', 'FILM first key [' + Trim(X.GetCurrKeyStr) + ']');
   X.SeekLast;
-  Check(Trim(X.CurrKeyStr) = 'SCANNING', 'FILM last key [' + Trim(X.CurrKeyStr) + ']');
+  Check(Trim(X.GetCurrKeyStr) = 'SCANNING', 'FILM last key [' + Trim(X.GetCurrKeyStr) + ']');
 
   {lookups, as in the DBD::XBase test}
   X.SelectTag(X.FindTag('ROOMNAME'));
@@ -188,22 +188,22 @@ Procedure TestRooms(Dir: String);
   DB.GetRecord(Rn);
   Check(Trim(DB.GetField(1)) = 'Celco', 'that record is ' + DB.GetField(1));
   After := 0;
-  While X.CdxError = 0 Do
+  While X.IdxError = 0 Do
     Begin
     Inc(After);
     X.SeekNext;
     End;
   Check(After = 20, 'Celco and everything after it: ' + Long2Str(After) + ' keys, expected 20');
   X.FindKey('Celca', Rn, Ex);
-  Check(Not Ex and (Trim(X.CurrKeyStr) = 'Celco'), 'FindKey Celca lands on Celco, not exact');
+  Check(Not Ex and (Trim(X.GetCurrKeyStr) = 'Celco'), 'FindKey Celca lands on Celco, not exact');
   X.FindKey('zzzz', Rn, Ex);
-  Check(Rn = -1, 'FindKey past the last key gives ' + Long2Str(Rn));
+  Check((Rn = 0) and (X.IdxError = 9999), 'FindKey past the last key gives record ' + Long2Str(Rn) + ', error ' + Long2Str(X.IdxError));
   X.FindKey('A', Rn, Ex);
   Check(Rn > 0, 'FindKey A finds a record');
-  K := X.CurrKeyStr;
+  K := X.GetCurrKeyStr;
   Check(K >= 'A         ', 'key at A is [' + K + ']');
   X.SeekPrior;
-  Check(X.CurrKeyStr < 'A         ', 'the key before it is lower');
+  Check(X.GetCurrKeyStr < 'A         ', 'the key before it is lower');
   X.SelectTag(X.FindTag('FILM'));
   X.FindKey('Celco', Rn, Ex);
   Check(Ex, 'FILM: FindKey Celco is exact');
@@ -217,7 +217,7 @@ Procedure TestRooms(Dir: String);
 {synthc.cdx: tags BIG, NAME, NUM with branch pages}
 Procedure TestSynth(Dir: String);
   Var
-    X: Cdx;
+    X: CdxIdxObj;
     ListFile: Text;
     Names: Array[1..5000] of String[12];
     Nums: Array[1..3000] of Double;
@@ -255,19 +255,19 @@ Procedure TestSynth(Dir: String);
   LoadList('synthc.nums', 3000, 2);
   LoadList('synthc.big', 2500, 3);
   X.Init(Dir + '/synthc');
-  X.Open;
-  Check(X.CdxError = 0, 'open, error ' + Long2Str(X.CdxError));
-  If X.CdxError <> 0 Then
+  X.OpenIdxRead;
+  Check(X.IdxError = 0, 'open, error ' + Long2Str(X.IdxError));
+  If X.IdxError <> 0 Then
     Begin
     X.Done;
     Exit;
     End;
-  Check(X.NumTags = 3, 'tags: ' + Long2Str(X.NumTags));
-  Check((X.TagName(1) = 'BIG') and (X.TagName(2) = 'NAME') and (X.TagName(3) = 'NUM'), 'tag names');
+  Check(X.GetNumTags = 3, 'tags: ' + Long2Str(X.GetNumTags));
+  Check((X.GetTagName(1) = 'BIG') and (X.GetTagName(2) = 'NAME') and (X.GetTagName(3) = 'NUM'), 'tag names');
   For t := 1 to 3 Do
     Begin
     X.SelectTag(t);
-    Check(X.CdxError = 0, X.TagName(t) + ': select, error ' + Long2Str(X.CdxError));
+    Check(X.IdxError = 0, X.GetTagName(t) + ': select, error ' + Long2Str(X.IdxError));
     If t = 3 Then
       X.SetKeyKind('N');
     If t = 1 Then N := 2500 Else If t = 2 Then N := 5000 Else N := 3000;
@@ -278,10 +278,10 @@ Procedure TestSynth(Dir: String);
     Prev := '';
     PV := -1E300;
     X.SeekFirst;
-    While ((X.CdxError = 0) and (Cnt <= N + 5)) Do
+    While ((X.IdxError = 0) and (Cnt <= N + 5)) Do
       Begin
-      Rn := X.CurrRecord;
-      K := X.CurrKeyStr;
+      Rn := X.GetCurrRecord;
+      K := X.GetCurrKeyStr;
       If (Rn >= 1) and (Rn <= N) Then
         Inc(Seen[Rn])
       Else
@@ -291,7 +291,7 @@ Procedure TestSynth(Dir: String);
           1: If Trim(K) <> Trim(Big[Rn]) Then Inc(Bad);
           2: If Trim(K) <> Trim(Names[Rn]) Then Inc(Bad);
           3: Begin
-             V := X.CurrKeyNum;
+             V := X.GetCurrKeyNum;
              If V <> Nums[Rn] Then
                Inc(Bad);
              If V < PV Then
@@ -305,23 +305,23 @@ Procedure TestSynth(Dir: String);
       Inc(Cnt);
       X.SeekNext;
       End;
-    Check(X.CdxError = 9999, X.TagName(t) + ': walk ended with ' + Long2Str(X.CdxError));
-    Check(Cnt = N, X.TagName(t) + ': walked ' + Long2Str(Cnt) + ', expected ' + Long2Str(N));
-    Check(Sorted, X.TagName(t) + ': keys out of order');
-    Check(Bad = 0, X.TagName(t) + ': ' + Long2Str(Bad) + ' entries differ from the source data');
+    Check(X.IdxError = 9999, X.GetTagName(t) + ': walk ended with ' + Long2Str(X.IdxError));
+    Check(Cnt = N, X.GetTagName(t) + ': walked ' + Long2Str(Cnt) + ', expected ' + Long2Str(N));
+    Check(Sorted, X.GetTagName(t) + ': keys out of order');
+    Check(Bad = 0, X.GetTagName(t) + ': ' + Long2Str(Bad) + ' entries differ from the source data');
     Bad := 0;
     For i := 1 to N Do
       If Seen[i] <> 1 Then
         Inc(Bad);
-    Check(Bad = 0, X.TagName(t) + ': ' + Long2Str(Bad) + ' records missing or repeated');
+    Check(Bad = 0, X.GetTagName(t) + ': ' + Long2Str(Bad) + ' records missing or repeated');
     Cnt := 0;
     X.SeekLast;
-    While ((X.CdxError = 0) and (Cnt <= N + 5)) Do
+    While ((X.IdxError = 0) and (Cnt <= N + 5)) Do
       Begin
       Inc(Cnt);
       X.SeekPrior;
       End;
-    Check((Cnt = N) and (X.CdxError = 9999), X.TagName(t) + ': backwards walk saw ' + Long2Str(Cnt));
+    Check((Cnt = N) and (X.IdxError = 9999), X.GetTagName(t) + ': backwards walk saw ' + Long2Str(Cnt));
     End;
   {lookups spread over the character tags}
   For t := 1 to 2 Do
@@ -335,10 +335,10 @@ Procedure TestSynth(Dir: String);
       Else
         K := Names[(i * 83) Mod 5000 + 1];
       X.FindKey(K, Rn, Ex);
-      If Not (Ex and (Trim(X.CurrKeyStr) = K)) Then
+      If Not (Ex and (Trim(X.GetCurrKeyStr) = K)) Then
         Inc(Bad);
       End;
-    Check(Bad = 0, X.TagName(t) + ': ' + Long2Str(Bad) + ' of 60 lookups missed');
+    Check(Bad = 0, X.GetTagName(t) + ': ' + Long2Str(Bad) + ' of 60 lookups missed');
     End;
   X.Done;
   End;
@@ -349,7 +349,7 @@ Procedure TestRealFile(Dir, Path: String);
   Const
     MaxRecs = 400000;
   Var
-    X: Cdx;
+    X: CdxIdxObj;
     DB: DataBase;
     t: Word;
     KL: Word;
@@ -382,9 +382,9 @@ Procedure TestRealFile(Dir, Path: String);
   DB.DBOpenRead;
   Check(DB.DBError = 0, Path + ': DBF open, error ' + Long2Str(DB.DBError));
   X.Init(Dir + '/' + Path);
-  X.Open;
-  Check(X.CdxError = 0, Path + ': CDX open, error ' + Long2Str(X.CdxError));
-  If (DB.DBError <> 0) or (X.CdxError <> 0) Then
+  X.OpenIdxRead;
+  Check(X.IdxError = 0, Path + ': CDX open, error ' + Long2Str(X.IdxError));
+  If (DB.DBError <> 0) or (X.IdxError <> 0) Then
     Begin
     DB.Done;
     X.Done;
@@ -398,17 +398,17 @@ Procedure TestRealFile(Dir, Path: String);
     Exit;
     End;
   GetMem(Seen, MaxRecs);
-  For t := 1 to X.NumTags Do
+  For t := 1 to X.GetNumTags Do
     Begin
     X.SelectTag(t);
-    KL := X.KeyLength;
+    KL := X.GetKeyLength;
     UseFor := X.HasFor;
     DB.GetRecord(1);
     Numeric := False;
     If DB.NumberOfRecords > 0 Then
       Begin
       DB.GetRecord(1);
-      ExprKeyLength(DB, X.KeyExpr, Kind);
+      ExprKeyLength(DB, X.GetKeyExpr, Kind);
       Numeric := (Kind = 'N') or (Kind = 'D');
       End;
     If Numeric Then
@@ -419,17 +419,17 @@ Procedure TestRealFile(Dir, Path: String);
     Sorted := True;
     Prev := '';
     X.SeekFirst;
-    While ((X.CdxError = 0) and (Cnt <= DB.NumberOfRecords)) Do
+    While ((X.IdxError = 0) and (Cnt <= DB.NumberOfRecords)) Do
       Begin
-      Rn := X.CurrRecord;
-      K := X.CurrKeyStr;
+      Rn := X.GetCurrRecord;
+      K := X.GetCurrKeyStr;
       If (Rn < 1) or (Rn > DB.NumberOfRecords) Then
         Inc(Bad)
       Else
         Begin
         Inc(Seen^[Rn]);
         DB.GetRecord(Rn);
-        Err := EvalKey(DB, X.KeyExpr, KL, Expected);
+        Err := EvalKey(DB, X.GetKeyExpr, KL, Expected);
         If Err <> 0 Then
           Inc(Bad)
         Else
@@ -442,11 +442,11 @@ Procedure TestRealFile(Dir, Path: String);
       Inc(Cnt);
       X.SeekNext;
       End;
-    Ok := (X.CdxError = 9999) or (Cnt = 0);
-    Check(Ok, Path + ' ' + X.TagName(t) + ': walk ended with ' + Long2Str(X.CdxError));
-    Check(Sorted, Path + ' ' + X.TagName(t) + ': keys out of order');
-    Check(Bad = 0, Path + ' ' + X.TagName(t) + ': ' + Long2Str(Bad) + ' keys differ from the key expression [' +
-          X.KeyExpr + ']');
+    Ok := (X.IdxError = 9999) or (Cnt = 0);
+    Check(Ok, Path + ' ' + X.GetTagName(t) + ': walk ended with ' + Long2Str(X.IdxError));
+    Check(Sorted, Path + ' ' + X.GetTagName(t) + ': keys out of order');
+    Check(Bad = 0, Path + ' ' + X.GetTagName(t) + ': ' + Long2Str(Bad) + ' keys differ from the key expression [' +
+          X.GetKeyExpr + ']');
     {the records in the tag are the ones the FOR condition accepts}
     Want := 0;
     LBad := 0;
@@ -455,7 +455,7 @@ Procedure TestRealFile(Dir, Path: String);
       If UseFor Then
         Begin
         DB.GetRecord(i);
-        Ok := EvalCondition(DB, X.ForExpr, Err);
+        Ok := EvalCondition(DB, X.GetForExpr, Err);
         If Err <> 0 Then
           Inc(LBad);
         End
@@ -471,9 +471,9 @@ Procedure TestRealFile(Dir, Path: String);
         If Seen^[i] <> 0 Then
           Inc(LBad);
       End;
-    Check(LBad = 0, Path + ' ' + X.TagName(t) + ': ' + Long2Str(LBad) + ' records wrongly in or out of the tag');
-    Check(Cnt = Want, Path + ' ' + X.TagName(t) + ': ' + Long2Str(Cnt) + ' keys, expected ' + Long2Str(Want));
-    WriteLn('    ', X.TagName(t), ': ', Cnt, ' keys, ', X.TreeHeight, ' levels, key ', X.KeyExpr, ' (', KL, ')');
+    Check(LBad = 0, Path + ' ' + X.GetTagName(t) + ': ' + Long2Str(LBad) + ' records wrongly in or out of the tag');
+    Check(Cnt = Want, Path + ' ' + X.GetTagName(t) + ': ' + Long2Str(Cnt) + ' keys, expected ' + Long2Str(Want));
+    WriteLn('    ', X.GetTagName(t), ': ', Cnt, ' keys, ', X.GetTreeHeight, ' levels, key ', X.GetKeyExpr, ' (', KL, ')');
 
     {look keys up through the branch pages: sample keys on one pass, then find each}
     If Cnt > 0 Then
@@ -484,13 +484,13 @@ Procedure TestRealFile(Dir, Path: String);
       Looked := 0;
       Tick := 0;
       X.SeekFirst;
-      While (X.CdxError = 0) and (Looked < 400) Do
+      While (X.IdxError = 0) and (Looked < 400) Do
         Begin
         If Tick Mod Step = 0 Then
           Begin
           Inc(Looked);
-          SampleKey[Looked] := X.CurrKeyStr;
-          SampleRec[Looked] := X.CurrRecord;
+          SampleKey[Looked] := X.GetCurrKeyStr;
+          SampleRec[Looked] := X.GetCurrRecord;
           End;
         Inc(Tick);
         X.SeekNext;
@@ -499,10 +499,10 @@ Procedure TestRealFile(Dir, Path: String);
       For i := 1 to Looked Do
         Begin
         X.FindKey(SampleKey[i], Rn, Ex);
-        If Not (Ex and (X.CurrKeyStr = SampleKey[i]) and (Rn <= SampleRec[i]) and (Rn > 0)) Then
+        If Not (Ex and (X.GetCurrKeyStr = SampleKey[i]) and (Rn <= SampleRec[i]) and (Rn > 0)) Then
           Inc(LBad);
         End;
-      Check(LBad = 0, Path + ' ' + X.TagName(t) + ': ' + Long2Str(LBad) + ' of ' + Long2Str(Looked) +
+      Check(LBad = 0, Path + ' ' + X.GetTagName(t) + ': ' + Long2Str(LBad) + ' of ' + Long2Str(Looked) +
             ' lookups failed');
       End;
     End;
@@ -515,8 +515,8 @@ Procedure TestRealFile(Dir, Path: String);
  compare every key and record number with the real file}
 Procedure TestWriter(Dir, Path: String; KeepIt: Boolean);
   Var
-    Orig, Mine: Cdx;
-    W: Cdxw;
+    Orig, Mine: CdxIdxObj;
+    W: CdxIdxObj;
     DB: DataBase;
     t: Word;
     Cnt, Bad, Mismatch, Looked, LBad, i, Rn: LongInt;
@@ -534,40 +534,40 @@ Procedure TestWriter(Dir, Path: String; KeepIt: Boolean);
   DB.Init(Dir + '/' + Path);
   DB.DBOpenRead;
   Orig.Init(Dir + '/' + Path);
-  Orig.Open;
-  Check((DB.DBError = 0) and (Orig.CdxError = 0), Path + ': open DBF and CDX');
-  If (DB.DBError <> 0) or (Orig.CdxError <> 0) Then
+  Orig.OpenIdxRead;
+  Check((DB.DBError = 0) and (Orig.IdxError = 0), Path + ': open DBF and CDX');
+  If (DB.DBError <> 0) or (Orig.IdxError <> 0) Then
     Begin
     DB.Done;
     Orig.Done;
     Exit;
     End;
   W.Init('TESTCDX_OUT');
-  For t := 1 to Orig.NumTags Do
+  For t := 1 to Orig.GetNumTags Do
     Begin
     Orig.SelectTag(t);
-    W.AddTag(Orig.TagName(t), Orig.KeyExpr, Orig.ForExpr, Orig.KeyLength, Orig.IsUnique);
+    W.AddTag(Orig.GetTagName(t), Orig.GetKeyExpr, Orig.GetForExpr, Orig.GetKeyLength, Orig.IsUnique);
     End;
   W.Build(DB);
-  Check(W.CwError = 0, Path + ': Build, error ' + Long2Str(W.CwError));
+  Check(W.IdxError = 0, Path + ': Build, error ' + Long2Str(W.IdxError));
   W.Done;
   Mine.Init('TESTCDX_OUT');
-  Mine.Open;
-  Check(Mine.CdxError = 0, Path + ': open what was written, error ' + Long2Str(Mine.CdxError));
-  If Mine.CdxError = 0 Then
+  Mine.OpenIdxRead;
+  Check(Mine.IdxError = 0, Path + ': open what was written, error ' + Long2Str(Mine.IdxError));
+  If Mine.IdxError = 0 Then
     Begin
-    Check(Mine.NumTags = Orig.NumTags, Path + ': ' + Long2Str(Mine.NumTags) + ' tags written');
-    For t := 1 to Orig.NumTags Do
+    Check(Mine.GetNumTags = Orig.GetNumTags, Path + ': ' + Long2Str(Mine.GetNumTags) + ' tags written');
+    For t := 1 to Orig.GetNumTags Do
       Begin
       Orig.SelectTag(t);
-      Mine.SelectTag(Mine.FindTag(Orig.TagName(t)));
-      Check(Mine.CdxError = 0, Path + ' ' + Orig.TagName(t) + ': select, error ' + Long2Str(Mine.CdxError));
-      Check((Mine.KeyExpr = Orig.KeyExpr) and (Mine.ForExpr = Orig.ForExpr) and
-            (Mine.KeyLength = Orig.KeyLength) and (Mine.HasFor = Orig.HasFor) and
+      Mine.SelectTag(Mine.FindTag(Orig.GetTagName(t)));
+      Check(Mine.IdxError = 0, Path + ' ' + Orig.GetTagName(t) + ': select, error ' + Long2Str(Mine.IdxError));
+      Check((Mine.GetKeyExpr = Orig.GetKeyExpr) and (Mine.GetForExpr = Orig.GetForExpr) and
+            (Mine.GetKeyLength = Orig.GetKeyLength) and (Mine.HasFor = Orig.HasFor) and
             (Mine.IsUnique = Orig.IsUnique),
-            Path + ' ' + Orig.TagName(t) + ': expressions, key length and flags');
+            Path + ' ' + Orig.GetTagName(t) + ': expressions, key length and flags');
       DB.GetRecord(1);
-      ExprKeyLength(DB, Orig.KeyExpr, Kind);
+      ExprKeyLength(DB, Orig.GetKeyExpr, Kind);
       If (Kind = 'N') or (Kind = 'D') Then
         Begin
         Orig.SetKeyKind('N');
@@ -577,19 +577,19 @@ Procedure TestWriter(Dir, Path: String; KeepIt: Boolean);
       Mismatch := 0;
       Orig.SeekFirst;
       Mine.SeekFirst;
-      While (Orig.CdxError = 0) and (Mine.CdxError = 0) Do
+      While (Orig.IdxError = 0) and (Mine.IdxError = 0) Do
         Begin
-        If (Orig.CurrRecord <> Mine.CurrRecord) or (Orig.CurrKeyStr <> Mine.CurrKeyStr) Then
+        If (Orig.GetCurrRecord <> Mine.GetCurrRecord) or (Orig.GetCurrKeyStr <> Mine.GetCurrKeyStr) Then
           Inc(Mismatch);
         Inc(Cnt);
         Orig.SeekNext;
         Mine.SeekNext;
         End;
-      Check((Orig.CdxError = 9999) or (Cnt = 0), Path + ' ' + Orig.TagName(t) + ': original walk ended with ' +
-            Long2Str(Orig.CdxError));
-      Check((Mine.CdxError = 9999) or (Cnt = 0), Path + ' ' + Orig.TagName(t) + ': written file ended with ' +
-            Long2Str(Mine.CdxError) + ' after ' + Long2Str(Cnt) + ' keys');
-      Check(Mismatch = 0, Path + ' ' + Orig.TagName(t) + ': ' + Long2Str(Mismatch) + ' of ' + Long2Str(Cnt) +
+      Check((Orig.IdxError = 9999) or (Cnt = 0), Path + ' ' + Orig.GetTagName(t) + ': original walk ended with ' +
+            Long2Str(Orig.IdxError));
+      Check((Mine.IdxError = 9999) or (Cnt = 0), Path + ' ' + Orig.GetTagName(t) + ': written file ended with ' +
+            Long2Str(Mine.IdxError) + ' after ' + Long2Str(Cnt) + ' keys');
+      Check(Mismatch = 0, Path + ' ' + Orig.GetTagName(t) + ': ' + Long2Str(Mismatch) + ' of ' + Long2Str(Cnt) +
             ' keys differ from the real file');
       {lookups in the new file}
       If Cnt > 0 Then
@@ -600,12 +600,12 @@ Procedure TestWriter(Dir, Path: String; KeepIt: Boolean);
         Looked := 0;
         Tick := 0;
         Mine.SeekFirst;
-        While (Mine.CdxError = 0) and (Looked < 250) Do
+        While (Mine.IdxError = 0) and (Looked < 250) Do
           Begin
           If Tick Mod Step = 0 Then
             Begin
             Inc(Looked);
-            SampleKey[Looked] := Mine.CurrKeyStr;
+            SampleKey[Looked] := Mine.GetCurrKeyStr;
             End;
           Inc(Tick);
           Mine.SeekNext;
@@ -614,10 +614,10 @@ Procedure TestWriter(Dir, Path: String; KeepIt: Boolean);
         For i := 1 to Looked Do
           Begin
           Mine.FindKey(SampleKey[i], Rn, Ex);
-          If Not (Ex and (Mine.CurrKeyStr = SampleKey[i])) Then
+          If Not (Ex and (Mine.GetCurrKeyStr = SampleKey[i])) Then
             Inc(LBad);
           End;
-        Check(LBad = 0, Path + ' ' + Orig.TagName(t) + ': ' + Long2Str(LBad) + ' lookups failed in the new file');
+        Check(LBad = 0, Path + ' ' + Orig.GetTagName(t) + ': ' + Long2Str(LBad) + ' lookups failed in the new file');
         End;
       End;
     End;
@@ -635,7 +635,7 @@ Procedure TestWriter(Dir, Path: String; KeepIt: Boolean);
 {numeric and date tags of a CDX made by Harbour: 8 byte keys decoded and compared with the DBF}
 Procedure TestHarbourNum(Dir: String);
   Var
-    X: Cdx;
+    X: CdxIdxObj;
     DB: DataBase;
     t, Fld: Word;
     Cnt, Bad, Y, M, D, Code: LongInt;
@@ -659,9 +659,9 @@ Procedure TestHarbourNum(Dir: String);
   DB.Init(Dir + '/harbour/num_cdx');
   DB.DBOpenRead;
   X.Init(Dir + '/harbour/num_cdx');
-  X.Open;
-  Check((DB.DBError = 0) and (X.CdxError = 0), 'open DBF and CDX');
-  If X.CdxError = 0 Then
+  X.OpenIdxRead;
+  Check((DB.DBError = 0) and (X.IdxError = 0), 'open DBF and CDX');
+  If X.IdxError = 0 Then
     For t := 1 to 3 Do
       Begin
       Case t Of
@@ -672,16 +672,16 @@ Procedure TestHarbourNum(Dir: String);
       Fld := t;
       X.SelectTag(X.FindTag(Nm));
       X.SetKeyKind('N');
-      Check(X.CdxError = 0, Nm + ': select');
+      Check(X.IdxError = 0, Nm + ': select');
       Cnt := 0;
       Bad := 0;
       Ordered := True;
       Prev := -1E30;
       X.SeekFirst;
-      While X.CdxError = 0 Do
+      While X.IdxError = 0 Do
         Begin
         Inc(Cnt);
-        DB.GetRecord(X.CurrRecord);
+        DB.GetRecord(X.GetCurrRecord);
         If Fld = 3 Then
           Begin
           Val(Copy(DB.GetField(3), 1, 4), Y, Code);
@@ -691,7 +691,7 @@ Procedure TestHarbourNum(Dir: String);
           End
         Else
           Val(Trim(DB.GetField(Fld)), Want, Code);
-        V := X.CurrKeyNum;
+        V := X.GetCurrKeyNum;
         If Abs(V - Want) > 0.0001 Then
           Inc(Bad);
         If V < Prev Then
@@ -699,7 +699,7 @@ Procedure TestHarbourNum(Dir: String);
         Prev := V;
         X.SeekNext;
         End;
-      Check(X.CdxError = 9999, Nm + ': walk ended with ' + Long2Str(X.CdxError));
+      Check(X.IdxError = 9999, Nm + ': walk ended with ' + Long2Str(X.IdxError));
       Check(Cnt = 400, Nm + ': ' + Long2Str(Cnt) + ' keys');
       Check(Bad = 0, Nm + ': ' + Long2Str(Bad) + ' keys differ from the field value');
       Check(Ordered, Nm + ': keys not in numeric order');
@@ -774,7 +774,7 @@ Function EdKeyOf(Var DB: DataBase; r: LongInt; Mode: Word; Var V: Double): Strin
   End;
 
 {walk the tag and compare it with the full index, leaving out the records marked gone}
-Procedure EdVerify(Var X: Cdx; Const Tag: String; Expect: LongInt);
+Procedure EdVerify(Var X: CdxIdxObj; Const Tag: String; Expect: LongInt);
   Var
     i, Cnt, Bad, Rn: LongInt;
     K: String;
@@ -785,7 +785,7 @@ Procedure EdVerify(Var X: Cdx; Const Tag: String; Expect: LongInt);
   Cnt := 0;
   Bad := 0;
   i := 1;
-  While (X.CdxError = 0) and (Cnt <= EdN) Do
+  While (X.IdxError = 0) and (Cnt <= EdN) Do
     Begin
     While (i <= EdN) and EdGone[EdSeq[i]] Do
       Inc(i);
@@ -794,21 +794,21 @@ Procedure EdVerify(Var X: Cdx; Const Tag: String; Expect: LongInt);
       Inc(Bad);
       Break;
       End;
-    If (X.CurrRecord <> EdSeq[i]) or (X.CurrKeyStr <> EdKey[i]) Then
+    If (X.GetCurrRecord <> EdSeq[i]) or (X.GetCurrKeyStr <> EdKey[i]) Then
       Inc(Bad);
     Inc(i);
     Inc(Cnt);
     X.SeekNext;
     End;
   Check(Cnt = Expect, Tag + ': ' + Long2Str(Cnt) + ' keys, expected ' + Long2Str(Expect));
-  Check((X.CdxError = 9999) or ((Expect = 0) and (X.CdxError = 9999)), Tag + ': walk ended with ' + Long2Str(X.CdxError));
+  Check((X.IdxError = 9999) or ((Expect = 0) and (X.IdxError = 9999)), Tag + ': walk ended with ' + Long2Str(X.IdxError));
   Check(Bad = 0, Tag + ': ' + Long2Str(Bad) + ' keys differ from the full index');
   {backward}
   Cnt := 0;
   If Expect > 0 Then
     Begin
     X.SeekLast;
-    While (X.CdxError = 0) and (Cnt <= EdN) Do
+    While (X.IdxError = 0) and (Cnt <= EdN) Do
       Begin
       Inc(Cnt);
       X.SeekPrior;
@@ -827,7 +827,7 @@ Procedure EdVerify(Var X: Cdx; Const Tag: String; Expect: LongInt);
       If Cnt Mod 37 = 0 Then
         Begin
         X.FindKey(EdKey[i], Rn, Ex);
-        If (X.CdxError <> 0) or Not Ex Then
+        If (X.IdxError <> 0) or Not Ex Then
           Inc(Bad);
         End;
       End;
@@ -839,8 +839,8 @@ Procedure EdVerify(Var X: Cdx; Const Tag: String; Expect: LongInt);
 Procedure TestEdit(Mode: Word);
   Var
     DB, One: DataBase;
-    W: Cdxw;
-    X, Full: Cdx;
+    W: CdxIdxObj;
+    X, Full: CdxIdxObj;
     Tag, Expr: String;
     Perm: Array[1..EdN] of LongInt;
     i, j, t, Seed, Cnt, Deleted, Rn, Inserted: LongInt;
@@ -902,20 +902,20 @@ Procedure TestEdit(Mode: Word);
   W.Init('TESTCDX_FULL');
   W.AddTag('T', Expr, '', 0, False);
   W.Build(DB);
-  Check(W.CwError = 0, Tag + ': full build, error ' + Long2Str(W.CwError));
+  Check(W.IdxError = 0, Tag + ': full build, error ' + Long2Str(W.IdxError));
   W.Done;
   Full.Init('TESTCDX_FULL');
-  Full.Open;
+  Full.OpenIdxRead;
   Full.SelectTag(1);
   If Mode = 3 Then
     Full.SetKeyKind('N');
   i := 0;
   Full.SeekFirst;
-  While (Full.CdxError = 0) and (i < EdN) Do
+  While (Full.IdxError = 0) and (i < EdN) Do
     Begin
     Inc(i);
-    EdSeq[i] := Full.CurrRecord;
-    EdKey[i] := Full.CurrKeyStr;
+    EdSeq[i] := Full.GetCurrRecord;
+    EdKey[i] := Full.GetCurrKeyStr;
     Full.SeekNext;
     End;
   Check(i = EdN, Tag + ': full index has ' + Long2Str(i) + ' keys');
@@ -926,13 +926,13 @@ Procedure TestEdit(Mode: Word);
   W.Init('TESTCDX_ED');
   W.AddTag('T', Expr, '', 0, False);
   W.Build(One);
-  Check(W.CwError = 0, Tag + ': one record build, error ' + Long2Str(W.CwError));
+  Check(W.IdxError = 0, Tag + ': one record build, error ' + Long2Str(W.IdxError));
   W.Done;
   One.Done;
   X.Init('TESTCDX_ED');
-  X.OpenUpdate;
-  Check(X.CdxError = 0, Tag + ': open for update, error ' + Long2Str(X.CdxError));
-  If X.CdxError <> 0 Then
+  X.OpenIdx;
+  Check(X.IdxError = 0, Tag + ': open for update, error ' + Long2Str(X.IdxError));
+  If X.IdxError <> 0 Then
     Begin
     DB.Done;
     Exit;
@@ -951,21 +951,21 @@ Procedure TestEdit(Mode: Word);
       Put(Perm[i]);
       EdGone[Perm[i]] := False;
       Inc(Inserted);
-      If X.CdxError <> 0 Then
+      If X.IdxError <> 0 Then
         Begin
-        Check(False, Tag + ': insert of record ' + Long2Str(Perm[i]) + ' gave error ' + Long2Str(X.CdxError));
+        Check(False, Tag + ': insert of record ' + Long2Str(Perm[i]) + ' gave error ' + Long2Str(X.IdxError));
         Break;
         End;
       End;
-  Check(X.CdxError = 0, Tag + ': inserts, error ' + Long2Str(X.CdxError));
+  Check(X.IdxError = 0, Tag + ': inserts, error ' + Long2Str(X.IdxError));
   EdVerify(X, Tag + ' after inserts', EdN);
   X.SelectTag(1);
   If Mode = 3 Then
     X.SetKeyKind('N');
-  Check(X.TreeHeight >= 2, Tag + ': tree height');
+  Check(X.GetTreeHeight >= 2, Tag + ': tree height');
   {a key that is there already}
   Put(1);
-  Check(X.CdxError = 1112, Tag + ': a second insert of record 1 gives ' + Long2Str(X.CdxError));
+  Check(X.IdxError = 1112, Tag + ': a second insert of record 1 gives ' + Long2Str(X.IdxError));
   If EdBuild Then
     If CopyFile('TESTCDX_ED.CDX', 'testcdx_keep_ed' + Long2Str(Mode) + 'a.CDX') Then;
   {delete in another random order, checking on the way}
@@ -974,9 +974,9 @@ Procedure TestEdit(Mode: Word);
   For i := 1 to EdN Do
     Begin
     Take(Perm[i]);
-    If X.CdxError <> 0 Then
+    If X.IdxError <> 0 Then
       Begin
-      Check(False, Tag + ': delete of record ' + Long2Str(Perm[i]) + ' gave error ' + Long2Str(X.CdxError));
+      Check(False, Tag + ': delete of record ' + Long2Str(Perm[i]) + ' gave error ' + Long2Str(X.IdxError));
       Break;
       End;
     EdGone[Perm[i]] := True;
@@ -991,16 +991,16 @@ Procedure TestEdit(Mode: Word);
   Check(Deleted = EdN, Tag + ': ' + Long2Str(Deleted) + ' deletes done');
   {nothing left}
   X.SeekFirst;
-  Check(X.CdxError = 9999, Tag + ': empty index, SeekFirst gives ' + Long2Str(X.CdxError));
+  Check(X.IdxError = 9999, Tag + ': empty index, SeekFirst gives ' + Long2Str(X.IdxError));
   Take(5);
-  Check(X.CdxError = 1110, Tag + ': delete from an empty index gives ' + Long2Str(X.CdxError));
+  Check(X.IdxError = 1110, Tag + ': delete from an empty index gives ' + Long2Str(X.IdxError));
   {and fill it again, in key order this time}
   For i := 1 to EdN Do
     Begin
     Put(EdSeq[i]);
     EdGone[EdSeq[i]] := False;
     End;
-  Check(X.CdxError = 0, Tag + ': refill in order, error ' + Long2Str(X.CdxError));
+  Check(X.IdxError = 0, Tag + ': refill in order, error ' + Long2Str(X.IdxError));
   EdVerify(X, Tag + ' refilled', EdN);
   If EdBuild Then
     If CopyFile('TESTCDX_ED.CDX', 'testcdx_keep_ed' + Long2Str(Mode) + 'c.CDX') Then;
@@ -1010,14 +1010,14 @@ Procedure TestEdit(Mode: Word);
     X.DeleteNumKey(V, 7999)
   Else
     X.DeleteKey(K, 7999);
-  Check(X.CdxError = 1110, Tag + ': delete of a key that is not there gives ' + Long2Str(X.CdxError));
+  Check(X.IdxError = 1110, Tag + ': delete of a key that is not there gives ' + Long2Str(X.IdxError));
   X.Done;
   {a read only open refuses}
   X.Init('TESTCDX_ED');
-  X.Open;
+  X.OpenIdxRead;
   X.SelectTag(1);
   X.InsertKey('X', 5);
-  Check(X.CdxError = 1090, Tag + ': insert on a read only index gives ' + Long2Str(X.CdxError));
+  Check(X.IdxError = 1090, Tag + ': insert on a read only index gives ' + Long2Str(X.IdxError));
   X.Done;
   DB.Done;
   End;
@@ -1046,7 +1046,7 @@ Function RawByte28(Nm: String): Integer;
 Procedure TestProductionFlag(Dir: String);
   Var
     DB: DataBase;
-    W: Cdxw;
+    W: CdxIdxObj;
 
   Begin
   WriteLn('writer: DBF header byte 28 (production index flag), memo bit kept');
@@ -1062,12 +1062,12 @@ Procedure TestProductionFlag(Dir: String);
   W.Init('OTHER');
   W.AddTag('ID', 'call_id', '', 0, False);
   W.Build(DB);
-  Check((W.CwError = 0) and Not W.TableFlagged and (RawByte28('tfc.dbf') = 2), 'a CDX with another name leaves the table alone, error ' + Long2Str(W.CwError));
+  Check((W.IdxError = 0) and Not W.TableFlagged and (RawByte28('tfc.dbf') = 2), 'a CDX with another name leaves the table alone, error ' + Long2Str(W.IdxError));
   W.Done;
   W.Init('TFC');
   W.AddTag('ID', 'call_id', '', 0, False);
   W.Build(DB);
-  Check((W.CwError = 0) and W.TableFlagged, 'the structural CDX marks the table, error ' + Long2Str(W.CwError));
+  Check((W.IdxError = 0) and W.TableFlagged, 'the structural CDX marks the table, error ' + Long2Str(W.IdxError));
   Check(RawByte28('tfc.dbf') = 3, 'byte 28 in the file is ' + Long2Str(RawByte28('tfc.dbf')) + ', expected 3 (index and memo)');
   W.Done;
   DB.Done;
@@ -1080,44 +1080,44 @@ Procedure TestProductionFlag(Dir: String);
   W.Init('TFC');
   W.AddTag('ID', 'call_id', '', 0, False);
   W.Build(DB);
-  Check((W.CwError = 0) and Not W.TableFlagged and (RawByte28('tfc.dbf') = 2), 'a read only table is not marked, and Build succeeds');
+  Check((W.IdxError = 0) and Not W.TableFlagged and (RawByte28('tfc.dbf') = 2), 'a read only table is not marked, and Build succeeds');
   W.Done;
   DB.Done;
   End;
 
 Procedure TestErrors(Dir: String);
   Var
-    X: Cdx;
+    X: CdxIdxObj;
     F: File;
     i: Integer;
 
   Begin
   WriteLn('error handling');
   X.Init('testcdx_none');
-  X.Open;
-  Check(X.CdxError = 2, 'missing file gives ' + Long2Str(X.CdxError));
+  X.OpenIdxRead;
+  Check(X.IdxError = 2, 'missing file gives ' + Long2Str(X.IdxError));
   X.Done;
   If CopyFile(Dir + '/rooms.dbf', 'testcdx_junk.cdx') Then
     Begin
     X.Init('testcdx_junk');
-    X.Open;
-    Check(X.CdxError <> 0, 'a DBF is not a CDX file: error ' + Long2Str(X.CdxError));
+    X.OpenIdxRead;
+    Check(X.IdxError <> 0, 'a DBF is not a CDX file: error ' + Long2Str(X.IdxError));
     X.Done;
     Assign(F, 'testcdx_junk.cdx');
     Erase(F);
     i := IoResult;
     End;
   X.Init(Dir + '/rooms');
-  X.Open;
+  X.OpenIdxRead;
   X.SeekFirst;
-  Check(X.CdxError = 1140, 'SeekFirst before SelectTag gives ' + Long2Str(X.CdxError));
+  Check(X.IdxError = 1140, 'SeekFirst before SelectTag gives ' + Long2Str(X.IdxError));
   X.SelectTag(0);
-  Check(X.CdxError = 1140, 'SelectTag(0) gives ' + Long2Str(X.CdxError));
+  Check(X.IdxError = 1140, 'SelectTag(0) gives ' + Long2Str(X.IdxError));
   X.SelectTag(6);
-  Check(X.CdxError = 1140, 'SelectTag(6) of 5 gives ' + Long2Str(X.CdxError));
+  Check(X.IdxError = 1140, 'SelectTag(6) of 5 gives ' + Long2Str(X.IdxError));
   X.SelectTag(5);
-  Check(X.CurrRecord = 0, 'CurrRecord when not positioned');
-  Check(X.CdxError = 1020, 'not positioned gives ' + Long2Str(X.CdxError));
+  Check(X.GetCurrRecord = 0, 'CurrRecord when not positioned');
+  Check(X.IdxError = 1020, 'not positioned gives ' + Long2Str(X.IdxError));
   X.Done;
   End;
 

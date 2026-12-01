@@ -1,9 +1,10 @@
 { SPDX-License-Identifier: GPL-3.0-or-later }
-Unit MKCDXW;
+Unit MKIdxCdxW;
 {$I MKB.Def}
 
 {
-     MKCDXW - write FoxPro CDX (compound index) files
+     MKIdxCdxW - write FoxPro CDX (compound index) files.  The writer behind CdxIdxObj.AddTag and
+     Build (MKIdxCdx); it can also be used on its own.
 
      Describe the tags, then build the whole file from a DBF:
 

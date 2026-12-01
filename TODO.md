@@ -4,13 +4,13 @@ Roughly in the order we mean to do them.
 
 ## Index formats
 
-- [x] **NTX (Clipper)** – reader and writer done (`MKNTX`, `MKNTXW`), character, numeric and
+- [x] **NTX (Clipper)** – reader and writer done (`MKIdxNtx`, `MKIdxNtxW`), character, numeric and
   date keys (numeric rule taken from Harbour 3.0.0 output, see the README).
   Single key insert and delete done (`Ntx.InsertKey` / `DeleteKey`; freed pages are left in the
   file). Still open: a free list, unique and descending indexes, FOR condition, compound `.CTX`
   files, and whether real Clipper opens written or edited files.
   Clipper's own pages are about two thirds full; ours are packed full.
-- [x] **NSX (Six / Apollo)** – reader and writer done (`MKNSX`, `MKNSXW`), character, numeric and
+- [x] **NSX (Six / Apollo)** – reader and writer done (`MKIdxNsx`, `MKIdxNsxW`), character, numeric and
   date keys. Harbour 3.0.0 opens what we write (`tests/harbour/`).
   - Samples made with Harbour 3.0.0 are in `private-samples/nsx/` (`num_nsx`, `bigsx`).
   - Harbour 3.0.0 writes bad run length data when `FF` bytes are close together or end a key
@@ -34,10 +34,10 @@ Roughly in the order we mean to do them.
 - [ ] CDX: single key insert and delete is done (`Cdx.InsertKey` / `DeleteKey`); open: a free list
   (freed pages are left in the file), merging underfull leaves, unique and descending tags,
   confirm FoxPro opens files written or edited by us, and the meaning of the statistics words at bytes 16–31 of a tag header.
-- [ ] NDX: `Reindex` only handles a field name or `UPPER(field)`; use `MKExpr` for general
-  key expressions, and support FOR conditions.
+- [ ] NDX: `Reindex` and `Build` now take any expression `MKExpr` evaluates; still open: FOR conditions
+  and unique indexes (an NDX header has no FOR condition; dBase keeps it in the index definition).
 - [ ] `.IDX` (FoxPro compact index) – the header layout is the same as a CDX tag, so
-  `MKCDX` can probably read a single-tag file already; test it.
+  `MKIdxCdx` can probably read a single-tag file already; test it.
 - [ ] A native dBase II index file format – no specification or sample found.
 
 ## Tables
@@ -53,6 +53,11 @@ Roughly in the order we mean to do them.
 - [ ] Records larger than 4000 bytes.
 
 ## Housekeeping
+
+- [x] Index formats share one abstract object, `AbsIdxObj` (`MKIdxAbs`), with a factory (`MKIdxOpn`);
+  `tests/testabs.pas` runs the same checks on all five. Still to do there: `OpenIdxFile` could look at
+  the file header, not only the extension, so a differently named file is recognised; an `IdxCopy`/
+  convert between formats (read every key of one, write another) would now be short to write.
 
 - [ ] Rebuilds hold every entry in memory (`Compact`, `Reindex`, the CDX and MDX writers);
   fine for the samples, a problem for tables with tens of millions of records.
