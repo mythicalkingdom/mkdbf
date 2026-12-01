@@ -24,6 +24,7 @@ fpc -B -vewn -Fusrc -Fisrc -FUbuild -FEbuild tests/testcdx.pas
 fpc -B -vewn -Fusrc -Fisrc -FUbuild -FEbuild tests/testntx.pas
 fpc -B -vewn -Fusrc -Fisrc -FUbuild -FEbuild tests/testnsx.pas
 fpc -B -vewn -Fusrc -Fisrc -FUbuild -FEbuild tests/testabs.pas
+fpc -B -vewn -Fusrc -Fisrc -FUbuild -FEbuild tests/testmemo.pas
 fpc -B -vewn -Fusrc -Fisrc -FUbuild -FEbuild tests/dumpcdx.pas
 
 if [ "$1" = "test" ]; then
@@ -64,6 +65,13 @@ if [ "$1" = "test" ]; then
   scratch=$(mktemp -d)
   (cd "$scratch" && "$root"/build/testabs) || { rm -rf "$scratch"; exit 1; }
   rm -rf "$scratch"
+  # memo files: the real .DBT and .FPT files, Harbour's, and what MKDBF writes
+  if [ -d private-samples/memo ]; then
+    root=$(pwd)
+    scratch=$(mktemp -d)
+    (cd "$scratch" && "$root"/build/testmemo "$root"/private-samples/memo "$root"/private-samples) || { rm -rf "$scratch"; exit 1; }
+    rm -rf "$scratch"
+  fi
   # DBF dialects (dBase III, Visual FoxPro, dBase for Windows / Level 7)
   root=$(pwd)
   scratch=$(mktemp -d)

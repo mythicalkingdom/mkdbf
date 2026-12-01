@@ -34,3 +34,9 @@ check_nsx_order.prg  `check_nsx_order table index out.txt`: the same walk-and-se
                   testnsx_keep_ed*.NSX with table testnsx_ed.dbf): all ten were accepted. The
                   edited copy of the Harbour made bigsx.nsx (testnsx_keep_he_end.NSX) was also run
                   through open_nsx.prg against the original: the two out.txt files are identical.
+
+read_memo.prg     `read_memo table rdd mode out.txt` (rdd DBFNTX, DBFCDX or DBFNSX): reads all eleven memos of
+                  a table in Harbour and compares them byte for byte with what testmemo wrote. Mode h:
+                  the Harbour tables whose memos MKDBF rewrote (testmemo keep leaves testmemo_h_*.dbf and
+                  .dbt/.fpt/.smt); mode a: tmemo_a, the dBase III table MKDBF made itself. All four were
+                  read correctly. make_memo.prg makes the Harbour memo tables the tests start from.

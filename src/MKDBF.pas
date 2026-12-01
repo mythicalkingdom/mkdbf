@@ -18,7 +18,7 @@ Unit MKDBF;
 
 Interface
 
-Uses Dos;
+Uses Dos, MKMemoAbs;
 
 
 Type FldNameType = Array[1..11] of Char;
@@ -69,6 +69,7 @@ Type DBType = Record
   ReadOnly: Boolean;
   CreateOk: Boolean;
   CurrRec: LongInt;
+  Memo: AbsMemoPtr;                    {the memo file, Nil if the table has none or it is not there}
   End;                                 {Note $0D $00 occurs after last field}
 
 
@@ -115,8 +116,17 @@ Type DataBase = Object
   Procedure PutCharField(Num: Word; Str: String); {Put string into field}
   Function  GetNumField(Num: Word): LongInt; {Get LongInt value from field}
   Procedure PutNumField(Num: Word; Value: LongInt); {Put LongInt value into field}
-  Function  GetMemoField(Num: Word): LongInt; {Get LongInt value from field}
-  Procedure PutMemoField(Num: Word; Value: LongInt); {Put LongInt value into field}
+  Function  GetMemoField(Num: Word): LongInt; {Block number in a memo field}
+  Procedure PutMemoField(Num: Word; Value: LongInt); {Put a block number into a memo field}
+  Function  HasMemoFields: Boolean;             {Does the table have memo fields}
+  Function  MemoFileOpen: Boolean;              {Is the memo file open (it is, with the table, when there is one)}
+  Function  GetMemoObj: AbsMemoPtr;             {The memo file object, Nil if none}
+  Function  GetMemoLength(Num: Word): LongInt;  {Bytes in the memo of this record's field, 0 if none}
+  Function  GetMemoData(Num: Word; Var Buf; BufSize: LongInt): LongInt; {Copy the memo into Buf, returns how many bytes}
+  Function  GetMemoText(Num: Word): String;     {The first 255 bytes of the memo}
+  Procedure PutMemoData(Num: Word; Var Buf; Len: LongInt); {Store a memo; then PutRecord / AppendRecord}
+  Procedure PutMemoText(Num: Word; Str: String);
+  Procedure ClearMemo(Num: Word);               {Drop the memo of this record's field}
   Procedure GetDateField(Num: Word; Var DT: DateTime); {Get Date from field}
   Procedure PutDateField(Num: Word; DT: DateTime); {Put date into field}
   Function  GetLogicField(Num: Word): Char; {Return logic value}
@@ -134,7 +144,7 @@ Type DataBase = Object
 Implementation
 
 
-Uses MKFile, MKString;
+Uses MKFile, MKString, MKMemoOpn;
 
 
 Function DataFileName(Base, Ext: String; ForCreate: Boolean): String;
@@ -206,6 +216,7 @@ Procedure Database.Init(Nm: String);
   DB^.Opened := False;
   DB^.ReadOnly := False;
   DB^.Dialect := dbDBase3;           {New does not clear memory}
+  DB^.Memo := Nil;
   DB^.CreateOk := True;
   DB^.CurrRec := 0;
   DBError := 0;
@@ -263,6 +274,9 @@ Procedure Database.Done;
     Else
       If IoResult <> 0 Then;
     End;
+  If DB^.Memo <> Nil Then
+    If Not CloseMemoFile(DB^.Memo) and (DBError = 0) Then
+      DBError := 1250;
   Dispose(DB);
   DB := nil;
   End;
@@ -589,6 +603,11 @@ Procedure Database.OpenFile(RO: Boolean);
       DB^.StartPos[i] := DB^.StartPos[i - 1] + DB^.DBFields[i - 1].Lgth;
       Inc(i);
       End;
+    {a table with memo fields opens its memo file too; a missing one is not an error here}
+    DB^.Memo := Nil;
+    If HasMemoFields Then
+      If Not OpenMemoFile(DB^.Memo, DB^.Name, DB^.DBHdr.Version, RO) Then
+        DB^.Memo := Nil;
     End
   Else
     Begin
@@ -684,6 +703,12 @@ Procedure DataBase.DBCreate;
   DB^.Opened := True;
   DB^.ReadOnly := False;
   DB^.CreateOk := False;
+  If (DBError = 0) and Memos Then
+    If Not CreateMemoFile(DB^.Memo, DB^.Name, mfDbt3) Then
+      Begin
+      DB^.Memo := Nil;
+      DBError := 1250;                          {the memo file could not be made}
+      End;
   End;
 
 
@@ -1058,6 +1083,8 @@ Function Database.GetNumField(Num:Word): LongInt;
   End;
 
 
+{A memo field holds the number of a block of the memo file: ten characters of text, or in Visual FoxPro four
+ bytes.  Both are given back as a number; 0 = no memo.}
 Function DataBase.GetMemoField(Num: Word): LongInt;
   Var
     TmpStr: String;
@@ -1067,34 +1094,195 @@ Function DataBase.GetMemoField(Num: Word): LongInt;
   Begin
   DBError := 0;
   GetMemoField := 0;
-  TmpStr := GetField(Num);
-  If DBError = 0 Then
-    Begin
-    If DB^.DBFields[Num].FldType <> 'M' Then
+  If (Num < 1) or (Num > DB^.NumFields) Then
+    DBError := 1020
+  Else
+    If Not (DB^.DBFields[Num].FldType in ['M', 'G', 'P']) Then
       DBError := 1050;
+  If DBError <> 0 Then
+    Exit;
+  If DB^.DBFields[Num].Lgth = 4 Then
+    Move(DB^.DBRec[DB^.StartPos[Num]], Value, 4)
+  Else
+    Begin
+    TmpStr := StripBoth(GetField(Num), ' ');
+    If TmpStr = '' Then
+      Value := 0
+    Else
+      Begin
+      Val(TmpStr, Value, Code);
+      If Code <> 0 Then
+        DBError := 1060;
+      End;
     End;
   If DBError = 0 Then
-    Begin
-    TmpStr := StripTrail(TmpStr,' ');
-    Val(TmpStr,Value,Code);
-    If Code = 0 Then
-      GetMemoField := Value
-    Else
-      DBError := 1060;
-    End;
+    GetMemoField := Value;
   End;
 
 
 Procedure DataBase.PutMemoField(Num: Word; Value: LongInt);
   Begin
   DBError := 0;
-  If (Num > DB^.NumFields)  Then
-    DBError := 1020;
-  If DBError = 0 Then
-    If DB^.DBFields[Num].FldType <> 'M' Then
+  If (Num < 1) or (Num > DB^.NumFields) Then
+    DBError := 1020
+  Else
+    If Not (DB^.DBFields[Num].FldType in ['M', 'G', 'P']) Then
       DBError := 1050;
+  If DBError <> 0 Then
+    Exit;
+  If DB^.DBFields[Num].Lgth = 4 Then
+    Move(Value, DB^.DBRec[DB^.StartPos[Num]], 4)
+  Else
+    If Value = 0 Then
+      PutField(Num, '')
+    Else
+      PutField(Num, PadLeft(Long2Str(Value), ' ', DB^.DBFields[Num].Lgth));
+  End;
+
+
+Function DataBase.HasMemoFields: Boolean;
+  Var
+    i: Word;
+
+  Begin
+  HasMemoFields := False;
+  If DB^.Opened Then
+    For i := 1 to DB^.NumFields Do
+      If DB^.DBFields[i].FldType in ['M', 'G', 'P'] Then
+        HasMemoFields := True;
+  End;
+
+
+Function DataBase.MemoFileOpen: Boolean;
+  Begin
+  MemoFileOpen := (DB^.Memo <> Nil) and DB^.Memo^.IsOpen;
+  End;
+
+
+Function DataBase.GetMemoObj: AbsMemoPtr;
+  Begin
+  GetMemoObj := DB^.Memo;
+  End;
+
+
+{check the field number and type, and that there is a memo file}
+Function MemoFieldError(Var DB: DBType; Num: Word): Word;
+  Begin
+  MemoFieldError := 0;
+  If (Num < 1) or (Num > DB.NumFields) Then
+    MemoFieldError := 1020
+  Else
+    If Not (DB.DBFields[Num].FldType in ['M', 'G', 'P']) Then
+      MemoFieldError := 1050
+    Else
+      If (DB.Memo = Nil) or Not DB.Memo^.IsOpen Then
+        MemoFieldError := 1210;
+  End;
+
+
+Function DataBase.GetMemoLength(Num: Word): LongInt;
+  Var
+    Ref: MemoRefType;
+
+  Begin
+  GetMemoLength := 0;
+  DBError := MemoFieldError(DB^, Num);
   If DBError = 0 Then
-    PutField(Num, PadLeft(Long2Str(Value), ' ', DB^.DBFields[Num].Lgth));
+    Begin
+    DB^.Memo^.RefFromField(DB^.DBRec[DB^.StartPos[Num]], DB^.DBFields[Num].Lgth, Ref);
+    DBError := DB^.Memo^.MemoError;
+    End;
+  If DBError = 0 Then
+    Begin
+    GetMemoLength := DB^.Memo^.MemoLength(Ref);
+    DBError := DB^.Memo^.MemoError;
+    End;
+  End;
+
+
+Function DataBase.GetMemoData(Num: Word; Var Buf; BufSize: LongInt): LongInt;
+  Var
+    Ref: MemoRefType;
+
+  Begin
+  GetMemoData := 0;
+  DBError := MemoFieldError(DB^, Num);
+  If DBError = 0 Then
+    Begin
+    DB^.Memo^.RefFromField(DB^.DBRec[DB^.StartPos[Num]], DB^.DBFields[Num].Lgth, Ref);
+    DBError := DB^.Memo^.MemoError;
+    End;
+  If DBError = 0 Then
+    Begin
+    GetMemoData := DB^.Memo^.ReadMemo(Ref, Buf, BufSize);
+    DBError := DB^.Memo^.MemoError;
+    End;
+  End;
+
+
+Function DataBase.GetMemoText(Num: Word): String;
+  Var
+    S: String;
+    N: LongInt;
+
+  Begin
+  S := '';
+  N := GetMemoData(Num, S[1], 255);
+  If DBError = 0 Then
+    S[0] := Chr(N)
+  Else
+    S := '';
+  GetMemoText := S;
+  End;
+
+
+{The memo goes into the memo file at once and the reference into the record in memory; the
+ record itself is written by PutRecord or AppendRecord.}
+Procedure DataBase.PutMemoData(Num: Word; Var Buf; Len: LongInt);
+  Var
+    Ref: MemoRefType;
+
+  Begin
+  DBError := MemoFieldError(DB^, Num);
+  If (DBError = 0) and DB^.ReadOnly Then
+    DBError := 1090;
+  If DBError = 0 Then
+    Begin
+    DB^.Memo^.RefFromField(DB^.DBRec[DB^.StartPos[Num]], DB^.DBFields[Num].Lgth, Ref);
+    DBError := DB^.Memo^.MemoError;
+    If DBError = 1060 Then
+      Begin                                     {a blank or unusable reference: start afresh}
+      Ref.Block := 0;
+      Ref.Len := 0;
+      DBError := 0;
+      End;
+    End;
+  If DBError = 0 Then
+    Begin
+    DB^.Memo^.WriteMemo(Ref, Buf, Len);
+    DBError := DB^.Memo^.MemoError;
+    End;
+  If DBError = 0 Then
+    Begin
+    DB^.Memo^.RefToField(Ref, DB^.DBRec[DB^.StartPos[Num]], DB^.DBFields[Num].Lgth);
+    DBError := DB^.Memo^.MemoError;
+    End;
+  End;
+
+
+Procedure DataBase.PutMemoText(Num: Word; Str: String);
+  Begin
+  PutMemoData(Num, Str[1], Length(Str));
+  End;
+
+
+Procedure DataBase.ClearMemo(Num: Word);
+  Var
+    Dummy: Byte;
+
+  Begin
+  Dummy := 0;
+  PutMemoData(Num, Dummy, 0);
   End;
 
 
@@ -1354,8 +1542,14 @@ Procedure DataBase.PutDateField(Num: Word; DT: DateTime);
 
 
 Procedure DataBase.ClearRecord; {Clear record contents to spaces}
+  Var
+    i: Word;
+
   Begin
   FillChar(DB^.DBRec, Sizeof(DB^.DBRec), ' ');
+  For i := 1 to DB^.NumFields Do                {a four byte memo reference is a number: 0 = none}
+    If (DB^.DBFields[i].FldType in ['M', 'G', 'P']) and (DB^.DBFields[i].Lgth = 4) Then
+      FillChar(DB^.DBRec[DB^.StartPos[i]], 4, 0);
   End;
 
 End.

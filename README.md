@@ -103,8 +103,26 @@ written, not even the header on close, and write calls give error 1090. Plain
 `DBOpen` rewrites the header on `Done`.
 
 **Limits.** `GetNumField` returns whole numbers (a field with decimals gives error
-1060 – read it with `GetField`). Memo fields give only the block number; the
-`.DBT`/`.FPT` file is not read. `DBCreate` writes dBase III only.
+1060 – read it with `GetField`). `DBCreate` writes dBase III only (with a `.DBT` when it has a memo
+field).
+
+**Memo fields.** A table with memo fields opens its memo file with it (`.DBT`, `.FPT` or `.SMT`, see
+[Memo files](#memo-files-mkmemoabs-and-mkmemoopn)); a table whose memo file is missing still opens,
+and the memo calls then give 1210. Per record:
+
+```pascal
+Len := DB.GetMemoLength(2);                  { bytes in the memo of field 2, 0 = none }
+Len := DB.GetMemoData(2, Buf, SizeOf(Buf));  { copy it, returns how many bytes }
+S   := DB.GetMemoText(2);                    { the first 255 bytes as a string }
+DB.PutMemoData(2, Buf, Len);                 { write a memo; the reference goes into the record in memory }
+DB.PutMemoText(2, 'some text');
+DB.ClearMemo(2);
+DB.PutRecord(n);                             { or AppendRecord: this writes the reference }
+```
+
+`GetMemoField` / `PutMemoField` still give and take the block number (ten characters of text, or in
+Visual FoxPro four bytes: the field length tells which). `HasMemoFields`, `MemoFileOpen` and
+`GetMemoObj` (the memo file object itself) complete it. `ClearRecord` makes a four byte reference 0.
 
 #### The production index flag (header byte 28)
 
@@ -498,6 +516,42 @@ Descending tags are not written. `Build` also sets byte 28 of the DBF header (se
 index flag](#the-production-index-flag-header-byte-28)) when the table was opened for writing and
 the CDX has the table's name.
 
+### Memo files: MKMemoAbs and MKMemoOpn
+
+Memo files are separate files with their own formats, so they follow the same pattern as the indexes:
+one abstract object, `AbsMemoObj` (`MKMemoAbs`), and a descendant per format. `MKMemoOpn` makes the
+right one for a table, from the version byte of the DBF header and, where that is not enough, the
+files that are there. `DataBase` does that for you; the memo objects can also be used on their own.
+
+| Unit | Object | Format | Tables (version byte) | Memo field |
+|---|---|---|---|---|
+| `MKMemoDbt` | `Dbt3MemoObj` | dBase III `.DBT`: 512 byte blocks, text ends with `$1A $1A`, no length | `$83` | 10 characters: block number |
+| `MKMemoDbt` | `Dbt4MemoObj` | dBase IV / for Windows `.DBT`: block size in the header, `$FF $FF $08 $00` and a length in front of each memo | `$8B`, `$8C`, `$04` | 10 characters: block number |
+| `MKMemoFpt` | `FptMemoObj` | FoxPro / Visual FoxPro `.FPT`: big endian, block size (64) in the header, type and length in front of each memo | `$F5`, `$30`–`$32` | 10 characters, or 4 bytes in Visual FoxPro |
+| `MKMemoSmt` | `SmtMemoObj` | Six / Apollo / Harbour `.SMT`: block size in the header, plain data in the blocks | `$E5` | 10 bytes: type, length, block |
+
+`MKMemoBlk` (`BlockMemoObj`) sits between them and does what they have in common: the file, the header,
+numbering the blocks, and where a memo goes. A memo written again stays where it is when it still
+fits; the last memo of the file grows and shrinks at the end of the file; anything else that does not
+fit is added at the end, and the blocks it leaves are **not** reused (no free list: copy the table to
+get them back). The calls (all virtual): `OpenMemo`, `OpenMemoRead`, `CreateMemo`, `CloseMemo`,
+`SetBlockSize`, `RefFromField` and `RefToField` (the memo field of a record to and from a `MemoRefType`:
+block, length, type), `MemoLength`, `ReadMemo`, `WriteMemo`, `DeleteMemo`, `GetNextBlock`, `GetFormat`,
+`GetBlockSize`, `IsOpen`, `IsReadOnly`. Errors are in `MemoError`; a call a format does not have gives 1220.
+
+Things to know: a dBase III memo cannot hold the byte `$1A` (it is the terminator; `WriteMemo` gives 1050);
+a Six memo's length lives in the field of the record, not in the file, so a `MemoRefType` must come from
+the field. Harbour 3.0.0 packs `.DBT` blocks one byte tighter than dBase III does (a memo of 511 bytes
+gets one terminator and one block); the reader stops at the first `$1A`, and rewriting a memo never
+assumes more blocks than Harbour used.
+
+Checked on real files – `test.dbt` (dBase III, DBD::XBase), `qaid.DBT` (dBase for Windows), `afox5.FPT`
+(FoxPro 5) – and on `.DBT`, `.FPT` and `.SMT` files made by Harbour 3.0.0, with memos of 0 to 70,000
+bytes around the block boundaries. Writing was checked by reading back, and by Harbour 3.0.0 reading the
+memos MKDBF wrote (`tests/harbour/read_memo.prg`). Not verified: dBase, FoxPro or Six themselves reading
+a memo MKDBF wrote, the `.DBT` header bytes dBase for Windows keeps at 16 to 19 (copied from `qaid.DBT`),
+`G` and `P` fields (read like memo fields, never seen), `.FPT` files over 2 GB.
+
 ### Format summary
 
 | | Tables | Read index | Write index |
@@ -538,7 +592,8 @@ unchanged. The library's own codes:
 | 1180–1183 | dBase II create: field count, field type, record length, name length |
 | 1200 | operation not allowed in this state (e.g. create on an open table) |
 | 1210 | not open |
-| 1220 | the index format does not have this call (the base object `AbsIdxObj` answers every call so) |
+| 1220 | the index or memo format does not have this call (the base objects `AbsIdxObj` and `AbsMemoObj` answer every call so) |
+| 1250 | the memo file could not be made or closed |
 | 1300–1303 | expression: syntax error, unknown field, unknown function or wrong type, too long |
 | 9999 | end (or start) of the index reached; the position stays on the last (first) key. Also `FindKey` when every key is lower |
 
@@ -551,6 +606,7 @@ the project), then checks by checksum that the sample files were not modified.
 |---|---|
 | `tests/dumpdbf.pas` | **tool**: `dumpdbf file[.dbf] [n]` prints the header, fields and first records; the test script runs it on every DBF in `private-samples/` |
 | `tests/testdbf.pas` | all table dialects: field lists, record counts, values, deleted flags; dBase II read, append, and create (rebuilt file matches `dbase_02.dbf` byte for byte), and the creation limits |
+| `tests/testmemo.pas` | memo files: the real `test.dbt`, `qaid.DBT` and `afox5.FPT` (every memo, lengths and starts); Harbour's `.DBT`, `.FPT` and `.SMT` (eleven memos of 0 to 70,000 bytes, byte for byte); writing through `DataBase` (create a table with a memo, append, change, grow, shrink, clear); each of the four formats on its own memo object (ten memos, reopen, rewrite in place, move to the end, grow the last, delete); the factory; the Harbour tables' memos rewritten for Harbour to read |
 | `tests/testabs.pas` | **the same checks through `AbsIdxPtr` on all five formats**: make an index (`AddTag`, `Build`), read it forwards and backwards, look keys up, take 200 keys out and put them back, `Reindex`, open it again through `MKIdxOpn`; numbers on the formats that have them; the base object's answers |
 | `tests/testndx.pas` | NDX reading against real dBase files (DBD::XBase, Alpha Four); creating, inserting (ascending, descending, random, duplicates, deep trees), deleting to empty with rebalancing, `Compact`, `Reindex` compared with the real indexes, `Build` from expressions (also compared with the real indexes), and indexes over dBase II tables |
 | `tests/ndxcheck.py` | independent NDX structure check: depth, branch keys, ordering, half-full nodes (`--minfill`); run on real and written files |
@@ -566,7 +622,7 @@ the project), then checks by checksum that the sample files were not modified.
 | `tests/cdxcheck.py` | independent CDX structure check: decodes the compressed leaves itself; `--strict` also demands no unreachable pages (true for files `MKIdxCdxW` writes) |
 | `tests/dumpcdx.pas` | **tool**: `dumpcdx file[.cdx]` lists tags, expressions, tree height and key counts, and checks each tag walks in order |
 
-Current results: `testdbf` 163 checks, `testabs` 243, `testndx` 551, `testmdx` 293, `testntx` 315, `testnsx` 442, `testcdx` 596; 78 NDX files, 15 MDX
+Current results: `testdbf` 163 checks, `testmemo` 238, `testabs` 243, `testndx` 551, `testmdx` 293, `testntx` 315, `testnsx` 442, `testcdx` 596; 78 NDX files, 15 MDX
 files, 10 NTX files, 2 real and 17 written or edited NSX files and 22 CDX files pass the independent Python checkers. Python 3 is optional – without it the
 made-up-file tests and the structure checks are skipped.
 
@@ -592,6 +648,8 @@ testing only; **check each source's licence before redistributing them.**
 | `ndx/` | `ndx-char`, `ndx-num`, `ndx-date` (`.dbf`/`.ndx`), `5_ndx.t` | DBD::XBase test suite (Artistic or GPL-1+) |
 | `ntx/` | `ntx-char` (`.dbf`/`.ntx`, made by Clipper), `5_ntx.t` | DBD::XBase test suite |
 | `ntx/harbour/`, `cdx/harbour/`, `nsx/` | `num_*` tables with numeric, integer, date and character indexes (400 records); `mk.prg` makes them | made here with Harbour 3.0.0 (`hbmk2`); `nsx/bigsx.*` is made by `tests/harbour/make_big_nsx.prg` |
+| `memo/` | `test.dbf`/`.dbt` (dBase III), `afox5.dbf`/`.FPT` (FoxPro 5), `types.dbf` | DBD::XBase test suite |
+| `memo/harbour/` | `memo_ntx` (`.dbt`), `memo_cdx` (`.fpt`), `memo_nsx` (`.smt`): eleven memos of 0 to 70,000 bytes each; `make_memo.prg` makes them | made here with Harbour 3.0.0 |
 | `cdx/rooms.*` | FoxPro CDX with FOR tags, `5_cdx.t` | DBD::XBase test suite |
 | `cdx/foxprodb/` | `calls`, `contacts`, `setup`, `types` (VFP) | github.com/infused/dbf test fixtures |
 | `cdx/stonefield/` | `coremeta`, `sdtmeta`, `props`, `sdtuser`, `dbcxreg` | Stonefield Database Toolkit (Doug Hennig) |
@@ -606,8 +664,8 @@ testing only; **check each source's licence before redistributing them.**
   unit above; the main ones are MDX branch pages, MDX multi-digit and negative numbers, and whether
   FoxPro, dBase, Clipper and Six accept files written by `MKIdxCdxW`, `MKIdxMdxW`, `MKIdxNtxW` and `MKIdxNsxW`
   (Harbour 3.0.0 accepts the NTX, CDX and NSX ones, see `tests/harbour/`).
-* Not implemented (see `TODO.md`): MDX numeric keys, memo
-  files, DBF types beyond text access (`I`, `Y`, `T`, `@`, `B`, `V`, `O` come back as raw
+* Not implemented (see `TODO.md`): MDX numeric keys, a memo free list, creating Visual FoxPro and
+  Level 7 tables, DBF types beyond text access (`I`, `Y`, `T`, `@`, `B`, `V`, `O` come back as raw
   bytes except `+`), `.IDX` indexes, native dBase II index files, descending
   tags, FOR conditions in NDX/MDX.
 * Records are limited to 4000 bytes and 255 fields; indexes hold their entries in memory when
