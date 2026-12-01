@@ -408,6 +408,427 @@ Procedure TestSizes;
     End;
   End;
 
+{ ---- inserting and deleting single keys ---------------------------------- }
+
+Const
+  EdN = 3000;
+
+Var
+  EdSeq: Array[1..EdN] of LongInt;         {record numbers of the full index, in key order}
+  EdKey: Array[1..EdN] of String[32];      {their keys}
+  EdGone: Array[1..EdN] of Boolean;        {record taken out of the index under test}
+
+Procedure EdMakeTable(Nm: String; N: LongInt);
+  Var
+    DB: DataBase;
+    i, Seed: LongInt;
+    K: String;
+    j: Word;
+
+  Begin
+  Seed := 4711;
+  DB.Init(Nm);
+  DB.AddCharField('NAME', 12);
+  DB.AddCharField('BIG', 30);
+  DB.AddField('NUM', 'N', 9, 2);
+  DB.DBCreate;
+  For i := 1 to N Do
+    Begin
+    DB.ClearRecord;
+    K := '';
+    For j := 1 to 1 + (i Mod 6) Do
+      Begin
+      Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+      K := K + Chr(65 + (Seed Shr 8) Mod 6);
+      End;
+    DB.PutField(1, K);
+    Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+    DB.PutField(2, 'COMMON-PREFIX-' + Long2Str((Seed Shr 8) Mod 500) + Chr(97 + i Mod 20));
+    Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+    DB.PutField(3, Long2Str(((Seed Shr 8) Mod 20000) - 10000) + '.25');
+    DB.AppendRecord;
+    End;
+  DB.Done;
+  End;
+
+Function EdKeyOf(Var DB: DataBase; r: LongInt; Mode: Word; Var V: Double): String;
+  Var
+    S: String;
+    Code: Integer;
+
+  Begin
+  DB.GetRecord(r);
+  V := 0;
+  Case Mode Of
+    1: S := DB.GetField(1);
+    2: S := DB.GetField(2);
+    Else
+      Begin
+      Val(Trim(DB.GetField(3)), V, Code);
+      S := NsxNumKey(V);
+      End;
+    End;
+  EdKeyOf := S;
+  End;
+
+Procedure EdVerify(Var X: Nsx; Const Tag: String; Expect: LongInt);
+  Var
+    i, Cnt, Bad, Rn: LongInt;
+    Ex: Boolean;
+
+  Begin
+  X.SeekFirst;
+  Cnt := 0;
+  Bad := 0;
+  i := 1;
+  While (X.NsxError = 0) and (Cnt <= EdN) Do
+    Begin
+    While (i <= EdN) and EdGone[EdSeq[i]] Do
+      Inc(i);
+    If i > EdN Then
+      Begin
+      Inc(Bad);
+      Break;
+      End;
+    If (X.CurrRecord <> EdSeq[i]) or (X.CurrKeyStr <> EdKey[i]) Then
+      Inc(Bad);
+    Inc(i);
+    Inc(Cnt);
+    X.SeekNext;
+    End;
+  Check(Cnt = Expect, Tag + ': ' + Long2Str(Cnt) + ' keys, expected ' + Long2Str(Expect));
+  Check(X.NsxError = 9999, Tag + ': walk ended with ' + Long2Str(X.NsxError));
+  Check(Bad = 0, Tag + ': ' + Long2Str(Bad) + ' keys differ from the full index');
+  Cnt := 0;
+  If Expect > 0 Then
+    Begin
+    X.SeekLast;
+    While (X.NsxError = 0) and (Cnt <= EdN) Do
+      Begin
+      Inc(Cnt);
+      X.SeekPrior;
+      End;
+    End;
+  Check(Cnt = Expect, Tag + ': backward ' + Long2Str(Cnt) + ' keys, expected ' + Long2Str(Expect));
+  Bad := 0;
+  i := 1;
+  Cnt := 0;
+  While i <= EdN Do
+    Begin
+    If Not EdGone[EdSeq[i]] Then
+      Begin
+      Inc(Cnt);
+      If Cnt Mod 37 = 0 Then
+        Begin
+        X.FindKey(EdKey[i], Rn, Ex);
+        If (X.NsxError <> 0) or Not Ex Then
+          Inc(Bad);
+        End;
+      End;
+    Inc(i);
+    End;
+  Check(Bad = 0, Tag + ': ' + Long2Str(Bad) + ' lookups failed');
+  End;
+
+Procedure EdKeep(Mode: Word; Tag: String);
+  Begin
+  If KeepFiles Then
+    If CopyFile('TESTNSX_ED.NSX', 'testnsx_keep_ed' + Long2Str(Mode) + Tag + '.NSX') Then;
+  End;
+
+Procedure TestEdit(Mode: Word);
+  Var
+    DB, One: DataBase;
+    W: Nsxw;
+    X, Full: Nsx;
+    Tag, Expr: String;
+    Perm: Array[1..EdN] of LongInt;
+    i, Seed, Deleted: LongInt;
+    V: Double;
+    K: String;
+
+  Procedure Put(Rc: LongInt);
+    Begin
+    K := EdKeyOf(DB, Rc, Mode, V);
+    If Mode = 3 Then
+      X.InsertNumKey(V, Rc)
+    Else
+      X.InsertKey(K, Rc);
+    End;
+
+  Procedure Take(Rc: LongInt);
+    Begin
+    K := EdKeyOf(DB, Rc, Mode, V);
+    If Mode = 3 Then
+      X.DeleteNumKey(V, Rc)
+    Else
+      X.DeleteKey(K, Rc);
+    End;
+
+  Procedure Shuffle;
+    Var
+      a, b, c: LongInt;
+
+    Begin
+    For a := 1 to EdN Do
+      Perm[a] := a;
+    For a := EdN downto 2 Do
+      Begin
+      Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+      b := 1 + (Seed Shr 8) Mod a;
+      c := Perm[a];
+      Perm[a] := Perm[b];
+      Perm[b] := c;
+      End;
+    End;
+
+  Begin
+  Case Mode Of
+    1: Begin Tag := 'NAME'; Expr := 'name'; End;
+    2: Begin Tag := 'BIG'; Expr := 'big'; End;
+    Else
+      Begin Tag := 'NUM'; Expr := 'num'; End;
+    End;
+  Tag := 'edit ' + Tag;
+  WriteLn('single keys: ', Tag, ' on a table of ', EdN, ' records');
+  Seed := 99 + Mode;
+  EdMakeTable('testnsx_ed', EdN);
+  EdMakeTable('testnsx_one', 1);
+  DB.Init('testnsx_ed');
+  DB.DBOpenRead;
+  W.Init('TESTNSX_FULL');
+  W.AddTag('T', Expr, 0);
+  W.Build(DB);
+  Check(W.WError = 0, Tag + ': full build, error ' + Long2Str(W.WError));
+  W.Done;
+  Full.Init('TESTNSX_FULL');
+  Full.Open;
+  Full.SelectTag(1);
+  i := 0;
+  Full.SeekFirst;
+  While (Full.NsxError = 0) and (i < EdN) Do
+    Begin
+    Inc(i);
+    EdSeq[i] := Full.CurrRecord;
+    EdKey[i] := Full.CurrKeyStr;
+    Full.SeekNext;
+    End;
+  Check(i = EdN, Tag + ': full index has ' + Long2Str(i) + ' keys');
+  Full.Done;
+  One.Init('testnsx_one');
+  One.DBOpenRead;
+  W.Init('TESTNSX_ED');
+  W.AddTag('T', Expr, 0);
+  W.Build(One);
+  Check(W.WError = 0, Tag + ': one record build, error ' + Long2Str(W.WError));
+  W.Done;
+  One.Done;
+  X.Init('TESTNSX_ED');
+  X.OpenUpdate;
+  Check(X.NsxError = 0, Tag + ': open for update, error ' + Long2Str(X.NsxError));
+  If X.NsxError <> 0 Then
+    Begin
+    DB.Done;
+    Exit;
+    End;
+  X.SelectTag(1);
+  FillChar(EdGone, SizeOf(EdGone), True);
+  EdGone[1] := False;
+  Shuffle;
+  For i := 1 to EdN Do
+    If Perm[i] <> 1 Then
+      Begin
+      Put(Perm[i]);
+      EdGone[Perm[i]] := False;
+      If X.NsxError <> 0 Then
+        Begin
+        Check(False, Tag + ': insert of record ' + Long2Str(Perm[i]) + ' gave error ' + Long2Str(X.NsxError));
+        Break;
+        End;
+      End;
+  Check(X.NsxError = 0, Tag + ': inserts, error ' + Long2Str(X.NsxError));
+  EdVerify(X, Tag + ' after inserts', EdN);
+  Check(X.TreeHeight >= 2, Tag + ': tree height ' + Long2Str(X.TreeHeight));
+  Put(1);
+  Check(X.NsxError = 1112, Tag + ': a second insert of record 1 gives ' + Long2Str(X.NsxError));
+  EdKeep(Mode, 'a');
+  Shuffle;
+  Deleted := 0;
+  For i := 1 to EdN Do
+    Begin
+    Take(Perm[i]);
+    If X.NsxError <> 0 Then
+      Begin
+      Check(False, Tag + ': delete of record ' + Long2Str(Perm[i]) + ' gave error ' + Long2Str(X.NsxError));
+      Break;
+      End;
+    EdGone[Perm[i]] := True;
+    Inc(Deleted);
+    If (Deleted = 1000) or (Deleted = 2200) or (Deleted = EdN - 20) Then
+      Begin
+      EdVerify(X, Tag + ' after ' + Long2Str(Deleted) + ' deletes', EdN - Deleted);
+      If Deleted = 2200 Then
+        EdKeep(Mode, 'b');
+      End;
+    End;
+  Check(Deleted = EdN, Tag + ': ' + Long2Str(Deleted) + ' deletes done');
+  X.SeekFirst;
+  Check(X.NsxError = 9999, Tag + ': empty index, SeekFirst gives ' + Long2Str(X.NsxError));
+  Take(5);
+  Check(X.NsxError = 1110, Tag + ': delete from an empty index gives ' + Long2Str(X.NsxError));
+  EdKeep(Mode, 'z');
+  For i := 1 to EdN Do
+    Begin
+    Put(EdSeq[i]);
+    EdGone[EdSeq[i]] := False;
+    End;
+  Check(X.NsxError = 0, Tag + ': refill in order, error ' + Long2Str(X.NsxError));
+  EdVerify(X, Tag + ' refilled', EdN);
+  EdKeep(Mode, 'c');
+  K := EdKeyOf(DB, 7, Mode, V);
+  If Mode = 3 Then
+    X.DeleteNumKey(V, 7999)
+  Else
+    X.DeleteKey(K, 7999);
+  Check(X.NsxError = 1110, Tag + ': delete of a key that is not there gives ' + Long2Str(X.NsxError));
+  X.Done;
+  X.Init('TESTNSX_ED');
+  X.Open;
+  X.SelectTag(1);
+  X.InsertKey('X', 5);
+  Check(X.NsxError = 1090, Tag + ': insert on a read only index gives ' + Long2Str(X.NsxError));
+  X.Done;
+  DB.Done;
+  End;
+
+{ edit the Harbour made bigsx.nsx (repeated characters, FF bytes, many equal keys):
+  take most keys out in random order, put them back in another, and require the original order }
+Var
+  HeRec: Array[1..6000] of LongInt;
+  HeKey: Array[1..6000] of String[60];
+  HeGone: Array[1..6000] of Boolean;
+  HePos: Array[1..6000] of LongInt;        {index in the original order of each record}
+
+Procedure HeVerify(Var X: Nsx; Const Tag: String; N, Expect: LongInt);
+  Var
+    i, Cnt, Bad: LongInt;
+
+  Begin
+  X.SeekFirst;
+  Cnt := 0;
+  Bad := 0;
+  i := 1;
+  While (X.NsxError = 0) and (Cnt <= N) Do
+    Begin
+    While (i <= N) and HeGone[i] Do
+      Inc(i);
+    If i > N Then
+      Begin
+      Inc(Bad);
+      Break;
+      End;
+    If (X.CurrRecord <> HeRec[i]) or (X.CurrKeyStr <> HeKey[i]) Then
+      Inc(Bad);
+    Inc(i);
+    Inc(Cnt);
+    X.SeekNext;
+    End;
+  Check((Cnt = Expect) and (X.NsxError = 9999) and (Bad = 0),
+        Tag + ': ' + Long2Str(Cnt) + ' keys of ' + Long2Str(Expect) + ', ' + Long2Str(Bad) +
+        ' wrong, ended ' + Long2Str(X.NsxError));
+  End;
+
+Procedure TestHarbourEdit(Dir: String);
+  Var
+    X: Nsx;
+    t, i, N, Seed, Gone: LongInt;
+    Perm: Array[1..6000] of LongInt;
+    Tag: String;
+
+  Procedure Shuffle;
+    Var
+      a, b, c: LongInt;
+
+    Begin
+    For a := 1 to N Do
+      Perm[a] := a;
+    For a := N downto 2 Do
+      Begin
+      Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+      b := 1 + (Seed Shr 8) Mod a;
+      c := Perm[a];
+      Perm[a] := Perm[b];
+      Perm[b] := c;
+      End;
+    End;
+
+  Begin
+  WriteLn('single keys: editing the Harbour made bigsx.nsx');
+  If Not CopyFile(Dir + '/bigsx.nsx', 'TESTNSX_HE.NSX') Then
+    Begin
+    Check(False, 'copy bigsx.nsx');
+    Exit;
+    End;
+  Seed := 31337;
+  X.Init('TESTNSX_HE');
+  X.OpenUpdate;
+  Check(X.NsxError = 0, 'open for update, error ' + Long2Str(X.NsxError));
+  If X.NsxError <> 0 Then
+    Exit;
+  For t := 1 to X.NumTags Do
+    Begin
+    X.SelectTag(t);
+    Tag := 'bigsx ' + X.TagName(t);
+    N := 0;
+    X.SeekFirst;
+    While (X.NsxError = 0) and (N < 6000) Do
+      Begin
+      Inc(N);
+      HeRec[N] := X.CurrRecord;
+      HeKey[N] := Copy(X.CurrKeyStr, 1, 60);
+      X.SeekNext;
+      End;
+    Check(N = 6000, Tag + ': ' + Long2Str(N) + ' keys read');
+    FillChar(HeGone, SizeOf(HeGone), False);
+    Shuffle;
+    {take out five sixths of the keys}
+    Gone := 0;
+    For i := 1 to 5000 Do
+      Begin
+      X.DeleteKey(HeKey[Perm[i]], HeRec[Perm[i]]);
+      If X.NsxError <> 0 Then
+        Begin
+        Check(False, Tag + ': delete ' + Long2Str(Perm[i]) + ' gave error ' + Long2Str(X.NsxError));
+        Break;
+        End;
+      HeGone[Perm[i]] := True;
+      Inc(Gone);
+      If Gone = 2000 Then
+        HeVerify(X, Tag + ' after 2000 deletes', N, N - Gone);
+      End;
+    HeVerify(X, Tag + ' after ' + Long2Str(Gone) + ' deletes', N, N - Gone);
+    If KeepFiles And (t = 1) Then
+      If CopyFile('TESTNSX_HE.NSX', 'testnsx_keep_he_thin.NSX') Then;
+    {put them back, in another order}
+    Shuffle;
+    For i := 1 to N Do
+      If HeGone[Perm[i]] Then
+        Begin
+        X.InsertKey(HeKey[Perm[i]], HeRec[Perm[i]]);
+        If X.NsxError <> 0 Then
+          Begin
+          Check(False, Tag + ': insert ' + Long2Str(Perm[i]) + ' gave error ' + Long2Str(X.NsxError));
+          Break;
+          End;
+        HeGone[Perm[i]] := False;
+        End;
+    HeVerify(X, Tag + ' after putting them back', N, N);
+    End;
+  X.Done;
+  If KeepFiles Then
+    If CopyFile('TESTNSX_HE.NSX', 'testnsx_keep_he_end.NSX') Then;
+  End;
+
 Procedure TestWriterErrors;
   Var
     DB: DataBase;
@@ -523,6 +944,11 @@ Begin
   If FileExist(Dir + '/bigsx.nsx') Then
     TestRebuild(Dir, 'bigsx');
   TestSizes;
+  TestEdit(1);
+  TestEdit(2);
+  TestEdit(3);
+  If FileExist(Dir + '/bigsx.nsx') Then
+    TestHarbourEdit(Dir);
   TestWriterErrors;
   WriteLn;
   WriteLn(Passed, ' passed, ', Failed, ' failed');

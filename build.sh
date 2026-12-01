@@ -101,7 +101,7 @@ if [ "$1" = "test" ]; then
     (cd "$scratch" && "$root"/build/testnsx "$root"/private-samples/nsx keep) || { rm -rf "$scratch"; exit 1; }
     if command -v python3 >/dev/null 2>&1; then
       python3 -I tests/nsxcheck.py private-samples/nsx/*.nsx | grep -c ' OK ' | sed 's/$/ real NSX files pass the independent structure check/'
-      python3 -I tests/nsxcheck.py "$scratch"/testnsx_keep_*.NSX | grep -c ' OK ' | sed 's/$/ NSX files written by MKNSXW pass it too/'
+      python3 -I tests/nsxcheck.py "$scratch"/testnsx_keep_*.NSX | grep -c ' OK ' | sed 's/$/ NSX files written or edited by MKNSXW and MKNSX pass it too/'
       python3 -I tests/nsxcheck.py private-samples/nsx/*.nsx "$scratch"/testnsx_keep_*.NSX | grep PROBLEMS && { rm -rf "$scratch"; exit 1; }
     fi
     rm -rf "$scratch"

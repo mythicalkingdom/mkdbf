@@ -15,7 +15,9 @@ Roughly in the order we mean to do them.
   - Samples made with Harbour 3.0.0 are in `private-samples/nsx/` (`num_nsx`, `bigsx`).
   - Harbour 3.0.0 writes bad run length data when `FF` bytes are close together or end a key
     text; the reader follows the format description, not that bug.
-  - Open: files made by Six itself, descending and unique tags, FOR condition, insert/delete,
+  - Single key insert and delete done (`Nsx.InsertKey` / `DeleteKey`; freed pages are left in the
+    file).
+  - Open: a free list, files made by Six itself, descending and unique tags, FOR condition,
     logical keys.
 
 ## Index formats we already have: gaps

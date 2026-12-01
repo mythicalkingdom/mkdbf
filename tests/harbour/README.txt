@@ -28,3 +28,9 @@ check_ntx_order.prg  `check_ntx_order table index out.txt`: opens table.dbf with
                   counts. Used on the NTX files MKNTX changed key by key (testntx keep leaves
                   testntx_keep_ed*.NTX; the table is testntx_ed.dbf): all ten were accepted,
                   including the emptied one.
+
+check_nsx_order.prg  `check_nsx_order table index out.txt`: the same walk-and-seek check for an NSX file.
+                  Used on the NSX files MKNSX changed key by key (testnsx keep leaves
+                  testnsx_keep_ed*.NSX with table testnsx_ed.dbf): all ten were accepted. The
+                  edited copy of the Harbour made bigsx.nsx (testnsx_keep_he_end.NSX) was also run
+                  through open_nsx.prg against the original: the two out.txt files are identical.
