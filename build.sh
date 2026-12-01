@@ -88,6 +88,9 @@ if [ "$1" = "test" ]; then
       python3 -I tests/ntxcheck.py private-samples/ntx/*.ntx private-samples/ntx/harbour/*.ntx | grep -c ' OK ' | sed 's/$/ real NTX file passes the independent structure check/'
       python3 -I tests/ntxcheck.py "$scratch"/testntx_keep_*.NTX | grep -c ' OK ' | sed 's/$/ NTX files written by MKNTXW pass it too/'
       python3 -I tests/ntxcheck.py private-samples/ntx/*.ntx private-samples/ntx/harbour/*.ntx "$scratch"/testntx_keep_*.NTX | grep PROBLEMS && { rm -rf "$scratch"; exit 1; }
+      # files changed key by key keep every page at least half full
+      python3 -I tests/ntxcheck.py --minfill "$scratch"/testntx_keep_ed*.NTX | grep -c ' OK ' | sed 's/$/ NTX files edited key by key pass it with --minfill/'
+      python3 -I tests/ntxcheck.py --minfill "$scratch"/testntx_keep_ed*.NTX | grep PROBLEMS && { rm -rf "$scratch"; exit 1; }
     fi
     rm -rf "$scratch"
   fi

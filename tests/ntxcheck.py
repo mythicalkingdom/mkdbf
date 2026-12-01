@@ -2,13 +2,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Independent structure check of Clipper NTX files (does not use MKDBF).
 
-Usage: ntxcheck.py file.ntx ...
+Usage: ntxcheck.py [--minfill] file.ntx ...
 
 Checks: header fields agree with each other, every reachable page is a page of
 the tree, all leaves are at the same depth, keys are in order (equal keys in
 record order), every record number appears once, and no page is reached twice.
+--minfill also requires every page except the root to hold at least half the maximum
+number of keys (true of files changed key by key by MKNTX, which keeps pages that full).
 Prints "<file>: OK ..." or "<file>: PROBLEMS" with the list."""
 import struct, sys
+
+MINFILL = '--minfill' in sys.argv
 
 def check(path):
     d = open(path, 'rb').read()
@@ -32,6 +36,7 @@ def check(path):
         pg = d[off:off + 1024]
         n = struct.unpack('<H', pg[:2])[0]
         if n > mk: bad.append('page %d has %d keys, max %d' % (off // 1024, n, mk)); return
+        if MINFILL and off != root and n < mk // 2: bad.append('page %d has only %d keys, half is %d' % (off // 1024, n, mk // 2))
         offs = struct.unpack('<%dH' % (mk + 1), pg[2:2 + 2 * (mk + 1)])
         if len(set(offs)) != mk + 1: bad.append('page %d offset table has duplicates' % (off // 1024))
         for o in offs:
@@ -61,7 +66,7 @@ def check(path):
     return bad, '%d keys, %d pages, height %d' % (len(recs), stats[0], max(depths) if depths else 0)
 
 rc = 0
-for p in sys.argv[1:]:
+for p in [a for a in sys.argv[1:] if not a.startswith('--')]:
     bad, info = check(p)
     if bad:
         rc = 1

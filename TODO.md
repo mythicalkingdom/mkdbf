@@ -6,8 +6,9 @@ Roughly in the order we mean to do them.
 
 - [x] **NTX (Clipper)** – reader and writer done (`MKNTX`, `MKNTXW`), character, numeric and
   date keys (numeric rule taken from Harbour 3.0.0 output, see the README).
-  Still open: unique and descending indexes, FOR condition, single key insert and delete
-  (today: rebuild), compound `.CTX` files, and whether real Clipper opens written files.
+  Single key insert and delete done (`Ntx.InsertKey` / `DeleteKey`; freed pages are left in the
+  file). Still open: a free list, unique and descending indexes, FOR condition, compound `.CTX`
+  files, and whether real Clipper opens written or edited files.
   Clipper's own pages are about two thirds full; ours are packed full.
 - [x] **NSX (Six / Apollo)** – reader and writer done (`MKNSX`, `MKNSXW`), character, numeric and
   date keys. Harbour 3.0.0 opens what we write (`tests/harbour/`).

@@ -22,3 +22,9 @@ check_cdx_order.prg  `check_cdx_order table out.txt`: opens table.dbf with table
                   the CDX files MKCDX changed key by key (testcdx keep leaves testcdx_keep_ed*.CDX;
                   copy one to testcdx_ed.cdx next to testcdx_ed.dbf): all nine were accepted, with
                   the expected key counts, no disorder and no failed seeks.
+
+check_ntx_order.prg  `check_ntx_order table index out.txt`: opens table.dbf with the NTX file `index`
+                  in Harbour, walks it checking the keys ascend, seeks every 7th key, writes the
+                  counts. Used on the NTX files MKNTX changed key by key (testntx keep leaves
+                  testntx_keep_ed*.NTX; the table is testntx_ed.dbf): all ten were accepted,
+                  including the emptied one.
