@@ -70,6 +70,9 @@ Type DBType = Record
   CreateOk: Boolean;
   CurrRec: LongInt;
   Memo: AbsMemoPtr;                    {the memo file, Nil if the table has none or it is not there}
+  NullFlagsFld: Word;                  {Visual FoxPro: the field _NullFlags that holds the null and varchar bits, 0 = none}
+  NullBit: Array[1..MaxDBFields] of Integer;   {bit of each field in _NullFlags that says "null", -1 = none}
+  LenBit: Array[1..MaxDBFields] of Integer;    {bit that says "the length is in the last byte" (varchar), -1 = none}
   End;                                 {Note $0D $00 occurs after last field}
 
 
@@ -86,6 +89,7 @@ Type DataBase = Object
   Procedure DBOpen;                    {Open existing database for read/write}
   Procedure DBOpenRead;                {Open existing database read only}
   Procedure OpenFile(RO: Boolean);     {Internal use}
+  Procedure SetupNullBits;             {Internal use}
   Function  IsReadOnly: Boolean;       {Opened with DBOpenRead}
   Procedure SetProductionIndex(On: Boolean);   {Header byte 28, bit 0: a structural CDX / production MDX or NSX with the table's name exists}
   Function  HasProductionIndex: Boolean;
@@ -131,6 +135,18 @@ Type DataBase = Object
   Procedure PutDateField(Num: Word; DT: DateTime); {Put date into field}
   Function  GetLogicField(Num: Word): Char; {Return logic value}
   Function  GetBooleanField(Num: Word): Boolean; {Return .T./.F. value}
+  Function  FieldFlags(Num: Word): Byte;        {Visual FoxPro field flags: 1 hidden, 2 may be null, 4 binary, 8 auto increment}
+  Function  IsNullField(Num: Word): Boolean;    {The field of this record is null (Visual FoxPro, nullable fields)}
+  Procedure SetNullField(Num: Word; Null: Boolean);
+  Function  GetIntField(Num: Word): LongInt;    {I (four byte integer), + and whole numbers}
+  Procedure PutIntField(Num: Word; Value: LongInt);
+  Function  GetFloatField(Num: Word): Double;   {N and F with decimals, I, Y (currency), B and O (double), +}
+  Procedure PutFloatField(Num: Word; Value: Double);
+  Procedure GetDateTimeField(Num: Word; Var DT: DateTime; Var Msec: LongInt); {T and @: date, time and milliseconds}
+  Procedure PutDateTimeField(Num: Word; DT: DateTime; Msec: LongInt);
+  Function  GetVarCharField(Num: Word): String; {V: the text, as long as it really is}
+  Procedure PutVarCharField(Num: Word; Str: String);
+  Function  GetFieldText(Num: Word): String;    {Any field as text to show: numbers, dates and times written out}
   Function  GetAutoIncField(Num: Word): LongInt; {Value of a + (auto increment) field}
   Function  FieldName(Num: Word): String;       {Field name, up to 32 characters for dBase 7}
   Function  GetDialect: DBDialectType;          {Which layout the table has}
@@ -182,6 +198,15 @@ Function DataFileName(Base, Ext: String; ForCreate: Boolean): String;
     DataFileName := Base + '.' + LExt
   Else
     DataFileName := Base + '.' + Ext;
+  End;
+
+
+{memo reference fields: M, G (general) and P (picture); B is a binary memo in dBase (ten bytes) and a double in
+ FoxPro (eight)}
+Function IsMemoType(Var DB: DBType; Num: Word): Boolean;
+  Begin
+  IsMemoType := (DB.DBFields[Num].FldType in ['M', 'G', 'P']) or
+                ((DB.DBFields[Num].FldType = 'B') and (DB.DBFields[Num].Lgth <> 8));
   End;
 
 
@@ -603,6 +628,7 @@ Procedure Database.OpenFile(RO: Boolean);
       DB^.StartPos[i] := DB^.StartPos[i - 1] + DB^.DBFields[i - 1].Lgth;
       Inc(i);
       End;
+    SetupNullBits;
     {a table with memo fields opens its memo file too; a missing one is not an error here}
     DB^.Memo := Nil;
     If HasMemoFields Then
@@ -1097,7 +1123,7 @@ Function DataBase.GetMemoField(Num: Word): LongInt;
   If (Num < 1) or (Num > DB^.NumFields) Then
     DBError := 1020
   Else
-    If Not (DB^.DBFields[Num].FldType in ['M', 'G', 'P']) Then
+    If Not IsMemoType(DB^, Num) Then
       DBError := 1050;
   If DBError <> 0 Then
     Exit;
@@ -1126,7 +1152,7 @@ Procedure DataBase.PutMemoField(Num: Word; Value: LongInt);
   If (Num < 1) or (Num > DB^.NumFields) Then
     DBError := 1020
   Else
-    If Not (DB^.DBFields[Num].FldType in ['M', 'G', 'P']) Then
+    If Not IsMemoType(DB^, Num) Then
       DBError := 1050;
   If DBError <> 0 Then
     Exit;
@@ -1140,6 +1166,552 @@ Procedure DataBase.PutMemoField(Num: Word; Value: LongInt);
   End;
 
 
+{ ---- field types beyond text ---- }
+
+{days since the beginning of the Julian calendar, for a Gregorian date}
+Function DbfJulian(Y, M, D: LongInt): LongInt;
+  Var
+    A, Y2, M2: LongInt;
+
+  Begin
+  A := (14 - M) Div 12;
+  Y2 := Y + 4800 - A;
+  M2 := M + 12 * A - 3;
+  DbfJulian := D + (153 * M2 + 2) Div 5 + 365 * Y2 + Y2 Div 4 - Y2 Div 100 + Y2 Div 400 - 32045;
+  End;
+
+
+Procedure DbfFromJulian(J: LongInt; Var Y, M, D: Word);
+  Var
+    a, b, c, dd, e, m2: LongInt;
+
+  Begin
+  a := J + 32044;
+  b := (4 * a + 3) Div 146097;
+  c := a - 146097 * b Div 4;
+  dd := (4 * c + 3) Div 1461;
+  e := c - 1461 * dd Div 4;
+  m2 := (5 * e + 2) Div 153;
+  D := e - (153 * m2 + 2) Div 5 + 1;
+  M := m2 + 3 - 12 * (m2 Div 10);
+  Y := 100 * b + dd - 4800 + m2 Div 10;
+  End;
+
+
+{set up the bits of _NullFlags: one for each field that may be null, one more for each varchar}
+Procedure DataBase.SetupNullBits;
+  Var
+    i: Word;
+    Bit: Integer;
+
+  Begin
+  DB^.NullFlagsFld := 0;
+  For i := 1 to DB^.NumFields Do
+    Begin
+    DB^.NullBit[i] := -1;
+    DB^.LenBit[i] := -1;
+    If (DB^.DBFields[i].FldType = '0') and (DB^.NullFlagsFld = 0) Then
+      DB^.NullFlagsFld := i;
+    End;
+  If DB^.NullFlagsFld = 0 Then
+    Exit;
+  Bit := 0;
+  For i := 1 to DB^.NumFields Do
+    If DB^.DBFields[i].FldType <> '0' Then
+      Begin
+      If (DB^.DBFields[i].Rsvd[18] And 2) <> 0 Then
+        Begin
+        DB^.NullBit[i] := Bit;
+        Inc(Bit);
+        End;
+      If DB^.DBFields[i].FldType in ['V', 'Q'] Then
+        Begin
+        DB^.LenBit[i] := Bit;
+        Inc(Bit);
+        End;
+      End;
+  End;
+
+
+{field number and a current record}
+Function FieldNumError(Var DB: DBType; Num: Word): Word;
+  Begin
+  If (DB.CurrRec = 0) or (Num < 1) or (Num > DB.NumFields) Then
+    FieldNumError := 1020
+  Else
+    FieldNumError := 0;
+  End;
+
+
+{only the field number: a record being put together has no current record}
+Function FieldRangeError(Var DB: DBType; Num: Word): Word;
+  Begin
+  If (Num < 1) or (Num > DB.NumFields) Then
+    FieldRangeError := 1020
+  Else
+    FieldRangeError := 0;
+  End;
+
+
+{one bit of _NullFlags in the current record}
+Function BitSet(Var DB: DBType; Bit: Integer): Boolean;
+  Begin
+  BitSet := (DB.NullFlagsFld <> 0) and (Bit >= 0) and
+            ((Ord(DB.DBRec[DB.StartPos[DB.NullFlagsFld] + Bit Div 8]) And (1 Shl (Bit Mod 8))) <> 0);
+  End;
+
+
+Procedure PutBit(Var DB: DBType; Bit: Integer; On: Boolean);
+  Var
+    P: Word;
+    B: Byte;
+
+  Begin
+  If (DB.NullFlagsFld <> 0) and (Bit >= 0) Then
+    Begin
+    P := DB.StartPos[DB.NullFlagsFld] + Bit Div 8;
+    B := Ord(DB.DBRec[P]);
+    If On Then
+      B := B Or (1 Shl (Bit Mod 8))
+    Else
+      B := B And Not (1 Shl (Bit Mod 8));
+    DB.DBRec[P] := Chr(B);
+    End;
+  End;
+
+
+Function DataBase.FieldFlags(Num: Word): Byte;
+  Begin
+  DBError := FieldNumError(DB^, Num);
+  If DBError = 0 Then
+    FieldFlags := DB^.DBFields[Num].Rsvd[18]
+  Else
+    FieldFlags := 0;
+  End;
+
+
+Function DataBase.IsNullField(Num: Word): Boolean;
+  Begin
+  DBError := FieldNumError(DB^, Num);
+  If DBError = 0 Then
+    IsNullField := BitSet(DB^, DB^.NullBit[Num])
+  Else
+    IsNullField := False;
+  End;
+
+
+Procedure DataBase.SetNullField(Num: Word; Null: Boolean);
+  Begin
+  DBError := FieldRangeError(DB^, Num);
+  If DBError = 0 Then
+    If DB^.NullBit[Num] < 0 Then
+      DBError := 1050                           {the field cannot be null}
+    Else
+      PutBit(DB^, DB^.NullBit[Num], Null);
+  End;
+
+
+Function DataBase.GetFloatField(Num: Word): Double;
+  Var
+    S: String;
+    V: Double;
+    Code: Integer;
+    I64: Int64;
+    L: LongInt;
+
+  Begin
+  GetFloatField := 0;
+  DBError := FieldNumError(DB^, Num);
+  If DBError <> 0 Then
+    Exit;
+  Case DB^.DBFields[Num].FldType Of
+    'N', 'F':
+      Begin
+      S := StripBoth(GetField(Num), ' ');
+      If S <> '' Then
+        Begin
+        Val(S, V, Code);
+        If Code <> 0 Then
+          DBError := 1060
+        Else
+          GetFloatField := V;
+        End;
+      End;
+    'I':
+      Begin
+      Move(DB^.DBRec[DB^.StartPos[Num]], L, 4);
+      GetFloatField := L;
+      End;
+    '+':
+      GetFloatField := GetAutoIncField(Num);
+    'Y':
+      Begin
+      Move(DB^.DBRec[DB^.StartPos[Num]], I64, 8);
+      GetFloatField := I64 / 10000;
+      End;
+    'B', 'O':
+      If DB^.DBFields[Num].Lgth = 8 Then
+        Begin
+        Move(DB^.DBRec[DB^.StartPos[Num]], V, 8);
+        GetFloatField := V;
+        End
+      Else
+        DBError := 1050;
+  Else
+    DBError := 1050;
+  End;
+  End;
+
+
+Function DataBase.GetIntField(Num: Word): LongInt;
+  Var
+    V: Double;
+    L: LongInt;
+
+  Begin
+  GetIntField := 0;
+  DBError := FieldNumError(DB^, Num);
+  If DBError <> 0 Then
+    Exit;
+  Case DB^.DBFields[Num].FldType Of
+    'I':
+      Begin
+      Move(DB^.DBRec[DB^.StartPos[Num]], L, 4);
+      GetIntField := L;
+      End;
+    '+':
+      GetIntField := GetAutoIncField(Num);
+    'N', 'F':
+      Begin
+      V := GetFloatField(Num);
+      If DBError = 0 Then
+        If (Abs(V) > 2147483647.0) or (Frac(V) <> 0) Then
+          DBError := 1060                       {not a whole number that fits}
+        Else
+          GetIntField := Round(V);
+      End;
+  Else
+    DBError := 1050;
+  End;
+  End;
+
+
+{the field is not null any more once a value is put in}
+Procedure DataBase.PutIntField(Num: Word; Value: LongInt);
+  Begin
+  DBError := FieldRangeError(DB^, Num);
+  If DBError <> 0 Then
+    Exit;
+  Case DB^.DBFields[Num].FldType Of
+    'I':
+      Begin
+      Move(Value, DB^.DBRec[DB^.StartPos[Num]], 4);
+      PutBit(DB^, DB^.NullBit[Num], False);
+      End;
+    'N', 'F':
+      PutFloatField(Num, Value);
+  Else
+    DBError := 1050;
+  End;
+  End;
+
+
+Procedure DataBase.PutFloatField(Num: Word; Value: Double);
+  Var
+    S: String;
+    I64: Int64;
+    L: LongInt;
+    Len, Dec: Word;
+
+  Begin
+  DBError := FieldRangeError(DB^, Num);
+  If DBError <> 0 Then
+    Exit;
+  Len := DB^.DBFields[Num].Lgth;
+  Dec := DB^.DBFields[Num].Decimals;
+  Case DB^.DBFields[Num].FldType Of
+    'N', 'F':
+      Begin
+      Str(Value:Len:Dec, S);
+      If Length(S) > Len Then
+        DBError := 1060                         {does not fit the field}
+      Else
+        Begin
+        FillChar(DB^.DBRec[DB^.StartPos[Num]], Len, ' ');
+        Move(S[1], DB^.DBRec[DB^.StartPos[Num] + Len - Length(S)], Length(S));
+        PutBit(DB^, DB^.NullBit[Num], False);
+        End;
+      End;
+    'I':
+      If (Abs(Value) > 2147483647.0) Then
+        DBError := 1060
+      Else
+        Begin
+        L := Round(Value);
+        Move(L, DB^.DBRec[DB^.StartPos[Num]], 4);
+        PutBit(DB^, DB^.NullBit[Num], False);
+        End;
+    'Y':
+      If Abs(Value) > 900000000000000.0 Then
+        DBError := 1060
+      Else
+        Begin
+        I64 := Round(Value * 10000);
+        Move(I64, DB^.DBRec[DB^.StartPos[Num]], 8);
+        PutBit(DB^, DB^.NullBit[Num], False);
+        End;
+    'B', 'O':
+      If Len = 8 Then
+        Begin
+        Move(Value, DB^.DBRec[DB^.StartPos[Num]], 8);
+        PutBit(DB^, DB^.NullBit[Num], False);
+        End
+      Else
+        DBError := 1050;
+  Else
+    DBError := 1050;
+  End;
+  End;
+
+
+{ T (Visual FoxPro) and @ (dBase for Windows): the day as a Julian day number, then the time as
+  milliseconds since midnight, two little endian four byte numbers.  Both zero = empty. }
+Procedure DataBase.GetDateTimeField(Num: Word; Var DT: DateTime; Var Msec: LongInt);
+  Var
+    Day, Ms: LongInt;
+
+  Begin
+  DT.Year := 0;
+  DT.Month := 0;
+  DT.Day := 0;
+  DT.Hour := 0;
+  DT.Min := 0;
+  DT.Sec := 0;
+  Msec := 0;
+  DBError := FieldNumError(DB^, Num);
+  If DBError = 0 Then
+    If (Not (DB^.DBFields[Num].FldType in ['T', '@'])) or (DB^.DBFields[Num].Lgth <> 8) Then
+      DBError := 1050;
+  If DBError <> 0 Then
+    Exit;
+  Move(DB^.DBRec[DB^.StartPos[Num]], Day, 4);
+  Move(DB^.DBRec[DB^.StartPos[Num] + 4], Ms, 4);
+  If (Day = 0) and (Ms = 0) Then
+    Exit;
+  If (Day < 0) or (Ms < 0) or (Ms >= 86400000) Then
+    Begin
+    DBError := 1060;
+    Exit;
+    End;
+  DbfFromJulian(Day, DT.Year, DT.Month, DT.Day);
+  DT.Hour := Ms Div 3600000;
+  DT.Min := (Ms Div 60000) Mod 60;
+  DT.Sec := (Ms Div 1000) Mod 60;
+  Msec := Ms Mod 1000;
+  End;
+
+
+Procedure DataBase.PutDateTimeField(Num: Word; DT: DateTime; Msec: LongInt);
+  Var
+    Day, Ms: LongInt;
+
+  Begin
+  DBError := FieldRangeError(DB^, Num);
+  If DBError = 0 Then
+    If (Not (DB^.DBFields[Num].FldType in ['T', '@'])) or (DB^.DBFields[Num].Lgth <> 8) Then
+      DBError := 1050;
+  If DBError <> 0 Then
+    Exit;
+  If DT.Year = 0 Then
+    Begin
+    Day := 0;
+    Ms := 0;
+    End
+  Else
+    Begin
+    If (DT.Month < 1) or (DT.Month > 12) or (DT.Day < 1) or (DT.Day > 31) or (DT.Hour > 23) or (DT.Min > 59) or
+       (DT.Sec > 59) or (Msec < 0) or (Msec > 999) Then
+      Begin
+      DBError := 1060;
+      Exit;
+      End;
+    Day := DbfJulian(DT.Year, DT.Month, DT.Day);
+    Ms := DT.Hour * 3600000 + DT.Min * 60000 + DT.Sec * 1000 + Msec;
+    End;
+  Move(Day, DB^.DBRec[DB^.StartPos[Num]], 4);
+  Move(Ms, DB^.DBRec[DB^.StartPos[Num] + 4], 4);
+  PutBit(DB^, DB^.NullBit[Num], False);
+  End;
+
+
+{ V: the field has room for Lgth bytes; when the text is shorter the rest is blanks and the last byte
+  holds the length, which the table says by setting the field's bit in _NullFlags. }
+Function DataBase.GetVarCharField(Num: Word): String;
+  Var
+    Len, Used: Word;
+    S: String;
+
+  Begin
+  GetVarCharField := '';
+  DBError := FieldNumError(DB^, Num);
+  If DBError = 0 Then
+    If Not (DB^.DBFields[Num].FldType in ['V', 'Q']) Then
+      DBError := 1050;
+  If DBError <> 0 Then
+    Exit;
+  Len := DB^.DBFields[Num].Lgth;
+  Used := Len;
+  If BitSet(DB^, DB^.LenBit[Num]) Then
+    Begin
+    Used := Ord(DB^.DBRec[DB^.StartPos[Num] + Len - 1]);
+    If Used >= Len Then
+      Begin
+      DBError := 1060;
+      Exit;
+      End;
+    End
+  Else
+    If DB^.LenBit[Num] < 0 Then
+      Begin                                      {no _NullFlags to ask: take the blanks off}
+      While (Used > 0) and (DB^.DBRec[DB^.StartPos[Num] + Used - 1] in [' ', #0]) Do
+        Dec(Used);
+      End;
+  S[0] := Chr(Used);
+  If Used > 0 Then
+    Move(DB^.DBRec[DB^.StartPos[Num]], S[1], Used);
+  GetVarCharField := S;
+  End;
+
+
+Procedure DataBase.PutVarCharField(Num: Word; Str: String);
+  Var
+    Len: Word;
+
+  Begin
+  DBError := FieldRangeError(DB^, Num);
+  If DBError = 0 Then
+    If Not (DB^.DBFields[Num].FldType in ['V', 'Q']) Then
+      DBError := 1050;
+  If DBError <> 0 Then
+    Exit;
+  Len := DB^.DBFields[Num].Lgth;
+  If Length(Str) > Len Then
+    Begin
+    DBError := 1060;
+    Exit;
+    End;
+  FillChar(DB^.DBRec[DB^.StartPos[Num]], Len, ' ');
+  If Length(Str) > 0 Then
+    Move(Str[1], DB^.DBRec[DB^.StartPos[Num]], Length(Str));
+  If Length(Str) < Len Then
+    Begin
+    DB^.DBRec[DB^.StartPos[Num] + Len - 1] := Chr(Length(Str));
+    PutBit(DB^, DB^.LenBit[Num], True);
+    End
+  Else
+    PutBit(DB^, DB^.LenBit[Num], False);
+  PutBit(DB^, DB^.NullBit[Num], False);
+  End;
+
+
+{ Any field as text for showing: character fields without the blanks at the end, numbers as numbers,
+  dates as YYYY-MM-DD, date and time as YYYY-MM-DD HH:MM:SS.mmm, logicals as T and F, memo fields as
+  the block number; nothing for a null field. }
+Function DataBase.GetFieldText(Num: Word): String;
+  Var
+    S: String;
+    V: Double;
+    DT: DateTime;
+    Ms: LongInt;
+
+  Function Two(N: Word): String;
+    Begin
+    If N < 10 Then
+      Two := '0' + Long2Str(N)
+    Else
+      Two := Long2Str(N);
+    End;
+
+  Begin
+  GetFieldText := '';
+  DBError := FieldNumError(DB^, Num);
+  If DBError <> 0 Then
+    Exit;
+  If BitSet(DB^, DB^.NullBit[Num]) Then
+    Exit;
+  Case DB^.DBFields[Num].FldType Of
+    'C':
+      GetFieldText := StripTrail(GetField(Num), ' ');
+    'N', 'F':
+      Begin
+      S := StripBoth(GetField(Num), ' ');
+      If S = '' Then                              {a blank number is a zero, with the decimals of the field}
+        Str(0.0:0:DB^.DBFields[Num].Decimals, S);
+      GetFieldText := S;
+      End;
+    'I', '+':
+      GetFieldText := Long2Str(GetIntField(Num));
+    'Y', 'B', 'O':
+      If IsMemoType(DB^, Num) Then
+        GetFieldText := Long2Str(GetMemoField(Num))
+      Else
+        Begin
+        V := GetFloatField(Num);
+        If DBError = 0 Then
+          Begin
+          If DB^.DBFields[Num].FldType = 'Y' Then
+            Str(V:0:4, S)
+          Else
+            Str(V:0:10, S);
+          GetFieldText := S;
+          End;
+        End;
+    'D':
+      Begin
+      S := GetField(Num);
+      If Copy(S, 1, 8) = '        ' Then
+        GetFieldText := ''
+      Else
+        GetFieldText := Copy(S, 1, 4) + '-' + Copy(S, 5, 2) + '-' + Copy(S, 7, 2);
+      End;
+    'T', '@':
+      Begin
+      GetDateTimeField(Num, DT, Ms);
+      If (DBError = 0) and (DT.Year <> 0) Then
+        Begin
+        S := Long2Str(DT.Year);
+        While Length(S) < 4 Do
+          S := '0' + S;
+        S := S + '-' + Two(DT.Month) + '-' + Two(DT.Day) + ' ' + Two(DT.Hour) + ':' + Two(DT.Min) + ':' + Two(DT.Sec) + '.';
+        If Ms < 100 Then
+          S := S + '0';
+        If Ms < 10 Then
+          S := S + '0';
+        GetFieldText := S + Long2Str(Ms);
+        End;
+      End;
+    'L':
+      Begin
+      S := GetField(Num);
+      If UpCase(S[1]) in ['T', 'Y'] Then          {anything else, a blank too, is .F. as in FoxPro}
+        GetFieldText := 'T'
+      Else
+        GetFieldText := 'F';
+      End;
+    'M', 'G', 'P':
+      GetFieldText := Long2Str(GetMemoField(Num));
+    'V', 'Q':
+      GetFieldText := GetVarCharField(Num);
+    '0':
+      GetFieldText := '';
+  Else
+    GetFieldText := StripTrail(GetField(Num), ' ');
+  End;
+  End;
+
+
+
+
 Function DataBase.HasMemoFields: Boolean;
   Var
     i: Word;
@@ -1148,7 +1720,7 @@ Function DataBase.HasMemoFields: Boolean;
   HasMemoFields := False;
   If DB^.Opened Then
     For i := 1 to DB^.NumFields Do
-      If DB^.DBFields[i].FldType in ['M', 'G', 'P'] Then
+      If IsMemoType(DB^, i) Then
         HasMemoFields := True;
   End;
 
@@ -1172,7 +1744,7 @@ Function MemoFieldError(Var DB: DBType; Num: Word): Word;
   If (Num < 1) or (Num > DB.NumFields) Then
     MemoFieldError := 1020
   Else
-    If Not (DB.DBFields[Num].FldType in ['M', 'G', 'P']) Then
+    If Not IsMemoType(DB, Num) Then
       MemoFieldError := 1050
     Else
       If (DB.Memo = Nil) or Not DB.Memo^.IsOpen Then
@@ -1541,15 +2113,17 @@ Procedure DataBase.PutDateField(Num: Word; DT: DateTime);
   End;
 
 
-Procedure DataBase.ClearRecord; {Clear record contents to spaces}
+Procedure DataBase.ClearRecord; {Clear record contents to spaces (binary fields to zero)}
   Var
     i: Word;
 
   Begin
   FillChar(DB^.DBRec, Sizeof(DB^.DBRec), ' ');
   For i := 1 to DB^.NumFields Do                {a four byte memo reference is a number: 0 = none}
-    If (DB^.DBFields[i].FldType in ['M', 'G', 'P']) and (DB^.DBFields[i].Lgth = 4) Then
-      FillChar(DB^.DBRec[DB^.StartPos[i]], 4, 0);
+    If (IsMemoType(DB^, i) and (DB^.DBFields[i].Lgth = 4)) or
+       (DB^.DBFields[i].FldType in ['I', 'Y', 'T', '@', '0', '+']) or
+       ((DB^.DBFields[i].FldType in ['B', 'O']) and (DB^.DBFields[i].Lgth = 8)) Then
+      FillChar(DB^.DBRec[DB^.StartPos[i]], DB^.DBFields[i].Lgth, 0);   {binary fields: zero is empty}
   End;
 
 End.

@@ -53,8 +53,11 @@ Roughly in the order we mean to do them.
   (blocks of a memo that moved or was changed are not reused), creating `.FPT`, `.DBT` IV and `.SMT` files
   from `DataBase` (it only creates dBase III tables), dBase for Windows header bytes 16 to 19 of the `.DBT`,
   and checking a memo written by MKDBF with dBase, FoxPro or Six themselves.
-- [ ] Decode the other field types instead of returning raw bytes: `I`, `Y`, `T`, `@`, `B`,
-  `V`, `O`; and read numbers with decimals (`GetNumField` still gives whole numbers only).
+- [x] Decode the other field types: `I`, `Y`, `T`, `@`, `B` (double), `V`, `O`, `_NullFlags`, and numbers
+  with decimals (`GetIntField`, `GetFloatField`, `GetDateTimeField`, `GetVarCharField`, `IsNullField`,
+  `GetFieldText`, and the Put calls); read values match Harbour 3.0.0 on every sample table.
+  FoxPro 2.6 for DOS tables (`$F5`, 14 files) also match Harbour. Not verified: `@` (dBase for Windows, no sample), `O` (no sample), the `B` double (no sample), and
+  `GetNumField`/`PutNumField` still take whole numbers.
 - [ ] Create Visual FoxPro and dBase Level 7 tables (only dBase II and III are written).
 - [x] Byte 28 of the DBF header (production index flag): `SetProductionIndex`, and set by the CDX,
   MDX and NSX writers when the table is writable and the index has its name. Still open: clearing

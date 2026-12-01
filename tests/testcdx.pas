@@ -1152,6 +1152,11 @@ Begin
     TestRealFile(RealDir, 'stonefield/sdtuser');
     TestRealFile(RealDir, 'stonefield/dbcxreg');
     TestRealFile(RealDir, 'prrolls/prrolls');
+    TestRealFile(RealDir, 'foxpro26/clients');
+    TestRealFile(RealDir, 'foxpro26/restaurs');
+    TestRealFile(RealDir, 'foxpro26/details');
+    TestRealFile(RealDir, 'foxpro26/states');
+    TestRealFile(RealDir, 'foxpro26/credcard');
     WriteLn('writing CDX files from the DBFs, compared with the real ones');
     TestWriter(RealDir, 'rooms', Keep);
     TestWriter(RealDir, 'foxprodb/calls', Keep);
@@ -1164,6 +1169,11 @@ Begin
     TestWriter(RealDir, 'stonefield/sdtuser', Keep);
     TestWriter(RealDir, 'stonefield/dbcxreg', Keep);
     TestWriter(RealDir, 'prrolls/prrolls', Keep);
+    TestWriter(RealDir, 'foxpro26/clients', Keep);
+    TestWriter(RealDir, 'foxpro26/restaurs', Keep);
+    TestWriter(RealDir, 'foxpro26/details', Keep);
+    TestWriter(RealDir, 'foxpro26/states', Keep);
+    TestWriter(RealDir, 'foxpro26/credcard', Keep);
     End;
   If FileExist(RealDir + '/harbour/num_cdx.cdx') Then
     Begin

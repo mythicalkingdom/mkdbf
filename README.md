@@ -64,7 +64,7 @@ writing is the same for all of them; what differs is the header and field descri
 |---|---|
 | dBase II | version 2; 521 byte header, 16 byte field descriptors, C/N/L only |
 | dBase III / IV | the classic 32 byte layout, header may end in `$0D` or `$0A` |
-| Visual FoxPro | versions `$30`–`$32`; field types `I`, `Y`, `V`, `0` etc. come back as raw bytes |
+| Visual FoxPro | versions `$30`–`$32`; field types `I`, `Y`, `T`, `V` and `_NullFlags` are decoded (see Field types) |
 | dBase for Windows (Level 7) | versions `$04` / `$8C`; 48 byte descriptors, 32 character names |
 
 Up to 255 fields (`MaxDBFields`) and records up to 4000 bytes. The field count is found
@@ -95,15 +95,25 @@ AddNumField/AddDateField/AddLogicField/AddMemoField GetRecord PutRecord AppendRe
 DeleteRecord UnDeleteRecord IsDeleted IsCurrRecDeleted ClearRecord NumberOfRecords
 RecordSize CurrRecordNum GetField PutField GetCharField PutCharField GetNumField
 PutNumField GetMemoField PutMemoField GetDateField PutDateField GetLogicField
-PutLogicField GetBooleanField GetAutoIncField FieldName GetDialect DialectName IsLevel7 IsDBase2
+PutLogicField GetBooleanField GetAutoIncField GetIntField PutIntField GetFloatField PutFloatField
+GetDateTimeField PutDateTimeField GetVarCharField PutVarCharField GetFieldText FieldFlags IsNullField
+SetNullField FieldName GetDialect DialectName IsLevel7 IsDBase2
 SetProductionIndex HasProductionIndex IsProductionName MarkProductionIndex TableFlags`.
 
 **Read-only mode.** `DBOpenRead` / `OpenIdxRead` open the file read-only: nothing is
 written, not even the header on close, and write calls give error 1090. Plain
 `DBOpen` rewrites the header on `Done`.
 
+**Field types.** `GetField` always gives the raw bytes. Typed access: `GetIntField` / `PutIntField`
+(`I`, `+`, whole `N`), `GetFloatField` / `PutFloatField` (`N`/`F` with decimals, `I`, `Y` currency, `B`/`O`
+doubles), `GetDateTimeField` / `PutDateTimeField` (`T`, `@`: date, time and milliseconds; year 0 = empty),
+`GetVarCharField` / `PutVarCharField` (`V`, the length is in the last byte when the text is shorter),
+`IsNullField` / `SetNullField` (Visual FoxPro nullable fields, bits of `_NullFlags`), and `GetFieldText`
+(any field as text). A wrong field type gives 1050, a value that does not fit 1060. `ClearRecord` blanks
+text and zeroes binary fields. `dumpdbf file -t` prints every record as one line of `GetFieldText` values.
+
 **Limits.** `GetNumField` returns whole numbers (a field with decimals gives error
-1060 – read it with `GetField`). `DBCreate` writes dBase III only (with a `.DBT` when it has a memo
+1060 – use `GetFloatField`). `DBCreate` writes dBase III only (with a `.DBT` when it has a memo
 field).
 
 **Memo fields.** A table with memo fields opens its memo file with it (`.DBT`, `.FPT` or `.SMT`, see
@@ -665,8 +675,7 @@ testing only; **check each source's licence before redistributing them.**
   FoxPro, dBase, Clipper and Six accept files written by `MKIdxCdxW`, `MKIdxMdxW`, `MKIdxNtxW` and `MKIdxNsxW`
   (Harbour 3.0.0 accepts the NTX, CDX and NSX ones, see `tests/harbour/`).
 * Not implemented (see `TODO.md`): MDX numeric keys, a memo free list, creating Visual FoxPro and
-  Level 7 tables, DBF types beyond text access (`I`, `Y`, `T`, `@`, `B`, `V`, `O` come back as raw
-  bytes except `+`), `.IDX` indexes, native dBase II index files, descending
+  Level 7 tables, `.IDX` indexes, native dBase II index files, descending
   tags, FOR conditions in NDX/MDX.
 * Records are limited to 4000 bytes and 255 fields; indexes hold their entries in memory when
   rebuilt (`Compact`, `Reindex`, the CDX and MDX writers), so very large tables need a lot of RAM.

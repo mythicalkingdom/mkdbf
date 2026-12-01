@@ -69,7 +69,7 @@ def check(fn):
         root = struct.unpack('<I', h[0:4])[0]
         kl = struct.unpack('<H', h[12:14])[0]
         opt = h[14]; unique = opt & 1
-        if h[15] != 1: err(f'{name}: signature {h[15]}')
+        if h[15] not in (0, 1): err(f'{name}: signature {h[15]}')   # 0 in FoxPro 2.x files, 1 in Visual FoxPro
         if not is_dir:
             pool = h[512:].split(b'\0')
             if struct.unpack('<H', h[504:506])[0] != len(pool[0]) + 1 or struct.unpack('<H', h[510:512])[0] != len(pool[0]) + 1:

@@ -6,6 +6,9 @@ Program DumpDBF;
   using the MKDBF unit.
 
   Usage: dumpdbf <file[.dbf]> [maxrecords]    (default 3 records)
+         dumpdbf <file[.dbf]> -t              every record as one line of text, the fields
+                                              (memo fields and _NullFlags left out) separated
+                                              by |: what tests/harbour/dump_fields.prg prints
 
   The file is opened with DBOpenRead, so it is never modified (it can
   even be on read-only media).
@@ -19,6 +22,8 @@ Var
   i, r, Max, Err: LongInt;
   Code: Word;
   n: Word;
+  TextMode: Boolean;
+  Line: AnsiString;
 
 Begin
   If ParamCount < 1 Then
@@ -31,7 +36,8 @@ Begin
   If (n > 4) and (Name[n - 3] = '.') and (Upper(Copy(Name, n - 2, 3)) = 'DBF') Then
     Name := Copy(Name, 1, n - 4);       {MKDBF adds the extension itself}
   Max := 3;
-  If ParamCount > 1 Then
+  TextMode := (ParamCount > 1) and (ParamStr(2) = '-t');
+  If (ParamCount > 1) and Not TextMode Then
     Begin
     Val(ParamStr(2), Max, Code);
     If Code <> 0 Then
@@ -45,6 +51,20 @@ Begin
     WriteLn(Name, ': open failed, error ', DB.DBError);
     DB.Done;
     Halt(2);
+    End;
+  If TextMode Then
+    Begin
+    For r := 1 to DB.NumberOfRecords Do
+      Begin
+      DB.GetRecord(r);
+      Line := Long2Str(r);
+      For i := 1 to DB.DB^.NumFields Do
+        If Not (DB.DB^.DBFields[i].FldType in ['M', '0', 'G', 'P']) Then
+          Line := Line + '|' + DB.GetFieldText(i);
+      WriteLn(Line);
+      End;
+    DB.Done;
+    Halt(0);
     End;
 
   Err := 0;

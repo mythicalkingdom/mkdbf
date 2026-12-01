@@ -10,7 +10,7 @@ Program TestDBF;
   Exit code: 0 = all passed, 1 = something failed.  Files are opened
   read only. }
 
-Uses MKDBF, MKString, MKFile;
+Uses Dos, MKDBF, MKString, MKFile;
 
 Var
   Dir: String;
@@ -487,6 +487,307 @@ Procedure TestDialects;
   DB.Done;
   End;
 
+{ ---- the field types beyond text ---- }
+
+{every record of a table as text, against what Harbour 3.0.0 read from the same file}
+Procedure CompareWithHarbour(Table, Expect: String);
+  Var
+    DB: DataBase;
+    F: Text;
+    Line, Ours: AnsiString;
+    n, i: LongInt;
+    Bad, Total: LongInt;
+    T: Char;
+
+  Begin
+  WriteLn('field values as text against Harbour: ', Table);
+  If Not FileExist(Dir + '/fields/' + Expect) Then
+    Begin
+    WriteLn('  (no ', Expect, ', skipped)');
+    Exit;
+    End;
+  If Not OpenDB(DB, Table) Then
+    Exit;
+  Assign(F, Dir + '/fields/' + Expect);
+  Reset(F);
+  Bad := 0;
+  Total := 0;
+  For n := 1 to DB.NumberOfRecords Do
+    Begin
+    If Eof(F) Then
+      Break;
+    ReadLn(F, Line);
+    DB.GetRecord(n);
+    Ours := Long2Str(n);
+    For i := 1 to DB.DB^.NumFields Do
+      Begin
+      T := DB.DB^.DBFields[i].FldType;
+      If Not (T in ['M', '0', 'G', 'P']) Then
+        Ours := Ours + '|' + DB.GetFieldText(i);
+      If DB.DBError <> 0 Then
+        Begin
+        Inc(Bad);
+        WriteLn('  record ', n, ' field ', i, ' (', T, '): error ', DB.DBError);
+        End;
+      End;
+    Inc(Total);
+    If Ours <> Line Then
+      Begin
+      Inc(Bad);
+      If Bad < 4 Then
+        Begin
+        WriteLn('  record ', n, ' differs:');
+        WriteLn('    ours   : ', Copy(Ours, 1, 200));
+        WriteLn('    Harbour: ', Copy(Line, 1, 200));
+        End;
+      End;
+    End;
+  Close(F);
+  Check((Bad = 0) and (Total = DB.NumberOfRecords), Table + ': ' + Long2Str(Total) + ' of ' + Long2Str(DB.NumberOfRecords) +
+        ' records the same as Harbour read them, ' + Long2Str(Bad) + ' differences');
+  DB.Done;
+  End;
+
+Function Near(A, B: Double): Boolean;
+  Begin
+  Near := Abs(A - B) < 0.00001;
+  End;
+
+Procedure TestFieldTypes;
+  Var
+    DB: DataBase;
+    DT: DateTime;
+    Ms: LongInt;
+
+  Begin
+  WriteLn('field types: I, Y, T, V and numbers with decimals');
+  CompareWithHarbour('dbase_31', 'dbase_31.txt');
+  CompareWithHarbour('dbase_32', 'dbase_32.txt');
+  CompareWithHarbour('dbase_30', 'dbase_30.txt');
+  CompareWithHarbour('memo/types', 'memo_types.txt');
+  CompareWithHarbour('dbase_03', 'dbase_03.txt');
+  {FoxPro 2.6 for DOS (version $F5, .FPT memos)}
+  CompareWithHarbour('units', 'fp26_units.txt');
+  CompareWithHarbour('restaurs', 'fp26_restaurs.txt');
+  CompareWithHarbour('orghelp', 'fp26_orghelp.txt');
+  CompareWithHarbour('credcard', 'fp26_credcard.txt');
+  CompareWithHarbour('states', 'fp26_states.txt');
+  CompareWithHarbour('factors', 'fp26_factors.txt');
+  CompareWithHarbour('reports', 'fp26_reports.txt');
+  CompareWithHarbour('labels', 'fp26_labels.txt');
+  CompareWithHarbour('clients', 'fp26_clients.txt');
+  CompareWithHarbour('details', 'fp26_details.txt');
+  CompareWithHarbour('letters', 'fp26_letters.txt');
+  CompareWithHarbour('carduser', 'fp26_carduser.txt');
+  CompareWithHarbour('orguser', 'fp26_orguser.txt');
+  CompareWithHarbour('personal', 'fp26_personal.txt');
+  {Visual FoxPro products table: I and Y}
+  If OpenDB(DB, 'dbase_31') Then
+    Begin
+    DB.GetRecord(1);
+    Check((DB.GetIntField(1) = 1) and (DB.GetIntField(3) = 1) and (DB.GetIntField(7) = 39), 'I fields: 1, 1, 39');
+    Check(Near(DB.GetFloatField(6), 18.0), 'Y UNITPRICE is 18: ' + Long2Str(Round(DB.GetFloatField(6) * 10000)));
+    Check(DB.GetFieldText(6) = '18.0000', 'Y as text: ' + DB.GetFieldText(6));
+    Check(Near(DB.GetFloatField(1), 1), 'GetFloatField of an I');
+    DB.GetRecord(2);
+    Check(Near(DB.GetFloatField(6), 19.0), 'record 2 UNITPRICE is 19');
+    DB.GetIntField(6);
+    Check(DB.DBError = 1050, 'GetIntField of a Y is refused, error ' + Long2Str(DB.DBError));
+    DB.GetFloatField(2);
+    Check(DB.DBError = 1050, 'GetFloatField of a C is refused, error ' + Long2Str(DB.DBError));
+    Check((DB.FieldFlags(1) = $0C) and (DB.FieldFlags(3) = $06) and (DB.FieldFlags(2) = 0), 'field flags: auto increment, nullable, none');
+    Check(Not DB.IsNullField(3) and Not DB.IsNullField(1), 'no nulls in record 2');
+    DB.Done;
+    End;
+  {currency and date time, with the values that are hard: large, negative, epoch}
+  If OpenDB(DB, 'memo/types') Then
+    Begin
+    DB.GetRecord(2);
+    Check(Near(DB.GetFloatField(2), 858993.4591), 'Y: 858993.4591, got ' + DB.GetFieldText(2));
+    DB.GetDateTimeField(3, DT, Ms);
+    Check((DB.DBError = 0) and (DT.Year = 2003) and (DT.Month = 4) and (DT.Day = 4) and (DT.Hour = 16) and (DT.Min = 13) and (DT.Sec = 11) and (Ms = 0),
+          'T: 2003-04-04 16:13:11');
+    DB.GetRecord(3);
+    Check(Near(DB.GetFloatField(2), -1.0002), 'Y: -1.0002');
+    DB.GetDateTimeField(3, DT, Ms);
+    Check((DT.Year = 1970) and (DT.Month = 1) and (DT.Day = 1) and (DT.Hour = 0), 'T: 1970-01-01');
+    DB.GetRecord(4);
+    Check(Near(DB.GetFloatField(2), -858993.4592), 'Y: -858993.4592, the most negative in the file');
+    DB.GetDateTimeField(2, DT, Ms);
+    Check(DB.DBError = 1050, 'GetDateTimeField of a Y is refused');
+    DB.Done;
+    End;
+  {varchar: the length is in the last byte}
+  If OpenDB(DB, 'dbase_32') Then
+    Begin
+    DB.GetRecord(1);
+    Check(DB.GetVarCharField(1) = 'Bad Meets Evil', 'V: ' + DB.GetVarCharField(1));
+    Check(Length(DB.GetField(1)) = 250, 'GetField still gives the 250 raw bytes');
+    DB.GetIntField(1);
+    Check(DB.DBError = 1050, 'a V is not a number');
+    DB.Done;
+    End;
+  {numbers with decimals in a dBase III table}
+  If OpenDB(DB, 'dbase_03') Then
+    Begin
+    DB.GetRecord(1);
+    Check(Near(DB.GetFloatField(11), 5.2), 'N 5,1: 5.2, got ' + DB.GetFieldText(11));
+    Check(Near(DB.GetFloatField(24), 226625.0), 'N 12,3: 226625');
+    Check(Near(DB.GetFloatField(28), 0.897088), 'N 16,6: 0.897088, got ' + DB.GetFieldText(28));
+    Check(DB.GetIntField(20) = 2, 'GetIntField of a whole N');
+    DB.GetIntField(11);
+    Check(DB.DBError = 1060, 'GetIntField of 5.2 is refused: ' + Long2Str(DB.DBError));
+    DB.GetNumField(11);
+    Check(DB.DBError <> 0, 'GetNumField still gives only whole numbers');
+    DB.Done;
+    End;
+  End;
+
+{writing: on copies of the real tables}
+Procedure TestFieldWrite;
+  Var
+    DB: DataBase;
+    DT: DateTime;
+    Ms: LongInt;
+    S: String;
+
+  Begin
+  WriteLn('field types: writing');
+  {a Visual FoxPro table with I, Y and nullable fields}
+  If CopyFile(Dir + '/dbase_31.dbf', 'tfld_31.dbf') Then
+    Begin
+    DB.Init('tfld_31');
+    DB.DBOpen;
+    DB.GetRecord(1);
+    DB.PutIntField(1, 12345);
+    Check((DB.DBError = 0) and (DB.GetIntField(1) = 12345), 'PutIntField on an I');
+    DB.PutFloatField(6, 123.4567);
+    Check((DB.DBError = 0) and Near(DB.GetFloatField(6), 123.4567), 'PutFloatField on a Y');
+    DB.PutFloatField(6, -0.0001);
+    Check(Near(DB.GetFloatField(6), -0.0001), 'a Y of -0.0001: ' + DB.GetFieldText(6));
+    DB.SetNullField(3, True);
+    Check(DB.IsNullField(3) and (DB.GetFieldText(3) = ''), 'SetNullField, and a null field shows nothing');
+    DB.SetNullField(1, True);
+    Check(DB.DBError = 1050, 'a field that cannot be null refuses SetNullField: ' + Long2Str(DB.DBError));
+    DB.PutIntField(4, 7);
+    DB.SetNullField(4, True);
+    DB.PutIntField(4, 8);
+    Check(Not DB.IsNullField(4) and (DB.GetIntField(4) = 8), 'putting a value in clears the null bit');
+    DB.PutIntField(7, 1);
+    DB.PutFloatField(6, 1000000000000000.0);
+    Check(DB.DBError = 1060, 'a Y that is too big is refused: ' + Long2Str(DB.DBError));
+    DB.PutFloatField(1, 3000000000.0);
+    Check(DB.DBError = 1060, 'an I that is too big is refused');
+    DB.PutRecord(1);
+    DB.ClearRecord;
+    DB.PutIntField(1, 99);
+    DB.PutFloatField(6, 5.5);
+    DB.PutField(2, 'new product');
+    DB.AppendRecord;
+    Check(DB.DBError = 0, 'a record appended, error ' + Long2Str(DB.DBError));
+    DB.Done;
+    DB.Init('tfld_31');
+    DB.DBOpenRead;
+    DB.GetRecord(1);
+    Check((DB.GetIntField(1) = 12345) and Near(DB.GetFloatField(6), -0.0001) and DB.IsNullField(3) and Not DB.IsNullField(4),
+          'they are all there after closing and opening');
+    DB.GetRecord(78);
+    Check((DB.GetIntField(1) = 99) and Near(DB.GetFloatField(6), 5.5) and (DB.GetFieldText(2) = 'new product'), 'and the appended record');
+    Check((DB.GetIntField(3) = 0) and (DB.GetIntField(4) = 0) and (DB.GetFieldText(1) = '99'), 'a cleared record has zero in its I fields, not blanks');
+    DB.Done;
+    End;
+  {date and time and currency, in the table of types}
+  If CopyFile(Dir + '/memo/types.dbf', 'tfld_t.dbf') Then
+    Begin
+    DB.Init('tfld_t');
+    DB.DBOpen;
+    DB.GetRecord(1);
+    DT.Year := 2024;
+    DT.Month := 2;
+    DT.Day := 29;
+    DT.Hour := 23;
+    DT.Min := 59;
+    DT.Sec := 58;
+    DB.PutDateTimeField(3, DT, 999);
+    Check(DB.DBError = 0, 'PutDateTimeField, error ' + Long2Str(DB.DBError));
+    DB.GetDateTimeField(3, DT, Ms);
+    Check((DT.Year = 2024) and (DT.Month = 2) and (DT.Day = 29) and (DT.Hour = 23) and (DT.Min = 59) and (DT.Sec = 58) and (Ms = 999),
+          'a leap day, 23:59:58.999, comes back');
+    Check(DB.GetFieldText(3) = '2024-02-29 23:59:58.999', 'as text: ' + DB.GetFieldText(3));
+    DT.Month := 13;
+    DB.PutDateTimeField(3, DT, 0);
+    Check(DB.DBError = 1060, 'month 13 is refused');
+    DT.Year := 0;
+    DB.PutDateTimeField(3, DT, 0);
+    DB.GetDateTimeField(3, DT, Ms);
+    Check((DT.Year = 0) and (DB.GetFieldText(3) = ''), 'year 0 = an empty date and time');
+    DB.PutFloatField(2, 858993.4591);
+    Check(Near(DB.GetFloatField(2), 858993.4591), 'a large Y');
+    DB.PutFloatField(2, -858993.4592);
+    Check(Near(DB.GetFloatField(2), -858993.4592), 'and a large negative one');
+    DB.Done;
+    End;
+  {a varchar: shorter than the field, as long as the field, too long}
+  If CopyFile(Dir + '/dbase_32.dbf', 'tfld_32.dbf') Then
+    Begin
+    DB.Init('tfld_32');
+    DB.DBOpen;
+    DB.GetRecord(1);
+    DB.PutVarCharField(1, 'x');
+    Check((DB.DBError = 0) and (DB.GetVarCharField(1) = 'x'), 'a shorter text');
+    S := '';
+    While Length(S) < 250 Do
+      S := S + Chr(65 + Length(S) Mod 26);
+    DB.PutVarCharField(1, S);
+    Check((DB.DBError = 0) and (DB.GetVarCharField(1) = S) and (Length(DB.GetVarCharField(1)) = 250), 'a text as long as the field');
+    S := Copy(S, 1, 249);
+    DB.PutVarCharField(1, S);
+    Check(DB.GetVarCharField(1) = S, 'one byte shorter than the field');
+    DB.PutVarCharField(1, S + 'XY');
+    Check(DB.DBError = 1060, 'too long is refused');
+    DB.PutVarCharField(1, '');
+    Check((DB.DBError = 0) and (DB.GetVarCharField(1) = ''), 'an empty text');
+    DB.PutRecord(1);
+    DB.Done;
+    DB.Init('tfld_32');
+    DB.DBOpenRead;
+    DB.GetRecord(1);
+    Check(DB.GetVarCharField(1) = '', 'and it is kept');
+    DB.Done;
+    End;
+  {numbers with decimals in a table made here}
+  DB.Init('tfld_n');
+  DB.AddField('A', 'N', 10, 2);
+  DB.AddField('B', 'N', 6, 0);
+  DB.AddField('C', 'N', 8, 4);
+  DB.DBCreate;
+  DB.ClearRecord;
+  DB.PutFloatField(1, -12.5);
+  DB.PutFloatField(2, 999999);
+  DB.PutFloatField(3, 3.14159);
+  Check(DB.DBError = 0, 'PutFloatField on N fields, error ' + Long2Str(DB.DBError));
+  DB.PutFloatField(2, 1000000);
+  Check(DB.DBError = 1060, 'a number too wide for the field is refused');
+  DB.AppendRecord;
+  DB.ClearRecord;
+  DB.PutIntField(1, 42);
+  DB.AppendRecord;
+  DB.GetRecord(1);
+  Check((DB.GetField(1) = '    -12.50') and (DB.GetField(2) = '999999') and (DB.GetField(3) = '  3.1416'),
+        'right justified with the decimals of the field: [' + DB.GetField(1) + '][' + DB.GetField(2) + '][' + DB.GetField(3) + ']');
+  DB.GetRecord(2);
+  Check(DB.GetField(1) = '     42.00', 'PutIntField into an N with decimals: [' + DB.GetField(1) + ']');
+  Check(DB.GetFieldText(2) = '0', 'a blank N reads as 0: ' + DB.GetFieldText(2));
+  DB.Done;
+  DB.Init('tfld_n');
+  DB.DBOpenRead;
+  DB.GetRecord(1);
+  Check(Near(DB.GetFloatField(1), -12.5) and Near(DB.GetFloatField(3), 3.1416) and (DB.GetIntField(2) = 999999), 'read back');
+  DB.GetRecord(2);
+  Check(Near(DB.GetFloatField(1), 42) and Near(DB.GetFloatField(2), 0), 'and the second record, with a blank number as 0');
+  DB.Done;
+  End;
+
 Procedure TestEngineer;
   Const
     Last: Array[1..6] of String[8] = ('Kolosky', 'McGee', 'Kay', 'Smith', 'Smith', 'jones');
@@ -582,6 +883,8 @@ Begin
   TestQaid;
   TestProductionFlag;
   TestDialects;
+  TestFieldTypes;
+  TestFieldWrite;
   WriteLn(Passed, ' passed, ', Failed, ' failed');
   If Failed > 0 Then
     Halt(1);
