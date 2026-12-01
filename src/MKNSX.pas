@@ -330,7 +330,8 @@ Procedure Nsx.DecodeLeaf(L: Word);
     End;
   Prev := M^.Path[L].Ctx;
   p := 6;
-  For i := 0 to n - 1 Do
+  i := 0;
+  While i < n Do
     Begin
     If p + rl + 1 > Used Then
       Begin
@@ -363,8 +364,12 @@ Procedure Nsx.DecodeLeaf(L: Word);
       cnt := 0;
       If Raw Then
         Begin
-        For x := 0 to dl - 1 Do
+        x := 0;
+        While x < dl Do
+          Begin
           Rest[x] := M^.Pg[o + x];
+          Inc(x);
+          End;
         cnt := dl;
         End
       Else
@@ -420,14 +425,19 @@ Procedure Nsx.DecodeLeaf(L: Word);
         NsxError := 1150;
         Exit;
         End;
-      For x := 0 to cnt - 1 Do
+      x := 0;
+      While x < cnt Do                          {cnt may be 0: no Word underflow}
+        Begin
         Prev[dup + x] := Rest[x];
+        Inc(x);
+        End;
       For x := dup + cnt to M^.KeyLen - 1 Do
         Prev[x] := M^.Trail;
       End;
     M^.LeafRec[i] := Rn;
     M^.LeafKey[i] := Prev;
     Inc(p, size);
+    Inc(i);
     End;
   M^.LeafN := n;
   End;

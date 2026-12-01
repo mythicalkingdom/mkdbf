@@ -4,14 +4,15 @@ Program TestNSX;
 
 { TestNSX - check the MKNSX reader.
 
-  Usage: testnsx <folder with num_nsx.nsx and num_nsx.dbf>
+  Usage: testnsx <folder with num_nsx.nsx and num_nsx.dbf> [keep]
+  ('keep' leaves the NSX files MKNSXW wrote as testnsx_keep_N.NSX)
 
   num_nsx.nsx was made by Harbour 3.0.0 (tests/harbour/make_samples.prg): 400 records,
   tags N1 (numeric 8.2), I1 (numeric 5.0), D1 (date), C1 (character 10) and NC
   (Str(N1,8,2)+C1, 18 characters).
   Exit code: 0 = all passed, 1 = something failed. }
 
-Uses MKNSX, MKDBF, MKString, MKFile;
+Uses MKNSX, MKNSXW, MKDBF, MKString, MKFile;
 
 Var
   Passed, Failed: LongInt;
@@ -200,6 +201,258 @@ Procedure TestTag(Var X: Nsx; Var DB: DataBase; Tag: String; Total: LongInt; Hei
   End;
 
 Var
+  KeepFiles: Boolean;
+  KeepNo: Word;
+
+{rebuild every tag of a Harbour made file from its DBF and compare key by key}
+Procedure TestRebuild(Dir, Base: String);
+  Var
+    DB: DataBase;
+    O, Mine: Nsx;
+    W: Nsxw;
+    t: Word;
+    Cnt, Bad, RO, RM: LongInt;
+    KO, KM: String;
+
+  Begin
+  WriteLn('writer: ', Base, ' rebuilt from the DBF, compared with the Harbour file');
+  DB.Init(Dir + '/' + Base);
+  DB.DBOpenRead;
+  O.Init(Dir + '/' + Base);
+  O.Open;
+  Check((DB.DBError = 0) and (O.NsxError = 0), Base + ': open');
+  If O.NsxError = 0 Then
+    Begin
+    W.Init('TESTNSX_OUT');
+    For t := 1 to O.NumTags Do
+      Begin
+      O.SelectTag(t);
+      W.AddTag(O.TagName(t), O.KeyExpr, 0);
+      End;
+    W.Build(DB);
+    Check(W.WError = 0, Base + ': Build, error ' + Long2Str(W.WError));
+    W.Done;
+    Mine.Init('TESTNSX_OUT');
+    Mine.Open;
+    Check(Mine.NsxError = 0, Base + ': open what was written, error ' + Long2Str(Mine.NsxError));
+    If Mine.NsxError = 0 Then
+      Begin
+      Check(Mine.NumTags = O.NumTags, Base + ': ' + Long2Str(Mine.NumTags) + ' tags');
+      For t := 1 to O.NumTags Do
+        Begin
+        O.SelectTag(t);
+        Mine.SelectTag(Mine.FindTag(O.TagName(t)));
+        Check(Mine.NsxError = 0, O.TagName(t) + ': select written tag, error ' + Long2Str(Mine.NsxError));
+        Check((Mine.KeyExpr = O.KeyExpr) and (Mine.KeyLength = O.KeyLength) and (Mine.KeyType = O.KeyType),
+              O.TagName(t) + ': expression, key length and type');
+        Cnt := 0;
+        Bad := 0;
+        O.SeekFirst;
+        Mine.SeekFirst;
+        While (O.NsxError = 0) and (Mine.NsxError = 0) Do
+          Begin
+          RO := O.CurrRecord;
+          RM := Mine.CurrRecord;
+          KO := O.CurrKeyStr;
+          KM := Mine.CurrKeyStr;
+          If (RO <> RM) or (KO <> KM) Then
+            Inc(Bad);
+          Inc(Cnt);
+          O.SeekNext;
+          Mine.SeekNext;
+          End;
+        Check((O.NsxError = 9999) and (Mine.NsxError = 9999),
+              O.TagName(t) + ': walks ended with ' + Long2Str(O.NsxError) + ' and ' + Long2Str(Mine.NsxError));
+        Check(Bad = 0, O.TagName(t) + ': ' + Long2Str(Bad) + ' of ' + Long2Str(Cnt) + ' keys differ');
+        Mine.SelectTag(Mine.FindTag(O.TagName(t)));
+        Check(Mine.TreeHeight >= 1, O.TagName(t) + ': height');
+        End;
+      Mine.Done;
+      End;
+    If KeepFiles Then
+      Begin
+      Inc(KeepNo);
+      If CopyFile('TESTNSX_OUT.NSX', 'testnsx_keep_' + Long2Str(KeepNo) + '.NSX') Then;
+      End;
+    O.Done;
+    End;
+  DB.Done;
+  End;
+
+{tables of different sizes, written and read back}
+Procedure TestSizes;
+  Var
+    DB: DataBase;
+    W: Nsxw;
+    X: Nsx;
+    N, i, Seed, Rn, Cnt, Bad, Pass: LongInt;
+    K, PK: String;
+    j: Word;
+    Ex: Boolean;
+    Seen: Array[1..6000] of Byte;
+    Sizes: Array[1..9] of LongInt;
+
+  Begin
+  WriteLn('writer: tables of different sizes, two tags each');
+  Sizes[1] := 0; Sizes[2] := 1; Sizes[3] := 2; Sizes[4] := 7; Sizes[5] := 100;
+  Sizes[6] := 133; Sizes[7] := 1000; Sizes[8] := 3000; Sizes[9] := 5000;
+  For Pass := 1 to 9 Do
+    Begin
+    N := Sizes[Pass];
+    Seed := 4711 + N;
+    DB.Init('testnsx_tbl');
+    DB.AddCharField('NAME', 12);
+    DB.AddCharField('BIG', 30);
+    DB.AddField('NUM', 'N', 9, 2);
+    DB.DBCreate;
+    For i := 1 to N Do
+      Begin
+      DB.ClearRecord;
+      K := '';
+      For j := 1 to 1 + (i Mod 6) Do
+        Begin
+        Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+        K := K + Chr(65 + (Seed Shr 8) Mod 6);
+        End;
+      DB.PutField(1, K);
+      Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+      DB.PutField(2, 'COMMON-PREFIX-' + Long2Str((Seed Shr 8) Mod 500) + Chr(97 + i Mod 20));
+      Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+      DB.PutField(3, Long2Str(((Seed Shr 8) Mod 20000) - 10000) + '.25');
+      DB.AppendRecord;
+      End;
+    DB.Done;
+    DB.Init('testnsx_tbl');
+    DB.DBOpenRead;
+    W.Init('TESTNSX_SIZE');
+    If N = 0 Then
+      Begin
+      W.AddTag('NAME', 'name', 12);              {an empty table cannot show the length}
+      W.AddTag('BIG', 'big', 30);
+      W.AddTag('NUM', 'num', 8);
+      W.AddTag('UPNAME', 'upper(name)+str(num,9,2)', 21);
+      End
+    Else
+      Begin
+      W.AddTag('NAME', 'name', 0);
+      W.AddTag('BIG', 'big', 0);
+      W.AddTag('NUM', 'num', 0);
+      W.AddTag('UPNAME', 'upper(name)+str(num,9,2)', 0);
+      End;
+    W.Build(DB);
+    Check(W.WError = 0, Long2Str(N) + ' records: Build, error ' + Long2Str(W.WError));
+    W.Done;
+    X.Init('TESTNSX_SIZE');
+    X.Open;
+    Check(X.NsxError = 0, Long2Str(N) + ' records: open, error ' + Long2Str(X.NsxError));
+    If X.NsxError = 0 Then
+      For j := 1 to 4 Do
+        Begin
+        X.SelectTag(j);
+        FillChar(Seen, SizeOf(Seen), 0);
+        Cnt := 0;
+        Bad := 0;
+        PK := '';
+        X.SeekFirst;
+        If N = 0 Then
+          Check(X.NsxError = 9999, '0 records: SeekFirst gives ' + Long2Str(X.NsxError))
+        Else
+          Begin
+          While (X.NsxError = 0) and (Cnt < N + 1) Do
+            Begin
+            Rn := X.CurrRecord;
+            K := X.CurrKeyStr;
+            If (Rn < 1) or (Rn > N) Then
+              Inc(Bad)
+            Else
+              Inc(Seen[Rn]);
+            If (Cnt > 0) and (K < PK) Then
+              Inc(Bad);
+            PK := K;
+            Inc(Cnt);
+            X.SeekNext;
+            End;
+          Check((X.NsxError = 9999) and (Cnt = N) and (Bad = 0),
+                Long2Str(N) + ' records, tag ' + X.TagName(j) + ': ' + Long2Str(Cnt) + ' keys, ' +
+                Long2Str(Bad) + ' bad, ended ' + Long2Str(X.NsxError));
+          Bad := 0;
+          For i := 1 to N Do
+            If Seen[i] <> 1 Then
+              Inc(Bad);
+          Check(Bad = 0, Long2Str(N) + ' records, tag ' + X.TagName(j) + ': records missing or repeated');
+          {backward walk has the same count}
+          Cnt := 0;
+          X.SeekLast;
+          While (X.NsxError = 0) and (Cnt <= N) Do
+            Begin
+            Inc(Cnt);
+            X.SeekPrior;
+            End;
+          Check((Cnt = N) and (X.NsxError = 9999), Long2Str(N) + ' records, tag ' + X.TagName(j) + ': backward ' + Long2Str(Cnt));
+          {look up the key of a record in the middle}
+          DB.GetRecord((N + 1) Div 2);
+          If j = 1 Then
+            Begin
+            X.FindKey(DB.GetField(1), Rn, Ex);
+            Check((X.NsxError = 0) and Ex, Long2Str(N) + ' records: lookup in NAME');
+            End;
+          End;
+        End;
+    If KeepFiles And (N = 3000) Then
+      Begin
+      Inc(KeepNo);
+      If CopyFile('TESTNSX_SIZE.NSX', 'testnsx_keep_' + Long2Str(KeepNo) + '.NSX') Then;
+      End;
+    X.Done;
+    DB.Done;
+    End;
+  End;
+
+Procedure TestWriterErrors;
+  Var
+    DB: DataBase;
+    W: Nsxw;
+
+  Begin
+  WriteLn('writer: errors');
+  DB.Init('testnsx_err');
+  DB.AddCharField('NAME', 12);
+  DB.AddLogicField('FLAG');
+  DB.DBCreate;
+  DB.ClearRecord;
+  DB.PutField(1, 'abc');
+  DB.AppendRecord;
+  W.Init('TESTNSX_ERR');
+  W.Build(DB);
+  Check(W.WError = 1173, 'no tags, error ' + Long2Str(W.WError));
+  W.AddTag('FLAG', 'flag', 0);
+  W.Build(DB);
+  Check(W.WError = 1190, 'logical key refused, error ' + Long2Str(W.WError));
+  W.Done;
+  W.Init('TESTNSX_ERR');
+  W.AddTag('A', 'name', 0);
+  W.AddTag('A', 'name', 0);
+  W.Build(DB);
+  Check(W.WError = 1174, 'duplicate tag, error ' + Long2Str(W.WError));
+  W.Done;
+  W.Init('TESTNSX_ERR');
+  W.AddTag('A', 'nofield', 0);
+  W.Build(DB);
+  Check(W.WError <> 0, 'unknown field refused');
+  W.Done;
+  W.Init('TESTNSX_ERR');
+  W.AddTag('A', 'name', 300);
+  W.Build(DB);
+  Check(W.WError = 1172, 'key length 300 refused, error ' + Long2Str(W.WError));
+  W.Done;
+  W.Init('TESTNSX_ERR');
+  W.AddTag('A_TAG_NAME_TOO_LONG', 'name', 0);
+  Check(W.WError = 1171, 'tag name of 19 characters refused, error ' + Long2Str(W.WError));
+  W.Done;
+  DB.Done;
+  End;
+
+Var
   Dir: String;
   X: Nsx;
   DB: DataBase;
@@ -210,6 +463,8 @@ Begin
   Passed := 0;
   Failed := 0;
   Big := False;
+  KeepNo := 0;
+  KeepFiles := (ParamCount >= 2) and (ParamStr(2) = 'keep');
   Dir := ParamStr(1);
   If Dir = '' Then
     Begin
@@ -264,6 +519,11 @@ Begin
     X.Done;
     DB.Done;
     End;
+  TestRebuild(Dir, 'num_nsx');
+  If FileExist(Dir + '/bigsx.nsx') Then
+    TestRebuild(Dir, 'bigsx');
+  TestSizes;
+  TestWriterErrors;
   WriteLn;
   WriteLn(Passed, ' passed, ', Failed, ' failed');
   If Failed > 0 Then

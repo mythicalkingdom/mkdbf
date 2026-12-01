@@ -15,7 +15,7 @@ Everything is written in the Turbo Pascal dialect (`{$MODE TP}`, `Object` types,
 | `src/` | the units (below) and `MKB.Def`, the common compiler switches |
 | `tests/` | test programs, a dump tool, and Python helpers |
 | `build.sh` | builds everything; `./build.sh test` runs the whole suite |
-| `TODO.md` | what is planned: the NSX writer first, then the gaps listed below |
+| `TODO.md` | what is planned: the gaps listed below |
 | `original/` | the Borland Pascal sources: `MKDBF.PAS` (the newer one, converted here) and `MKDBF1.PAS` (an older version); kept locally, not in the git repository |
 | `private-samples/` | real data files used by the tests (not ours to redistribute, see [Sample files](#sample-files)) |
 | `build/` | compiler output |
@@ -183,7 +183,7 @@ bytes are restored; it is reset by the next `SelectTag`). Verified on 11 real fi
 largest with 311,314 keys in a 4 level tree; every key of every tag was compared with the key
 expression evaluated on the DBF. **Not verified on a real file:** descending tags.
 
-### MKNSX – read-only NSX (`src/MKNSX.pas`)
+### MKNSX / MKNSXW – NSX (`src/MKNSX.pas`, `src/MKNSXW.pas`)
 
 NSX is the index format of the Six / Apollo driver (Harbour's DBFNSX): up to 50 tags per file,
 1024 byte pages, little endian. Like NTX the branch pages hold real keys; every key also carries
@@ -208,11 +208,28 @@ tag header, so no `SetKeyKind`), `KeyLength`, `IsUnique`, `IsDescending`, `TreeH
 `SeekFirst/SeekLast/SeekNext/SeekPrior/FindKey`, `CurrRecord`, `CurrKeyStr`, `CurrKeyNum`.
 Empty leaf pages (which the format allows) are skipped.
 
-Verified on indexes made by Harbour 3.0.0 (`private-samples/nsx/`): a 400 record table with numeric,
+```pascal
+W.Init('PEOPLE');
+W.AddTag('NAME', 'UPPER(Name)', 0);          { up to 50 tags, names up to 11 characters }
+W.AddTag('BORN', 'Born', 0);
+W.Build(DB);                                { writes PEOPLE.NSX from the DBF }
+```
+
+`Nsxw` writes character, numeric and date keys (logical: error 1190), whole file at once, as the
+other writers do. The tree is built bottom up with compressed leaves; the last key of the index is
+never left alone on a leaf (the last key of the full leaf moves up instead). Branch pages can be
+less full than Harbour makes them. Error codes as for the MDX writer (1171 bad tag, 1172 key length,
+1173 no tags, 1174 duplicate name, 1190 key type).
+
+Reader verified on indexes made by Harbour 3.0.0 (`private-samples/nsx/`): a 400 record table with numeric,
 integer, date, character and combined tags, and a 6000 record table with three level trees,
 repeated characters, `FF` bytes inside keys and many equal keys; every key was compared with the
-key worked out from its DBF record, forward and backward, and looked up. Not verified: files made by
-Six itself, descending/unique tags (flags read only), the FOR condition (not read), files over 4 GB.
+key worked out from its DBF record, forward and backward, and looked up. Writer verified: every tag of both
+Harbour files rebuilt from its DBF has the same keys and record numbers as Harbour's; files written
+for tables of 0 to 5000 records read back; `tests/nsxcheck.py` accepts them; and Harbour 3.0.0 opens
+the written files, walks them in the same order as its own and finds every key (`tests/harbour/`).
+Not verified: files made or opened by Six itself, descending/unique tags (flags read only), the FOR
+condition (not read), files over 4 GB.
 Harbour 3.0.0 writes wrong data when a key has `FF` bytes close together or ending the key text
 (it loses bytes); the test files avoid that.
 
@@ -286,7 +303,7 @@ conditions, compound `.CTX` files.
 | dBase for Windows (Level 7) | read, edit | MDX (read only) | MDX (character and `+` tags) |
 | FoxPro / Visual FoxPro | read, edit | CDX | CDX (whole file from the DBF) |
 | Clipper | read, edit (as dBase III) | NTX | NTX (whole file from the DBF; character, numeric and date keys) |
-| Six / Apollo (Harbour DBFNSX) | read, edit (as dBase III) | NSX (read only) | – |
+| Six / Apollo (Harbour DBFNSX) | read, edit (as dBase III) | NSX | NSX (whole file from the DBF; character, numeric and date keys) |
 
 ## Error codes
 
@@ -334,15 +351,15 @@ the project), then checks by checksum that the sample files were not modified.
 | `tests/mdxcheck.py` | independent MDX structure check: tag table and name tree, tag headers, depth, ordering, branch keys; `--strict` demands every block be accounted for (true for files `MKMDXW` writes) |
 | `tests/testntx.pas` | NTX reader on `ntx-char.ntx` (forward and backward walks, every key looked up, record order) and on Harbour-made numeric, integer, date, character and combined indexes (every key decoded and rebuilt by the writer); the NTX writer for `ntx-char.dbf` (same record order as the real index) and for tables of 0, 1, 7, 11, 12, 133 and 3000 records; error cases |
 | `tests/ntxcheck.py` | independent NTX structure check: header, offset tables, leaf depth, key and record order, every page reached once |
-| `tests/testnsx.pas` | NSX reader on the Harbour-made `num_nsx.nsx` (5 tags) and `bigsx.nsx` (6000 records, 4 tags, 3 levels): every key against the record, forward and backward walks, every key looked up, numeric lookup |
+| `tests/testnsx.pas` | NSX reader on the Harbour-made `num_nsx.nsx` (5 tags) and `bigsx.nsx` (6000 records, 4 tags, 3 levels): every key against the record, forward and backward walks, every key looked up, numeric lookup; the NSX writer: both files rebuilt from their DBFs and compared key by key, tables of 0 to 5000 records, error cases |
 | `tests/nsxcheck.py` | independent NSX structure check: decompresses the leaves itself, checks used areas, depth, key and record order |
 | `tests/testcdx.pas` | CDX reader on `rooms.cdx` and 10 real Visual FoxPro files (every key checked against the key expression evaluated on the DBF, lookups through branch pages); the CDX writer rebuilt from the DBFs and compared key by key; error cases; a made-up file with numeric keys; Harbour's numeric, integer, date and character tags decoded and rebuilt |
 | `tests/make_test_cdx.py` | makes that multi-level CDX file and the lists of its keys |
 | `tests/cdxcheck.py` | independent CDX structure check: decodes the compressed leaves itself; `--strict` also demands no unreachable pages (true for files `MKCDXW` writes) |
 | `tests/dumpcdx.pas` | **tool**: `dumpcdx file[.cdx]` lists tags, expressions, tree height and key counts, and checks each tag walks in order |
 
-Current results: `testdbf` 105 checks, `testndx` 518, `testmdx` 180, `testntx` 198, `testnsx` 121, `testcdx` 477; 78 NDX files, 5 MDX
-files, 10 NTX files, 2 NSX files and 22 CDX files pass the independent Python checkers. Python 3 is optional – without it the
+Current results: `testdbf` 105 checks, `testndx` 518, `testmdx` 180, `testntx` 198, `testnsx` 306, `testcdx` 477; 78 NDX files, 5 MDX
+files, 10 NTX files, 2 real and 3 written NSX files and 22 CDX files pass the independent Python checkers. Python 3 is optional – without it the
 made-up-file tests and the structure checks are skipped.
 
 Run one test by hand from an empty scratch folder (they create temporary files in the current
@@ -379,9 +396,9 @@ testing only; **check each source's licence before redistributing them.**
 * Written and tested against real files: dBase II/III/IV/VFP/Level 7 tables, NDX (read, insert, delete,
   compact, reindex), MDX read and write, CDX read and write, NTX read and write. The unverified items are listed under each
   unit above; the main ones are MDX branch pages, MDX multi-digit and negative numbers, and whether
-  FoxPro, dBase and Clipper accept files written by `MKCDXW`, `MKMDXW` and `MKNTXW` (Harbour 3.0.0
-  accepts the NTX and CDX ones, see `tests/harbour/`).
-* Not implemented (see `TODO.md`): NSX writing, NTX insert/delete, MDX numeric keys, CDX insert/delete of single keys (rebuild instead), memo
+  FoxPro, dBase, Clipper and Six accept files written by `MKCDXW`, `MKMDXW`, `MKNTXW` and `MKNSXW`
+  (Harbour 3.0.0 accepts the NTX, CDX and NSX ones, see `tests/harbour/`).
+* Not implemented (see `TODO.md`): NTX and NSX insert/delete, MDX numeric keys, CDX insert/delete of single keys (rebuild instead), memo
   files, DBF types beyond text access (`I`, `Y`, `T`, `@`, `B`, `V`, `O` come back as raw
   bytes except `+`), `.IDX` indexes, native dBase II index files, descending
   tags, FOR conditions in NDX/MDX.

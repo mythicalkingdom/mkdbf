@@ -9,3 +9,10 @@ open_cdx.prg      the same for num_cdx.cdx written by MKCDXW from the Harbour ta
 
 Not part of ./build.sh test (needs Harbour). Last run: all five NTX files and all five CDX
 tags were accepted, in the same order as Harbour's own, with no failed seeks.
+
+open_nsx.prg      NSX: `open_nsx table out.txt` opens table.dbf with its table.nsx in Harbour,
+                  walks every tag and seeks every 17th key, and writes the record order and the
+                  number of failed seeks. Run it once on the Harbour-made file and once on the
+                  file MKNSXW wrote from the same DBF (copy testnsx_keep_N.NSX to table.nsx) and
+                  compare the two out.txt files: they are identical for num_nsx and bigsx.
+make_big_nsx.prg  makes bigsx.dbf/.nsx (6000 records), see the NSX notes in the README.
