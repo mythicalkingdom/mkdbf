@@ -21,6 +21,7 @@ fpc -B -vewn -Fusrc -Fisrc -FUbuild -FEbuild tests/testndx.pas
 fpc -B -vewn -Fusrc -Fisrc -FUbuild -FEbuild tests/testmdx.pas
 fpc -B -vewn -Fusrc -Fisrc -FUbuild -FEbuild tests/testdbf.pas
 fpc -B -vewn -Fusrc -Fisrc -FUbuild -FEbuild tests/testcdx.pas
+fpc -B -vewn -Fusrc -Fisrc -FUbuild -FEbuild tests/testntx.pas
 fpc -B -vewn -Fusrc -Fisrc -FUbuild -FEbuild tests/dumpcdx.pas
 
 if [ "$1" = "test" ]; then
@@ -74,6 +75,18 @@ if [ "$1" = "test" ]; then
       python3 tests/mdxcheck.py private-samples/Data/*.MDX | grep -c ' OK$' | sed 's/$/ real MDX files pass the independent structure check/'
       python3 tests/mdxcheck.py --strict "$scratch"/testmdx_keep_*.MDX | grep -c ' OK$' | sed 's/$/ MDX files written by MKMDXW pass it too/'
       python3 tests/mdxcheck.py private-samples/Data/*.MDX "$scratch"/testmdx_keep_*.MDX | grep PROBLEMS && { rm -rf "$scratch"; exit 1; }
+    fi
+    rm -rf "$scratch"
+  fi
+  # NTX reader and writer: ntx-char.ntx (made by Clipper), and files MKNTXW writes
+  if [ -d private-samples/ntx ]; then
+    root=$(pwd)
+    scratch=$(mktemp -d)
+    (cd "$scratch" && "$root"/build/testntx "$root"/private-samples/ntx keep) || { rm -rf "$scratch"; exit 1; }
+    if command -v python3 >/dev/null 2>&1; then
+      python3 -I tests/ntxcheck.py private-samples/ntx/*.ntx | grep -c ' OK ' | sed 's/$/ real NTX file passes the independent structure check/'
+      python3 -I tests/ntxcheck.py "$scratch"/testntx_keep_*.NTX | grep -c ' OK ' | sed 's/$/ NTX files written by MKNTXW pass it too/'
+      python3 -I tests/ntxcheck.py private-samples/ntx/*.ntx "$scratch"/testntx_keep_*.NTX | grep PROBLEMS && { rm -rf "$scratch"; exit 1; }
     fi
     rm -rf "$scratch"
   fi

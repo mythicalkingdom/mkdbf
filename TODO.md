@@ -4,18 +4,12 @@ Roughly in the order we mean to do them.
 
 ## Index formats
 
-- [ ] **NTX (Clipper)** – reader first, then writer.
-  - Clipper's own index format, one index per file, 1024 byte pages. `ntx-char.ntx`,
-    `ntx-char.dbf` and the test script `5_ntx.t` are in the DBD::XBase test folder on
-    sources.debian.org (`libdbd-xbase-perl`, `t/`), the same place the NDX and CDX samples
-    came from.
-  - Unlike NDX/MDX/CDX it is a plain B-tree: branch pages hold real keys *and* record
-    numbers, so a walk visits branch keys between children, and delete works differently.
-  - From memory (to be checked against the sample): a page starts with a key count and a
-    table of 16 bit offsets to its items; an item is a left child page, a record number and
-    the key. Harbour's `hbrddntx.h` gives the 1024 byte header (key size, decimals, max keys
-    per page, key expression, unique, descend, FOR expression, tag name) but no page struct.
-  - Harbour also has a compound `.CTX` (up to 63 NTX tags in one file).
+- [x] **NTX (Clipper)** – reader and writer done (`MKNTX`, `MKNTXW`), character keys.
+  Still open: numeric and date keys (Clipper stores them as text: numbers right justified,
+  negatives complemented – needs a sample), unique and descending indexes, FOR condition,
+  single key insert and delete (today: rebuild), compound `.CTX` files, and whether
+  Clipper/Harbour opens written files (the Harbour `.deb` in `~/Downloads` could check this).
+  Clipper's own pages are about two thirds full; ours are packed full.
 - [ ] **NSX (Six / Apollo)** – reader, then writer.
   - Not a Clipper format: the index format of the Six driver, implemented by Harbour's
     DBFNSX. The format is described in a long comment in Harbour's `hbrddnsx.h`
