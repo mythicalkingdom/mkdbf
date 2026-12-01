@@ -632,6 +632,82 @@ Procedure TestWriter(Dir, Path: String; KeepIt: Boolean);
   Ok := (IoResult = 0);
   End;
 
+{numeric and date tags of a CDX made by Harbour: 8 byte keys decoded and compared with the DBF}
+Procedure TestHarbourNum(Dir: String);
+  Var
+    X: Cdx;
+    DB: DataBase;
+    t, Fld: Word;
+    Cnt, Bad, Y, M, D, Code: LongInt;
+    V, Want, Prev: Double;
+    Nm: String;
+    Ordered: Boolean;
+
+  Function Julian(Yr, Mo, Dy: LongInt): LongInt;
+    Var
+      A, YY, MM: LongInt;
+
+    Begin
+    A := (14 - Mo) Div 12;
+    YY := Yr + 4800 - A;
+    MM := Mo + 12 * A - 3;
+    Julian := Dy + (153 * MM + 2) Div 5 + 365 * YY + YY Div 4 - YY Div 100 + YY Div 400 - 32045;
+    End;
+
+  Begin
+  WriteLn('real file: harbour/num_cdx');
+  DB.Init(Dir + '/harbour/num_cdx');
+  DB.DBOpenRead;
+  X.Init(Dir + '/harbour/num_cdx');
+  X.Open;
+  Check((DB.DBError = 0) and (X.CdxError = 0), 'open DBF and CDX');
+  If X.CdxError = 0 Then
+    For t := 1 to 3 Do
+      Begin
+      Case t Of
+        1: Nm := 'N1';
+        2: Nm := 'I1';
+        3: Nm := 'D1';
+        End;
+      Fld := t;
+      X.SelectTag(X.FindTag(Nm));
+      X.SetKeyKind('N');
+      Check(X.CdxError = 0, Nm + ': select');
+      Cnt := 0;
+      Bad := 0;
+      Ordered := True;
+      Prev := -1E30;
+      X.SeekFirst;
+      While X.CdxError = 0 Do
+        Begin
+        Inc(Cnt);
+        DB.GetRecord(X.CurrRecord);
+        If Fld = 3 Then
+          Begin
+          Val(Copy(DB.GetField(3), 1, 4), Y, Code);
+          Val(Copy(DB.GetField(3), 5, 2), M, Code);
+          Val(Copy(DB.GetField(3), 7, 2), D, Code);
+          Want := Julian(Y, M, D);
+          End
+        Else
+          Val(Trim(DB.GetField(Fld)), Want, Code);
+        V := X.CurrKeyNum;
+        If Abs(V - Want) > 0.0001 Then
+          Inc(Bad);
+        If V < Prev Then
+          Ordered := False;
+        Prev := V;
+        X.SeekNext;
+        End;
+      Check(X.CdxError = 9999, Nm + ': walk ended with ' + Long2Str(X.CdxError));
+      Check(Cnt = 400, Nm + ': ' + Long2Str(Cnt) + ' keys');
+      Check(Bad = 0, Nm + ': ' + Long2Str(Bad) + ' keys differ from the field value');
+      Check(Ordered, Nm + ': keys not in numeric order');
+      End;
+  X.Done;
+  DB.Done;
+  End;
+
 Procedure TestErrors(Dir: String);
   Var
     X: Cdx;
@@ -711,6 +787,12 @@ Begin
     TestWriter(RealDir, 'stonefield/sdtuser', Keep);
     TestWriter(RealDir, 'stonefield/dbcxreg', Keep);
     TestWriter(RealDir, 'prrolls/prrolls', Keep);
+    End;
+  If FileExist(RealDir + '/harbour/num_cdx.cdx') Then
+    Begin
+    WriteLn('Harbour 3.0.0 CDX with numeric, integer, date and character tags');
+    TestHarbourNum(RealDir);
+    TestWriter(RealDir, 'harbour/num_cdx', Keep);
     End;
   TestErrors(RealDir);
   WriteLn(Passed, ' passed, ', Failed, ' failed');

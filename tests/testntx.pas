@@ -66,7 +66,7 @@ Procedure WalkAll(Var X: Ntx; Var DB: DataBase; Const Tag: String; Expect: LongI
       Order[Cnt] := Rn;
       OrderKey[Cnt] := Copy(K, 1, 40);
       DB.GetRecord(Rn);
-      If Copy(DB.GetField(CmpFld), 1, Length(K)) <> K Then
+      If (CmpFld > 0) and (Copy(DB.GetField(CmpFld), 1, Length(K)) <> K) Then
         Inc(Bad);
       End
     Else
@@ -245,6 +245,121 @@ Procedure TestWriteSample(Dir: String);
   DB.Done;
   End;
 
+Type
+  RecArr = Array[0..399] of LongInt;
+  KeyArrT = Array[0..399] of String[40];
+
+Var
+  RealRec, NewRec: RecArr;
+  RealKey, NewKey: KeyArrT;
+
+Procedure Collect(Var X: Ntx; Var Rec: RecArr; Var Key: KeyArrT; Var N: LongInt);
+  Begin
+  N := 0;
+  X.SeekFirst;
+  While (X.NtxError = 0) and (N < 400) Do
+    Begin
+    Rec[N] := X.CurrRecord;
+    Key[N] := Copy(X.CurrKeyStr, 1, 40);
+    Inc(N);
+    X.SeekNext;
+    End;
+  End;
+
+{an index made by Harbour 3.0.0 on numeric, integer, date and character fields:
+ every key decoded, then the same index rebuilt from the DBF and compared}
+Procedure HarbourCase(Dir, Fn, Expr: String; Fld: Word; Kind: Char);
+  Var
+    DB: DataBase;
+    X, Y: Ntx;
+    W: Ntxw;
+    N, N2, i, Bad, Bad2: LongInt;
+    F, Want: String;
+    V: Double;
+    Code: Integer;
+    HK: Word;
+
+  Begin
+  DB.Init(Dir + '/harbour/num_ntx');
+  DB.DBOpenRead;
+  CmpFld := 0;
+  X.Init(Dir + '/harbour/num_ntx_' + Fn);
+  X.Open;
+  Check(X.NtxError = 0, Fn + ': open Harbour index, error ' + Long2Str(X.NtxError));
+  If X.NtxError = 0 Then
+    Begin
+    Collect(X, RealRec, RealKey, N);
+    Check(N = 400, Fn + ': ' + Long2Str(N) + ' keys');
+    Bad := 0;
+    For i := 0 to N - 1 Do
+      Begin
+      DB.GetRecord(RealRec[i]);
+      F := DB.GetField(Fld);
+      If Kind = 'N' Then
+        Begin
+        Val(Trim(F), V, Code);
+        Want := NtxNumKey(V, X.KeyLength, X.Decimals);
+        End
+      Else
+        If Kind = 'X' Then
+          Begin
+          Val(Trim(F), V, Code);
+          Str(V:8:2, Want);
+          Want := Want + DB.GetField(4);
+          End
+        Else
+          Want := F;
+      If Copy(Want + '                                        ', 1, X.KeyLength) <> RealKey[i] Then
+        Inc(Bad);
+      End;
+    Check(Bad = 0, Fn + ': ' + Long2Str(Bad) + ' keys differ from the text worked out from the record');
+    If Kind = 'N' Then
+      Begin
+      Bad := 0;
+      X.SeekFirst;
+      While X.NtxError = 0 Do
+        Begin
+        DB.GetRecord(X.CurrRecord);
+        Val(Trim(DB.GetField(Fld)), V, Code);
+        If Abs(X.CurrKeyNum - V) > 0.0001 Then
+          Inc(Bad);
+        X.SeekNext;
+        End;
+      Check(Bad = 0, Fn + ': CurrKeyNum wrong for ' + Long2Str(Bad) + ' keys');
+      End;
+    HK := X.KeyLength;
+    {rebuild it}
+    W.Init('TESTNTX_HB');
+    W.Dec := 0;
+    W.Build(DB, Expr, 0);
+    Check(W.WError = 0, Fn + ': Build, error ' + Long2Str(W.WError));
+    W.Done;
+    Y.Init('TESTNTX_HB');
+    Y.Open;
+    Check(Y.NtxError = 0, Fn + ': open written, error ' + Long2Str(Y.NtxError));
+    If Y.NtxError = 0 Then
+      Begin
+      Check((Y.KeyLength = X.KeyLength) and (Y.Decimals = X.Decimals),
+            Fn + ': key length/decimals ' + Long2Str(Y.KeyLength) + '/' + Long2Str(Y.Decimals) +
+            ' against Harbour ' + Long2Str(X.KeyLength) + '/' + Long2Str(X.Decimals));
+      Check(Y.MaxKeys = X.MaxKeys, Fn + ': max keys ' + Long2Str(Y.MaxKeys) + ' against ' + Long2Str(X.MaxKeys));
+      Collect(Y, NewRec, NewKey, N2);
+      Bad2 := 0;
+      If N2 <> N Then
+        Bad2 := 1;
+      For i := 0 to N - 1 Do
+        If (NewRec[i] <> RealRec[i]) or (NewKey[i] <> RealKey[i]) Then
+          Inc(Bad2);
+      Check(Bad2 = 0, Fn + ': written index differs from Harbour one in ' + Long2Str(Bad2) + ' places');
+      WalkAll(Y, DB, Fn + ' written', 400);
+      Y.Done;
+      End;
+    Keep('TESTNTX_HB');
+    X.Done;
+    End;
+  DB.Done;
+  End;
+
 Procedure MakeTable(Nm: String; N: LongInt);
   Var
     DB: DataBase;
@@ -336,7 +451,9 @@ Procedure TestWriteErrors;
   DB.AppendRecord;
   W.Init('TESTNTX_ERR');
   W.Build(DB, 'num', 0);
-  Check(W.WError = 1190, 'numeric key refused, error ' + Long2Str(W.WError));
+  Check(W.WError = 0, 'numeric key written, error ' + Long2Str(W.WError));
+  W.Build(DB, 'num=12', 0);
+  Check(W.WError = 1190, 'logical key refused, error ' + Long2Str(W.WError));
   W.Build(DB, 'nofield', 0);
   Check(W.WError <> 0, 'unknown field refused');
   W.Build(DB, 'name', 300);
@@ -362,6 +479,16 @@ Begin
     End;
   TestSample(Dir);
   TestWriteSample(Dir);
+  If FileExist(Dir + '/harbour/num_ntx.dbf') Then
+    Begin
+    WriteLn('Harbour 3.0.0 indexes: character, numeric, integer, date, combined');
+    HarbourCase(Dir, 'c1', 'c1', 4, 'C');
+    HarbourCase(Dir, 'n1', 'n1', 1, 'N');
+    HarbourCase(Dir, 'i1', 'i1', 2, 'N');
+    HarbourCase(Dir, 'd1', 'd1', 3, 'D');
+    HarbourCase(Dir, 'nc', 'Str(n1,8,2)+c1', 1, 'X');
+    End;
+  CmpFld := 1;
   WriteLn('writer: tables of different sizes');
   WriteAndRead(0, 'name', 1, 12);
   WriteAndRead(1, 'name', 1, 0);

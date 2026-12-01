@@ -18,7 +18,7 @@ def check(path):
     sig, ver, root, unused, isz, ksz, dec, mk, half = struct.unpack('<HHIIHHHHH', d[:22])
     if sig & 0xFFF8: bad.append('signature %04x' % sig)
     if isz != ksz + 8: bad.append('item size %d != key size %d + 8' % (isz, ksz))
-    if mk != (1022 // (ksz + 10)) - 1: bad.append('max keys %d unexpected for key size %d' % (mk, ksz))
+    if mk != ((1022 // (ksz + 10)) - 1) & ~1: bad.append('max keys %d unexpected for key size %d' % (mk, ksz))
     if half != mk // 2: bad.append('half page %d' % half)
     base = 2 + 2 * (mk + 1)
     if base + (mk + 1) * isz > 1024: bad.append('page cannot hold max keys')

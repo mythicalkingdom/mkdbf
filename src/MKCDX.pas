@@ -28,10 +28,10 @@ Unit MKCDX;
        keys.  Every key and record number of every tag was compared with the
        value of the key expression computed from the DBF (tests/testcdx.pas),
        and lookups through branch pages were checked.
-       NOT verified against a real file: 8 byte numeric and date keys
-       (CurrKeyNum, SetKeyKind('N'); only a made-up file), descending tags (the
-       flag is exposed, the order is not changed), and the fill byte for keys
-       with trailing zero bytes.
+       8 byte numeric and date keys (dates are Julian day numbers as doubles;
+       CurrKeyNum, SetKeyKind('N')) were checked on a file made by Harbour
+       3.0.0 (num_cdx.cdx).  NOT verified against a real file: descending
+       tags (the flag is exposed, the order is not changed).
 }
 
 Interface

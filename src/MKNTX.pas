@@ -18,14 +18,14 @@ Unit MKNTX;
          Ntx.SeekNext;                          (NtxError = 9999 at the end)
          End;
 
-     Keys are compared as bytes.  Clipper stores numbers as text (right
-     justified, negative numbers complemented) and dates as YYYYMMDD, so a
-     search key for those is given in that form.
+     Keys are compared as bytes.  Clipper stores numbers as text and dates as
+     YYYYMMDD; NtxNumKey makes the text for a number (for FindKey) and CurrKeyNum
+     turns a numeric key back into a number.
 
      What is verified: the header and the pages of ntx-char.ntx (character
-     keys, two levels, duplicate keys in record order).  NOT verified: numeric
-     and date keys, descending and unique indexes (the flags are read, not
-     acted on), the FOR condition (not read), indexes of more than 2 GB.
+     keys, two levels, duplicate keys in record order) and, from indexes made by
+     Harbour 3.0.0 (not by Clipper itself), numeric and date keys.  NOT verified:
+     descending and unique indexes (the flags are read, not acted on), the FOR condition (not read), indexes of more than 2 GB.
 }
 
 Interface
@@ -33,6 +33,13 @@ Interface
 Const
   NtxMaxLevel = 32;
   NtxPageBytes = 1024;
+
+{Clipper's key text for a number: the absolute value, zero filled to Width characters
+ with Dec decimals; for a negative number every digit d is replaced by chr(92 - d), so
+ the bytes still sort in numeric order.  A date key is simply YYYYMMDD.  NtxNumKey
+ returns '' when the number does not fit.}
+Function NtxNumKey(V: Double; Width, Dec: Word): String;
+Function NtxKeyNum(S: String): Double;
 
 Type
   NtxPageType = Array[0..NtxPageBytes - 1] of Byte;
@@ -88,6 +95,7 @@ Type
     Procedure FindKey(KeyVal: String; Var RecNum: LongInt; Var ExactMatch: Boolean);
     Function  CurrRecord: LongInt;
     Function  CurrKeyStr: String;
+    Function  CurrKeyNum: Double;                          {for numeric keys}
     Procedure LoadLevel(L: Word);                          {internal}
     Function  PageKeys: Word;                              {internal}
     Function  ItemOfs(I: Word): Word;                      {internal}
@@ -100,7 +108,7 @@ Type
 
 Implementation
 
-Uses MKFile;
+Uses MKFile, MKString;
 
 Type
   PLong = ^LongInt;
@@ -127,6 +135,55 @@ Function NtxFileName(Base: String): String;
       NtxFileName := Base + '.ntx'
     Else
       NtxFileName := Base + '.NTX';
+  End;
+
+
+Function NtxNumKey(V: Double; Width, Dec: Word): String;
+  Var
+    S: String;
+    i: Word;
+
+  Begin
+  If Width > 80 Then
+    Begin
+    NtxNumKey := '';
+    Exit;
+    End;
+  Str(Abs(V):Width:Dec, S);
+  If Length(S) > Width Then
+    Begin
+    NtxNumKey := '';
+    Exit;
+    End;
+  For i := 1 to Length(S) Do
+    If S[i] = ' ' Then
+      S[i] := '0';
+  If V < 0 Then
+    For i := 1 to Length(S) Do
+      If S[i] <> '.' Then
+        S[i] := Chr(92 - Ord(S[i]));
+  NtxNumKey := S;
+  End;
+
+
+Function NtxKeyNum(S: String): Double;
+  Var
+    i: Word;
+    Neg: Boolean;
+    R: Double;
+    Code: Integer;
+
+  Begin
+  Neg := (Length(S) > 0) and (S[1] < '0') and (S[1] <> '.') and (S[1] <> ' ');
+  For i := 1 to Length(S) Do
+    If Neg and (S[i] <> '.') Then
+      S[i] := Chr(92 - Ord(S[i]));
+  Val(StripBoth(S, ' '), R, Code);
+  If Code <> 0 Then
+    R := 0;
+  If Neg Then
+    R := -R;
+  NtxKeyNum := R;
   End;
 
 
@@ -676,6 +733,12 @@ Function Ntx.CurrRecord: LongInt;
     End
   Else
     CurrRecord := U32(M^.Pg, ItemOfs(M^.Path[M^.Level].Idx) + 4);
+  End;
+
+
+Function Ntx.CurrKeyNum: Double;
+  Begin
+  CurrKeyNum := NtxKeyNum(CurrKeyStr);
   End;
 
 

@@ -179,10 +179,9 @@ IsDescending TagOptions TreeHeight SeekFirst/Last/Next/Prior FindKey CurrRecord 
 CurrKeyNum`.
 
 Call `SetKeyKind('N')` after `SelectTag` for numeric tags (it fixes how dropped trailing
-bytes are restored; it is reset by the next `SelectTag`). Verified on 11 real files, the
+bytes are restored; it is reset by the next `SelectTag`). Verified on 11 real files, and on one made by Harbour 3.0.0 with numeric, integer, date and character tags (8 byte keys; dates are Julian day numbers), the
 largest with 311,314 keys in a 4 level tree; every key of every tag was compared with the key
-expression evaluated on the DBF. **Not verified on a real file:** 8 byte numeric and date keys,
-descending tags.
+expression evaluated on the DBF. **Not verified on a real file:** descending tags.
 
 ### MKExpr – expression evaluator (`src/MKExpr.pas`)
 
@@ -232,13 +231,17 @@ W.Init('PEOPLE');  W.Build(DB, 'UPPER(Name)', 0);   { writes PEOPLE.NTX }
 
 `Ntx` has `SeekFirst/SeekLast/SeekNext/SeekPrior/FindKey`, `CurrRecord`, `CurrKeyStr`, `KeyExpr`,
 `KeyLength`, `IsUnique`, `IsDescending`, `MaxKeys`, `TreeHeight`. Keys are compared as bytes.
-`Ntxw.Build` writes character keys only (numeric, date and logical: error 1190); equal keys are in
+`Ntxw.Build` writes character, numeric and date keys (logical: error 1190; a numeric key is as wide
+as its field when the expression is a plain field, otherwise set `KeyLen` and `W.Dec`); equal keys are in
 record order; pages are filled as full as the tree height allows.
 
 Verified: `ntx-char.ntx` (made by Clipper, from the DBD::XBase tests) – header, branch and leaf
 pages, duplicate keys; files written for it and for tables of 0 to 3000 records read back key for
-key and pass `tests/ntxcheck.py`. Not verified: Clipper opening a written file, numeric and date
-keys (Clipper stores them as text), unique and descending indexes (flags are read only), FOR
+key and pass `tests/ntxcheck.py`. Numeric keys are text: the absolute value zero filled to the field
+width, and for a negative number every digit `d` replaced by `chr(92 - d)` so that it still sorts
+(`NtxNumKey` / `NtxKeyNum`); dates are `YYYYMMDD`. That rule comes from indexes made by Harbour 3.0.0
+(`private-samples/ntx/harbour/`): all its keys decode, and indexes rebuilt by `Ntxw` have the same
+keys, key length, decimals and page capacity. Harbour 3.0.0 opens the files `Ntxw` writes and finds every key (`tests/harbour/`). Not verified: Clipper itself opening one, unique and descending indexes (flags are read only), FOR
 conditions, compound `.CTX` files.
 
 ### Format summary
@@ -295,14 +298,14 @@ the project), then checks by checksum that the sample files were not modified.
 | `tests/testmdx.pas` | MDX reader on the two real files (every key compared with its DBF record) and on a made-up file with branch pages; the MDX writer: `engineer.MDX` rebuilt byte for byte, the character and `+` tags of `qaid.MDX` rebuilt, a 3000 record table with several levels, and the error cases |
 | `tests/make_test_mdx.py` | makes that multi-level MDX file |
 | `tests/mdxcheck.py` | independent MDX structure check: tag table and name tree, tag headers, depth, ordering, branch keys; `--strict` demands every block be accounted for (true for files `MKMDXW` writes) |
-| `tests/testntx.pas` | NTX reader on `ntx-char.ntx` (forward and backward walks, every key looked up, record order); the NTX writer for that table (same record order as the real index) and for tables of 0, 1, 7, 11, 12, 133 and 3000 records; error cases |
+| `tests/testntx.pas` | NTX reader on `ntx-char.ntx` (forward and backward walks, every key looked up, record order) and on Harbour-made numeric, integer, date, character and combined indexes (every key decoded and rebuilt by the writer); the NTX writer for `ntx-char.dbf` (same record order as the real index) and for tables of 0, 1, 7, 11, 12, 133 and 3000 records; error cases |
 | `tests/ntxcheck.py` | independent NTX structure check: header, offset tables, leaf depth, key and record order, every page reached once |
-| `tests/testcdx.pas` | CDX reader on `rooms.cdx` and 10 real Visual FoxPro files (every key checked against the key expression evaluated on the DBF, lookups through branch pages); the CDX writer rebuilt from the DBFs and compared key by key; error cases; a made-up file with numeric keys |
+| `tests/testcdx.pas` | CDX reader on `rooms.cdx` and 10 real Visual FoxPro files (every key checked against the key expression evaluated on the DBF, lookups through branch pages); the CDX writer rebuilt from the DBFs and compared key by key; error cases; a made-up file with numeric keys; Harbour's numeric, integer, date and character tags decoded and rebuilt |
 | `tests/make_test_cdx.py` | makes that multi-level CDX file and the lists of its keys |
 | `tests/cdxcheck.py` | independent CDX structure check: decodes the compressed leaves itself; `--strict` also demands no unreachable pages (true for files `MKCDXW` writes) |
 | `tests/dumpcdx.pas` | **tool**: `dumpcdx file[.cdx]` lists tags, expressions, tree height and key counts, and checks each tag walks in order |
 
-Current results: `testdbf` 105 checks, `testndx` 518, `testmdx` 180, `testntx` 130, `testcdx` 427; 78 NDX files, 5 MDX
+Current results: `testdbf` 105 checks, `testndx` 518, `testmdx` 180, `testntx` 198, `testcdx` 477; 78 NDX files, 5 MDX
 files, 10 NTX files and 22 CDX files pass the independent Python checkers. Python 3 is optional – without it the
 made-up-file tests and the structure checks are skipped.
 
@@ -327,6 +330,7 @@ testing only; **check each source's licence before redistributing them.**
 | `alpha4v2/` | Alpha Four v2 (`.DBF`, 12 `.NDX`) | supplied |
 | `ndx/` | `ndx-char`, `ndx-num`, `ndx-date` (`.dbf`/`.ndx`), `5_ndx.t` | DBD::XBase test suite (Artistic or GPL-1+) |
 | `ntx/` | `ntx-char` (`.dbf`/`.ntx`, made by Clipper), `5_ntx.t` | DBD::XBase test suite |
+| `ntx/harbour/`, `cdx/harbour/`, `nsx/` | `num_*` tables with numeric, integer, date and character indexes (400 records); `mk.prg` makes them | made here with Harbour 3.0.0 (`hbmk2`; the NSX file is not used by a test yet) |
 | `cdx/rooms.*` | FoxPro CDX with FOR tags, `5_cdx.t` | DBD::XBase test suite |
 | `cdx/foxprodb/` | `calls`, `contacts`, `setup`, `types` (VFP) | github.com/infused/dbf test fixtures |
 | `cdx/stonefield/` | `coremeta`, `sdtmeta`, `props`, `sdtuser`, `dbcxreg` | Stonefield Database Toolkit (Doug Hennig) |
@@ -338,9 +342,10 @@ testing only; **check each source's licence before redistributing them.**
 
 * Written and tested against real files: dBase II/III/IV/VFP/Level 7 tables, NDX (read, insert, delete,
   compact, reindex), MDX read and write, CDX read and write, NTX read and write. The unverified items are listed under each
-  unit above; the main ones are MDX branch pages, MDX multi-digit and negative numbers, 8 byte
-  numeric/date keys in CDX, and whether FoxPro accepts files written by `MKCDXW`.
-* Not implemented (see `TODO.md`): NSX indexes, NTX numeric/date keys and insert/delete, MDX numeric keys, CDX insert/delete of single keys (rebuild instead), memo
+  unit above; the main ones are MDX branch pages, MDX multi-digit and negative numbers, and whether
+  FoxPro, dBase and Clipper accept files written by `MKCDXW`, `MKMDXW` and `MKNTXW` (Harbour 3.0.0
+  accepts the NTX and CDX ones, see `tests/harbour/`).
+* Not implemented (see `TODO.md`): NSX indexes, NTX insert/delete, MDX numeric keys, CDX insert/delete of single keys (rebuild instead), memo
   files, DBF types beyond text access (`I`, `Y`, `T`, `@`, `B`, `V`, `O` come back as raw
   bytes except `+`), `.NSX`/`.IDX` indexes, native dBase II index files, descending
   tags, FOR conditions in NDX/MDX.

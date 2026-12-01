@@ -464,6 +464,15 @@ Procedure ParsePrimary(Var V: ExprVal);
     While (Pos <= Length(Src)) and (Src[Pos] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) Do
       Inc(Pos);
     Name := UpperStr(Copy(Src, Start, Pos - Start));
+    If (Copy(Src, Pos, 2) = '->') and (Pos + 2 <= Length(Src)) and
+       (Src[Pos + 2] in ['A'..'Z', 'a'..'z', '_']) Then
+      Begin                                   {alias->field, as Clipper writes it: the alias is dropped}
+      Inc(Pos, 2);
+      Start := Pos;
+      While (Pos <= Length(Src)) and (Src[Pos] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) Do
+        Inc(Pos);
+      Name := UpperStr(Copy(Src, Start, Pos - Start));
+      End;
     If Peek = '(' Then
       Begin
       Inc(Pos);

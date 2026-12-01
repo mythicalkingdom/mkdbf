@@ -11,9 +11,10 @@ Unit MKNTXW;
        W.Build(DB, 'UPPER(Name)', 0);             (writes PEOPLE.NTX)
 
      The key expression is evaluated by MKExpr.  Key length 0 means "as long as
-     the expression gives".  Character keys only; numeric, date and logical keys
-     are refused (error 1190), because Clipper's text form of them (right
-     justified, negatives complemented) has not been checked against a file.
+     the expression gives".  Character, numeric and date keys are written; a
+     logical key is refused (error 1190).  A numeric key is as wide as its field
+     when the expression is a plain field name, otherwise set KeyLen and the Dec
+     field (decimals) first.  The text forms are those of NtxNumKey in MKNTX.
      Equal keys are in record order.
 
      The tree is built bottom up with every page as full as the tree height
@@ -41,6 +42,7 @@ Type
   Ntxw = Object
     W: ^NtxwRecType;
     WError: Word;
+    Dec: Word;                   {decimals of a numeric key that is not a plain field}
     Procedure Init(Nm: String);
     Procedure Done;
     Procedure Build(Var DB: DataBase; KeyExpr: String; KeyLen: Word);
@@ -48,7 +50,7 @@ Type
 
 Implementation
 
-Uses MKFile, MKString, MKExpr;
+Uses MKFile, MKString, MKExpr, MKNTX;
 
 Const
   PageBytes = 1024;
@@ -102,6 +104,9 @@ Procedure Ntxw.Build(Var DB: DataBase; KeyExpr: String; KeyLen: Word);
     Height: Word;
     NextPage: LongInt;
     ItemSize, Base: Word;
+    Decs, FldNo: Word;
+    Upr, FName: String;
+    NS: String;
 
   Function Less(X, Z: LongInt): Boolean;
     Var
@@ -225,6 +230,7 @@ Procedure Ntxw.Build(Var DB: DataBase; KeyExpr: String; KeyLen: Word);
   Begin
   WError := 0;
   Total := DB.NumberOfRecords;
+  Decs := 0;
   KL := KeyLen;
   Kind := 'C';
   If Total > 0 Then
@@ -239,8 +245,21 @@ Procedure Ntxw.Build(Var DB: DataBase; KeyExpr: String; KeyLen: Word);
     Kind := V.Kind;
     If (KL = 0) and (Kind = 'C') Then
       KL := Length(V.S);
+    If Kind = 'D' Then
+      KL := 8;
+    If Kind = 'N' Then
+      Begin
+      Decs := Dec;
+      Upr := Upper(StripBoth(KeyExpr, ' '));
+      For FldNo := 1 to DB.DB^.NumFields Do
+        If (DB.DB^.DBFields[FldNo].FldType = 'N') and (Upper(DB.FieldName(FldNo)) = Upr) Then
+          Begin
+          KL := DB.DB^.DBFields[FldNo].Lgth;
+          Decs := DB.DB^.DBFields[FldNo].Decimals;
+          End;
+      End;
     End;
-  If Kind <> 'C' Then
+  If (Kind <> 'C') and (Kind <> 'N') and (Kind <> 'D') Then
     Begin
     WError := 1190;
     Exit;
@@ -256,7 +275,7 @@ Procedure Ntxw.Build(Var DB: DataBase; KeyExpr: String; KeyLen: Word);
     Exit;
     End;
   ItemSize := KL + 8;
-  MK := (PageBytes - 2) Div (KL + 10) - 1;
+  MK := ((PageBytes - 2) Div (KL + 10) - 1) And $FFFE;     {even, as Clipper and Harbour have it}
   Base := 2 + 2 * (MK + 1);
   Sz := (Total + 1) * (KL + 4);
   GetMem(Ents, Sz);
@@ -270,7 +289,23 @@ Procedure Ntxw.Build(Var DB: DataBase; KeyExpr: String; KeyLen: Word);
         Err := DB.DBError
       Else
         Begin
-        Err := EvalKey(DB, KeyExpr, KL, Key);
+        If Kind = 'C' Then
+          Err := EvalKey(DB, KeyExpr, KL, Key)
+        Else
+          Begin
+          Err := EvalExpr(DB, KeyExpr, V);
+          If Err = 0 Then
+            Begin
+            If Kind = 'N' Then
+              NS := NtxNumKey(V.N, KL, Decs)
+            Else
+              NS := V.S;
+            If ((V.Kind <> Kind) or (Length(NS) <> KL)) Then
+              Err := 1191                    {number too wide for the key, or the type changes}
+            Else
+              Move(NS[1], Key, KL);
+            End;
+          End;
         If Err = 0 Then
           Begin
           Inc(Kept);
@@ -368,6 +403,7 @@ Procedure Ntxw.Build(Var DB: DataBase; KeyExpr: String; KeyLen: Word);
     PutL(H, 4, Root * PageBytes);
     PutW(H, 12, ItemSize);
     PutW(H, 14, KL);
+    PutW(H, 16, Decs);
     PutW(H, 18, MK);
     PutW(H, 20, MK Div 2);
     For j := 1 to Length(KeyExpr) Do
