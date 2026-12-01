@@ -9,14 +9,16 @@ Roughly in the order we mean to do them.
   Still open: unique and descending indexes, FOR condition, single key insert and delete
   (today: rebuild), compound `.CTX` files, and whether real Clipper opens written files.
   Clipper's own pages are about two thirds full; ours are packed full.
-- [ ] **NSX (Six / Apollo)** – reader, then writer.
-  - Not a Clipper format: the index format of the Six driver, implemented by Harbour's
-    DBFNSX. The format is described in a long comment in Harbour's `hbrddnsx.h`
-    (little endian, 1024 byte pages, up to 50 tags per file, leaf keys run-length
-    compressed with `FF xx yy`, the `I` signature for files with more than 2^32 records).
-  - Sample: `private-samples/nsx/num_nsx.nsx` (+ `.dbf`, 400 records, numeric, integer, date,
-    character and combined tags), made with Harbour 3.0.0 – built from source with
-    `HB_BUILD_CONTRIBS=no`; `private-samples/nsx/mk.prg` makes it.
+- [ ] **NSX (Six / Apollo)** – reader done (`MKNSX`); writer next.
+  - The format is described in a long comment in Harbour's `hbrddnsx.h` (installed in
+    `/usr/local/include/harbour/`). Samples made with Harbour 3.0.0 are in
+    `private-samples/nsx/` (`num_nsx`, `bigsx`; `tests/harbour/` has the programs).
+  - Writer: build the tree bottom up like `MKNTXW`, with leaf compression (duplicate prefix
+    against the preceding key in index order, trailing fill, run length `FF xx yy`). Harbour
+    can read back what we write, so it can check the result as it did for NTX and CDX.
+  - Harbour 3.0.0 writes bad run length data when `FF` bytes are close together or end a key;
+    the reader follows the format description, not that bug.
+  - Open: files made by Six itself, descending and unique tags, FOR condition, insert/delete.
 
 ## Index formats we already have: gaps
 
