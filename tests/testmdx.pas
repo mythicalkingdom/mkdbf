@@ -764,6 +764,406 @@ Procedure TestWriteBig;
   EraseFile_('testmdx_tbl.dbf');
   End;
 
+{ ---- inserting and deleting single keys ---------------------------------- }
+
+Const
+  EdN = 3000;
+
+Var
+  EdSeq: Array[1..EdN] of LongInt;         {record numbers of the full index, in key order}
+  EdKey: Array[1..EdN] of String[32];      {their keys}
+  EdGone: Array[1..EdN] of Boolean;        {record taken out of the index under test}
+
+Procedure EdMakeTable(Nm: String; N: LongInt);
+  Var
+    DB: DataBase;
+    i, Seed: LongInt;
+    K: String;
+    j: Word;
+
+  Begin
+  Seed := 4711;
+  DB.Init(Nm);
+  DB.AddCharField('NAME', 12);
+  DB.AddCharField('BIG', 30);
+  DB.DBCreate;
+  For i := 1 to N Do
+    Begin
+    DB.ClearRecord;
+    K := '';
+    For j := 1 to 1 + (i Mod 6) Do
+      Begin
+      Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+      K := K + Chr(65 + (Seed Shr 8) Mod 6);
+      End;
+    DB.PutField(1, K);
+    Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+    DB.PutField(2, 'COMMON-PREFIX-' + Long2Str((Seed Shr 8) Mod 500) + Chr(97 + i Mod 20));
+    DB.AppendRecord;
+    End;
+  DB.Done;
+  End;
+
+Procedure EdVerify(Var X: Mdx; Const Tag: String; Expect: LongInt);
+  Var
+    i, Cnt, Bad, Rn: LongInt;
+    Ex: Boolean;
+
+  Begin
+  X.SeekFirst;
+  Cnt := 0;
+  Bad := 0;
+  i := 1;
+  While (X.MdxError = 0) and (Cnt <= EdN) Do
+    Begin
+    While (i <= EdN) and EdGone[EdSeq[i]] Do
+      Inc(i);
+    If i > EdN Then
+      Begin
+      Inc(Bad);
+      Break;
+      End;
+    If (X.CurrRecord <> EdSeq[i]) or (X.CurrKeyStr <> EdKey[i]) Then
+      Inc(Bad);
+    Inc(i);
+    Inc(Cnt);
+    X.SeekNext;
+    End;
+  Check(Cnt = Expect, Tag + ': ' + Long2Str(Cnt) + ' keys, expected ' + Long2Str(Expect));
+  Check(X.MdxError = 9999, Tag + ': walk ended with ' + Long2Str(X.MdxError));
+  Check(Bad = 0, Tag + ': ' + Long2Str(Bad) + ' keys differ from the full index');
+  Cnt := 0;
+  If Expect > 0 Then
+    Begin
+    X.SeekLast;
+    While (X.MdxError = 0) and (Cnt <= EdN) Do
+      Begin
+      Inc(Cnt);
+      X.SeekPrior;
+      End;
+    End;
+  Check(Cnt = Expect, Tag + ': backward ' + Long2Str(Cnt) + ' keys, expected ' + Long2Str(Expect));
+  Bad := 0;
+  i := 1;
+  Cnt := 0;
+  While i <= EdN Do
+    Begin
+    If Not EdGone[EdSeq[i]] Then
+      Begin
+      Inc(Cnt);
+      If Cnt Mod 37 = 0 Then
+        Begin
+        X.FindKey(EdKey[i], Rn, Ex);
+        If (X.MdxError <> 0) or Not Ex Then
+          Inc(Bad);
+        End;
+      End;
+    Inc(i);
+    End;
+  Check(Bad = 0, Tag + ': ' + Long2Str(Bad) + ' lookups failed');
+  End;
+
+Procedure EdKeep(Mode: Word; Tag: String);
+  Begin
+  If Keep Then
+    If CopyFile('TESTMDX_ED.MDX', 'testmdx_keep_ed' + Long2Str(Mode) + Tag + '.MDX') Then;
+  End;
+
+Procedure TestEdit(Mode: Word);
+  Var
+    DB, One: DataBase;
+    W: Mdxw;
+    X, Full: Mdx;
+    Tag, Expr: String;
+    Perm: Array[1..EdN] of LongInt;
+    i, Seed, Deleted: LongInt;
+    K: String;
+
+  Procedure Put(Rc: LongInt);
+    Begin
+    DB.GetRecord(Rc);
+    X.InsertKey(DB.GetField(Mode), Rc);
+    End;
+
+  Procedure Take(Rc: LongInt);
+    Begin
+    DB.GetRecord(Rc);
+    X.DeleteKey(DB.GetField(Mode), Rc);
+    End;
+
+  Procedure Shuffle;
+    Var
+      a, b, c: LongInt;
+
+    Begin
+    For a := 1 to EdN Do
+      Perm[a] := a;
+    For a := EdN downto 2 Do
+      Begin
+      Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+      b := 1 + (Seed Shr 8) Mod a;
+      c := Perm[a];
+      Perm[a] := Perm[b];
+      Perm[b] := c;
+      End;
+    End;
+
+  Begin
+  If Mode = 1 Then
+    Begin
+    Tag := 'NAME';
+    Expr := 'name';
+    End
+  Else
+    Begin
+    Tag := 'BIG';
+    Expr := 'big';
+    End;
+  Tag := 'edit ' + Tag;
+  WriteLn('single keys: ', Tag, ' on a table of ', EdN, ' records');
+  Seed := 99 + Mode;
+  EdMakeTable('testmdx_ed', EdN);
+  EdMakeTable('testmdx_one', 1);
+  DB.Init('testmdx_ed');
+  DB.DBOpenRead;
+  W.Init('TESTMDX_FULL');
+  W.AddTag('T', Expr, 0);
+  W.Build(DB);
+  Check(W.WError = 0, Tag + ': full build, error ' + Long2Str(W.WError));
+  W.Done;
+  Full.Init('TESTMDX_FULL');
+  Full.Open;
+  Full.SelectTag(1);
+  i := 0;
+  Full.SeekFirst;
+  While (Full.MdxError = 0) and (i < EdN) Do
+    Begin
+    Inc(i);
+    EdSeq[i] := Full.CurrRecord;
+    EdKey[i] := Full.CurrKeyStr;
+    Full.SeekNext;
+    End;
+  Check(i = EdN, Tag + ': full index has ' + Long2Str(i) + ' keys');
+  Full.Done;
+  One.Init('testmdx_one');
+  One.DBOpenRead;
+  W.Init('TESTMDX_ED');
+  W.AddTag('T', Expr, 0);
+  W.Build(One);
+  Check(W.WError = 0, Tag + ': one record build, error ' + Long2Str(W.WError));
+  W.Done;
+  One.Done;
+  X.Init('TESTMDX_ED');
+  X.OpenUpdate;
+  Check(X.MdxError = 0, Tag + ': open for update, error ' + Long2Str(X.MdxError));
+  If X.MdxError <> 0 Then
+    Begin
+    DB.Done;
+    Exit;
+    End;
+  X.SelectTag(1);
+  FillChar(EdGone, SizeOf(EdGone), True);
+  EdGone[1] := False;
+  Shuffle;
+  For i := 1 to EdN Do
+    If Perm[i] <> 1 Then
+      Begin
+      Put(Perm[i]);
+      EdGone[Perm[i]] := False;
+      If X.MdxError <> 0 Then
+        Begin
+        Check(False, Tag + ': insert of record ' + Long2Str(Perm[i]) + ' gave error ' + Long2Str(X.MdxError));
+        Break;
+        End;
+      End;
+  Check(X.MdxError = 0, Tag + ': inserts, error ' + Long2Str(X.MdxError));
+  EdVerify(X, Tag + ' after inserts', EdN);
+  Check(X.TreeHeight >= 2, Tag + ': tree height ' + Long2Str(X.TreeHeight));
+  Put(1);
+  Check(X.MdxError = 1112, Tag + ': a second insert of record 1 gives ' + Long2Str(X.MdxError));
+  EdKeep(Mode, 'a');
+  Shuffle;
+  Deleted := 0;
+  For i := 1 to EdN Do
+    Begin
+    Take(Perm[i]);
+    If X.MdxError <> 0 Then
+      Begin
+      Check(False, Tag + ': delete of record ' + Long2Str(Perm[i]) + ' gave error ' + Long2Str(X.MdxError));
+      Break;
+      End;
+    EdGone[Perm[i]] := True;
+    Inc(Deleted);
+    If (Deleted = 1000) or (Deleted = 2200) or (Deleted = EdN - 20) Then
+      Begin
+      EdVerify(X, Tag + ' after ' + Long2Str(Deleted) + ' deletes', EdN - Deleted);
+      If Deleted = 2200 Then
+        EdKeep(Mode, 'b');
+      End;
+    End;
+  Check(Deleted = EdN, Tag + ': ' + Long2Str(Deleted) + ' deletes done');
+  X.SeekFirst;
+  Check(X.MdxError = 9999, Tag + ': empty index, SeekFirst gives ' + Long2Str(X.MdxError));
+  Take(5);
+  Check(X.MdxError = 1110, Tag + ': delete from an empty index gives ' + Long2Str(X.MdxError));
+  EdKeep(Mode, 'z');
+  For i := 1 to EdN Do
+    Begin
+    DB.GetRecord(EdSeq[i]);
+    X.InsertKey(DB.GetField(Mode), EdSeq[i]);
+    EdGone[EdSeq[i]] := False;
+    End;
+  Check(X.MdxError = 0, Tag + ': refill in order, error ' + Long2Str(X.MdxError));
+  EdVerify(X, Tag + ' refilled', EdN);
+  EdKeep(Mode, 'c');
+  X.DeleteKey('NOSUCHKEY', 7999);
+  Check(X.MdxError = 1110, Tag + ': delete of a key that is not there gives ' + Long2Str(X.MdxError));
+  X.Done;
+  X.Init('TESTMDX_ED');
+  X.Open;
+  X.SelectTag(1);
+  X.InsertKey('X', 5);
+  Check(X.MdxError = 1090, Tag + ': insert on a read only index gives ' + Long2Str(X.MdxError));
+  X.Done;
+  DB.Done;
+  End;
+
+{every tag of a real dBase file: take all keys out in random order, put them back in another
+ order, and require the original walk}
+{are two files the same, byte for byte?}
+Function SameFile(A, B: String): Boolean;
+  Var
+    FA, FB: File;
+    BufA, BufB: Array[0..4095] of Byte;
+    NA, NB: Word;
+    Ok: Boolean;
+
+  Begin
+  Ok := True;
+  Assign(FA, A);
+  Assign(FB, B);
+  FileMode := fmReadOnly;
+  Reset(FA, 1);
+  If IoResult <> 0 Then
+    Begin
+    SameFile := False;
+    Exit;
+    End;
+  Reset(FB, 1);
+  If IoResult <> 0 Then
+    Begin
+    Close(FA);
+    SameFile := False;
+    Exit;
+    End;
+  If FileSize(FA) <> FileSize(FB) Then
+    Ok := False;
+  While Ok and Not Eof(FA) Do
+    Begin
+    BlockRead(FA, BufA, SizeOf(BufA), NA);
+    BlockRead(FB, BufB, SizeOf(BufB), NB);
+    If (NA <> NB) or (CompareByte(BufA, BufB, NA) <> 0) Then
+      Ok := False;
+    End;
+  Close(FA);
+  Close(FB);
+  SameFile := Ok;
+  End;
+
+Procedure TestRealEdit(Dir, Name: String);
+  Var
+    X: Mdx;
+    t, i, N, Seed: LongInt;
+    Rec: Array[1..3000] of LongInt;
+    Key: Array[1..3000] of String[40];
+    Perm: Array[1..3000] of LongInt;
+    Tag: String;
+    Same: Boolean;
+    Cnt: LongInt;
+
+  Procedure Shuffle;
+    Var
+      a2, b2, c2: LongInt;
+
+    Begin
+    For a2 := 1 to N Do
+      Perm[a2] := a2;
+    For a2 := N downto 2 Do
+      Begin
+      Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+      b2 := 1 + (Seed Shr 8) Mod a2;
+      c2 := Perm[a2];
+      Perm[a2] := Perm[b2];
+      Perm[b2] := c2;
+      End;
+    End;
+
+  Begin
+  WriteLn('single keys: editing a copy of the dBase made ', Name, '.MDX');
+  If Not CopyFile(Dir + '/' + Name + '.MDX', 'TESTMDX_REAL.MDX') Then
+    Begin
+    Check(False, 'copy ' + Name + '.MDX');
+    Exit;
+    End;
+  Seed := 777;
+  X.Init('TESTMDX_REAL');
+  X.OpenUpdate;
+  Check(X.MdxError = 0, Name + ': open for update, error ' + Long2Str(X.MdxError));
+  If X.MdxError <> 0 Then
+    Exit;
+  For t := 1 to X.NumTags Do
+    Begin
+    X.SelectTag(t);
+    If X.MdxError <> 0 Then
+      Continue;
+    Tag := Name + ' ' + X.TagName(t) + ' (' + X.KeyType + ')';
+    N := 0;
+    X.SeekFirst;
+    While (X.MdxError = 0) and (N < 3000) Do
+      Begin
+      Inc(N);
+      Rec[N] := X.CurrRecord;
+      Key[N] := Copy(X.CurrKeyStr, 1, 40);
+      X.SeekNext;
+      End;
+    {the keys as raw bytes: Key holds at most 40, enough for these tags}
+    Shuffle;
+    For i := 1 to N Do
+      Begin
+      X.DeleteKey(Key[Perm[i]], Rec[Perm[i]]);
+      If X.MdxError <> 0 Then
+        Break;
+      End;
+    Check(X.MdxError = 0, Tag + ': deleting ' + Long2Str(N) + ' keys, error ' + Long2Str(X.MdxError));
+    X.SeekFirst;
+    Check(X.MdxError = 9999, Tag + ': empty after the deletes, SeekFirst gives ' + Long2Str(X.MdxError));
+    Shuffle;
+    For i := 1 to N Do
+      Begin
+      X.InsertKey(Key[Perm[i]], Rec[Perm[i]]);
+      If X.MdxError <> 0 Then
+        Break;
+      End;
+    Check(X.MdxError = 0, Tag + ': inserting ' + Long2Str(N) + ' keys, error ' + Long2Str(X.MdxError));
+    Same := True;
+    Cnt := 0;
+    X.SeekFirst;
+    While (X.MdxError = 0) and (Cnt < N) Do
+      Begin
+      Inc(Cnt);
+      If (X.CurrRecord <> Rec[Cnt]) or (Copy(X.CurrKeyStr, 1, 40) <> Key[Cnt]) Then
+        Same := False;
+      X.SeekNext;
+      End;
+    Check(Same and (Cnt = N) and (X.MdxError = 9999), Tag + ': back to the original order, ' + Long2Str(Cnt) + ' keys');
+    End;
+  X.Done;
+  {a one page tree, emptied and refilled in another order, is the file dBase made}
+  Check(SameFile(Dir + '/' + Name + '.MDX', 'TESTMDX_REAL.MDX'), Name + '.MDX: identical to the original, byte for byte');
+  If Keep Then
+    If CopyFile('TESTMDX_REAL.MDX', 'testmdx_keep_ed' + Name + '.MDX') Then;
+  End;
+
 Procedure TestWriterErrors;
   Var
     DB: DataBase;
@@ -864,6 +1264,10 @@ Begin
   TestWriteEngineer(RealDir);
   TestWriteQaid(RealDir);
   TestWriteBig;
+  TestEdit(1);
+  TestEdit(2);
+  TestRealEdit(RealDir, 'qaid');
+  TestRealEdit(RealDir, 'engineer');
   TestWriterErrors;
   TestErrors(RealDir);
   WriteLn(Passed, ' passed, ', Failed, ' failed');

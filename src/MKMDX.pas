@@ -3,7 +3,8 @@ Unit MKMDX;
 {$I MKB.Def}
 
 {
-     MKMDX - read only access to dBase MDX (multiple index) files
+     MKMDX - access to dBase MDX (multiple index) files: reading, and adding or removing
+     single keys
 
      One MDX file holds up to 48 indexes ("tags"), each a B+ tree of pages.
      Select a tag, then walk it in key order or look a key up.
@@ -27,6 +28,30 @@ Unit MKMDX;
        pages (the real files are all single page trees), 'D' and 'F' keys
        (assumed to be 8 byte doubles), descending tags (the key format bits
        are exposed but not acted on), and the FOR condition (not read).
+
+     Changing an index: open it with OpenUpdate, select the tag, then
+
+       Mdx.InsertKey('SMITH', 17);        Mdx.DeleteKey('SMITH', 17);
+       Mdx.InsertLongKey(5, 17);          Mdx.DeleteLongKey(5, 17);        ('+' tags)
+       Mdx.InsertNumKey(12.5, 17);        Mdx.DeleteNumKey(12.5, 17);      (D and F tags)
+
+     The key and the record number name one entry; equal keys are in record order.
+     Keys are padded to the key length (with blanks for character tags).  'N'
+     (packed decimal) keys can be given as raw bytes only, their coding is not
+     known well enough to make them from a number.  This is a B+ tree whose branch
+     entries hold a copy of the highest key of the child: a full leaf splits in two
+     (and a full branch page likewise, up to a new root); an emptied leaf is removed
+     from its branch, and a root left with one child is replaced by it.  A branch
+     page can be left without keys (one child), because all leaves must stay on one
+     level.  Pages that go out of use stay in the file unreferenced (no free list:
+     write the index again with MKMDXW to reclaim them).  Unique tags are refused
+     (1050); the FOR condition is the caller's.  The tag header bytes 248 and 252, which
+     hold the root of a one page tree, are moved along with the root when they
+     equal it; byte 20..23 is raised to the highest record number + 1.  NOT
+     verified: that dBase opens a changed file, and the meaning of those header
+     fields in trees of more than one page (no such real file was seen).
+     Errors: 1090 not opened for update, 1112 the key and record are already
+     there, 1110 not there.
 }
 
 Interface
@@ -63,6 +88,8 @@ Type
     FName: String[255];
     F: File;
     Opened: Boolean;
+    Writable: Boolean;              {opened with OpenUpdate}
+    TagNext: LongInt;               {tag header, bytes 20..23: highest record number + 1}
     Version: Byte;
     PageBlocks: Word;               {512 byte blocks per page}
     PageBytes: Word;
@@ -87,6 +114,10 @@ Type
     Tmp: MdxPageType;               {scratch}
     End;
 
+{the key bytes of a '+' (auto increment) value, and of a D or F (double) value}
+Function MdxLongKey(V: LongInt): String;
+Function MdxNumKey(V: Double): String;
+
 Type
   Mdx = Object
     M: ^MdxRecType;
@@ -94,6 +125,7 @@ Type
     Procedure Init(Nm: String);
     Procedure Done;
     Procedure Open;                          {open read only, read the tag table}
+    Procedure OpenUpdate;                    {open for reading and changing, see InsertKey}
     Function  NumTags: Word;
     Function  TagName(N: Word): String;
     Function  FindTag(Nm: String): Word;     {0 if there is no such tag}
@@ -113,6 +145,13 @@ Type
     Function  CurrKeyStr: String;            {the key bytes as stored}
     Function  CurrKeyLong: LongInt;          {for '+' keys}
     Function  CurrKeyNum: Double;            {for N, D and F keys}
+    Procedure InsertKey(KeyVal: String; RecNum: LongInt);   {add one key to the selected tag}
+    Procedure DeleteKey(KeyVal: String; RecNum: LongInt);   {remove one key}
+    Procedure InsertNumKey(V: Double; RecNum: LongInt);     {D and F tags}
+    Procedure DeleteNumKey(V: Double; RecNum: LongInt);
+    Procedure InsertLongKey(V: LongInt; RecNum: LongInt);   {+ tags}
+    Procedure DeleteLongKey(V: LongInt; RecNum: LongInt);
+    Procedure ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);   {internal}
     Procedure ReadPage(Blk: LongInt; Var Buf: MdxPageType);  {internal}
     Function  PageKeys(Var Buf: MdxPageType): Word;          {internal}
     Function  EntPtr(Var Buf: MdxPageType; I: Word): LongInt; {internal}
@@ -207,6 +246,15 @@ Procedure Mdx.Done;
   End;
 
 
+Procedure Mdx.OpenUpdate;
+  Begin
+  M^.Writable := True;
+  Open;
+  If MdxError <> 0 Then
+    M^.Writable := False;
+  End;
+
+
 Procedure Mdx.Open;
   Var
     Hdr: Pointer;
@@ -221,7 +269,10 @@ Procedure Mdx.Open;
   MdxError := IoResult;
   If MdxError = 0 Then
     Begin
-    FileMode := fmReadOnly + fmDenyNone;
+    If M^.Writable Then
+      FileMode := fmReadWrite + fmDenyNone
+    Else
+      FileMode := fmReadOnly + fmDenyNone;
     Reset(M^.F, 512);
     MdxError := IoResult;
     End;
@@ -585,6 +636,7 @@ Procedure Mdx.SelectTag(N: Word);
   M^.Root := U32(M^.Tmp, 0);
   M^.KeyFmt := Bt(M^.Tmp, 8);
   M^.KeyType := Chr(Bt(M^.Tmp, 9));
+  M^.TagNext := U32(M^.Tmp, 20);
   M^.KeyLen := U16(M^.Tmp, 12);
   M^.MaxKeys := U16(M^.Tmp, 14);
   M^.EntSize := U16(M^.Tmp, 18);
@@ -936,5 +988,667 @@ Function Mdx.CurrKeyNum: Double;
       MdxError := 1050;
   End;
 
+
+
+{ ---- changing an index ---------------------------------------------------- }
+
+Procedure PutL(Var B; Ofs: Word; V: LongInt);
+  Begin
+  PLong(PtrUInt(@B) + Ofs)^ := V;
+  End;
+
+Function MdxLongKey(V: LongInt): String;
+  Var
+    U: LongInt;
+
+  Begin
+  U := V Xor LongInt($80000000);
+  MdxLongKey := Chr((U Shr 24) And $FF) + Chr((U Shr 16) And $FF) + Chr((U Shr 8) And $FF) + Chr(U And $FF);
+  End;
+
+Function MdxNumKey(V: Double): String;
+  Var
+    S: String;
+    i: Word;
+
+  Begin
+  S := '';
+  For i := 0 to 7 Do
+    S := S + Chr(PByteP(PtrUInt(@V) + i)^);
+  MdxNumKey := S;
+  End;
+
+
+Procedure Mdx.InsertKey(KeyVal: String; RecNum: LongInt);
+  Var
+    K: KeyBuf;
+    i: Word;
+
+  Begin
+  MdxError := 0;
+  If Not M^.Opened Then
+    Begin
+    MdxError := 1210;
+    Exit;
+    End;
+  If M^.Cur = 0 Then
+    Begin
+    MdxError := 1140;
+    Exit;
+    End;
+  If M^.KeyType = 'C' Then
+    FillChar(K, SizeOf(K), 32)
+  Else
+    FillChar(K, SizeOf(K), 0);
+  For i := 1 to Length(KeyVal) Do
+    If i <= M^.KeyLen Then
+      K[i - 1] := Ord(KeyVal[i]);
+  ModifyKey(True, K, RecNum);
+  End;
+
+Procedure Mdx.DeleteKey(KeyVal: String; RecNum: LongInt);
+  Var
+    K: KeyBuf;
+    i: Word;
+
+  Begin
+  MdxError := 0;
+  If Not M^.Opened Then
+    Begin
+    MdxError := 1210;
+    Exit;
+    End;
+  If M^.Cur = 0 Then
+    Begin
+    MdxError := 1140;
+    Exit;
+    End;
+  If M^.KeyType = 'C' Then
+    FillChar(K, SizeOf(K), 32)
+  Else
+    FillChar(K, SizeOf(K), 0);
+  For i := 1 to Length(KeyVal) Do
+    If i <= M^.KeyLen Then
+      K[i - 1] := Ord(KeyVal[i]);
+  ModifyKey(False, K, RecNum);
+  End;
+
+Procedure Mdx.InsertNumKey(V: Double; RecNum: LongInt);
+  Begin
+  MdxError := 0;
+  If M^.Opened and (M^.Cur <> 0) and Not (((M^.KeyType = 'D') or (M^.KeyType = 'F')) and (M^.KeyLen = 8)) Then
+    MdxError := 1050
+  Else
+    InsertKey(MdxNumKey(V), RecNum);
+  End;
+
+Procedure Mdx.DeleteNumKey(V: Double; RecNum: LongInt);
+  Begin
+  MdxError := 0;
+  If M^.Opened and (M^.Cur <> 0) and Not (((M^.KeyType = 'D') or (M^.KeyType = 'F')) and (M^.KeyLen = 8)) Then
+    MdxError := 1050
+  Else
+    DeleteKey(MdxNumKey(V), RecNum);
+  End;
+
+Procedure Mdx.InsertLongKey(V: LongInt; RecNum: LongInt);
+  Begin
+  MdxError := 0;
+  If M^.Opened and (M^.Cur <> 0) and Not ((M^.KeyType = '+') and (M^.KeyLen = 4)) Then
+    MdxError := 1050
+  Else
+    InsertKey(MdxLongKey(V), RecNum);
+  End;
+
+Procedure Mdx.DeleteLongKey(V: LongInt; RecNum: LongInt);
+  Begin
+  MdxError := 0;
+  If M^.Opened and (M^.Cur <> 0) and Not ((M^.KeyType = '+') and (M^.KeyLen = 4)) Then
+    MdxError := 1050
+  Else
+    DeleteKey(MdxLongKey(V), RecNum);
+  End;
+
+
+{Add (Ins) or remove one entry of the selected tag.  Key holds KeyLen bytes.}
+Procedure Mdx.ModifyKey(Ins: Boolean; Var Key; Rec: LongInt);
+  Type
+    PathRec = Record
+      Blk: LongInt;
+      N: Word;                                  {keys on the page}
+      Ctr: Word;                                {child taken (1 .. N + 1)}
+      End;
+    PathArr = Array[1..MdxMaxLevel] of PathRec;
+    BigBuf = Array[0..5199] of Byte;
+
+  Var
+    KL, ES, MaxK, PgBytes, Height: Word;
+    Path, SavePath: PathArr;
+    L: Word;
+    Lf, SaveLf: MdxPageType;                    {the leaf, and a copy while looking at the next}
+    Pb: MdxPageType;
+    Tb: BigBuf;
+    N, p, i: Word;
+    Blk: LongInt;
+    Found: Boolean;
+
+  Function KeyPtr(Var Buf; I: Word): PByteP;
+    Begin
+    KeyPtr := PByteP(PtrUInt(@Buf) + 8 + (I - 1) * ES + 4);
+    End;
+
+  Function RecAt(Var Buf; I: Word): LongInt;
+    Begin
+    RecAt := PLong(PtrUInt(@Buf) + 8 + (I - 1) * ES)^;
+    End;
+
+  Function CmpK(A, B: PByteP): Integer;
+    Var
+      j: Word;
+      X, Y: Double;
+
+    Begin
+    CmpK := 0;
+    If ((M^.KeyType = 'D') or (M^.KeyType = 'F')) and (KL = 8) Then
+      Begin
+      X := PDouble(A)^;
+      Y := PDouble(B)^;
+      If X < Y Then
+        CmpK := -1
+      Else
+        If X > Y Then
+          CmpK := 1;
+      Exit;
+      End;
+    For j := 0 to KL - 1 Do
+      If PByteP(PtrUInt(A) + j)^ <> PByteP(PtrUInt(B) + j)^ Then
+        Begin
+        If PByteP(PtrUInt(A) + j)^ < PByteP(PtrUInt(B) + j)^ Then
+          CmpK := -1
+        Else
+          CmpK := 1;
+        Exit;
+        End;
+    End;
+
+  Function CmpKR(A: PByteP; RA: LongInt; B: PByteP; RB: LongInt): Integer;
+    Var
+      c: Integer;
+
+    Begin
+    c := CmpK(A, B);
+    If c = 0 Then
+      If RA < RB Then
+        c := -1
+      Else
+        If RA > RB Then
+          c := 1;
+    CmpKR := c;
+    End;
+
+  Procedure PutPage(B: LongInt; Var Buf: MdxPageType);
+    Begin
+    If MdxError <> 0 Then
+      Exit;
+    Seek(M^.F, B);
+    MdxError := IoResult;
+    If MdxError = 0 Then
+      Begin
+      BlockWrite(M^.F, Buf, M^.PageBlocks);
+      MdxError := IoResult;
+      End;
+    End;
+
+  {a new page at the end of the file; the file header's block count follows}
+  Function AppendPage(Var Buf: MdxPageType): LongInt;
+    Var
+      H: Array[0..511] of Byte;
+      NumRead: Word;
+
+    Begin
+    AppendPage := M^.FileBlocks;
+    PutPage(M^.FileBlocks, Buf);
+    If MdxError <> 0 Then
+      Exit;
+    Inc(M^.FileBlocks, M^.PageBlocks);
+    Seek(M^.F, 0);
+    BlockRead(M^.F, H, 1, NumRead);
+    MdxError := IoResult;
+    If MdxError = 0 Then
+      Begin
+      PutL(H, 32, M^.FileBlocks);
+      Seek(M^.F, 0);
+      BlockWrite(M^.F, H, 1);
+      MdxError := IoResult;
+      End;
+    End;
+
+  {the root changed, and/or the record counter in the tag header needs a new value}
+  Procedure UpdateTagHeader(NewRoot: LongInt; HaveRoot: Boolean; NewNext: LongInt);
+    Var
+      H: Array[0..1023] of Byte;
+      NumRead: Word;
+      OldRoot: LongInt;
+
+    Begin
+    If MdxError <> 0 Then
+      Exit;
+    Seek(M^.F, M^.Tags[M^.Cur].HdrPage);
+    BlockRead(M^.F, H, 2, NumRead);
+    MdxError := IoResult;
+    If MdxError <> 0 Then
+      Exit;
+    If HaveRoot Then
+      Begin
+      OldRoot := U32(H, 0);
+      PutL(H, 0, NewRoot);
+      If U32(H, 248) = OldRoot Then
+        PutL(H, 248, NewRoot);
+      If U32(H, 252) = OldRoot Then
+        PutL(H, 252, NewRoot);
+      M^.Root := NewRoot;
+      End;
+    If NewNext > 0 Then
+      Begin
+      PutL(H, 20, NewNext);
+      M^.TagNext := NewNext;
+      End;
+    Seek(M^.F, M^.Tags[M^.Cur].HdrPage);
+    BlockWrite(M^.F, H, 2);
+    MdxError := IoResult;
+    End;
+
+  {the highest key below level Lq changed to K: show it in the nearest branch entry that
+   holds a copy of it}
+  Procedure PropagateHigh(Lq: Word; K: PByteP);
+    Var
+      Q: MdxPageType;
+      c, nn: Word;
+      Done2: Boolean;
+
+    Begin
+    Done2 := False;
+    While (Lq >= 1) and Not Done2 and (MdxError = 0) Do
+      Begin
+      c := Path[Lq].Ctr;
+      nn := Path[Lq].N;
+      If c <= nn Then
+        Begin
+        ReadPage(Path[Lq].Blk, Q);
+        If MdxError <> 0 Then
+          Exit;
+        If CmpK(KeyPtr(Q, c), K) <> 0 Then
+          Begin
+          Move(K^, KeyPtr(Q, c)^, KL);
+          PutPage(Path[Lq].Blk, Q);
+          End;
+        Done2 := True;
+        End
+      Else
+        Dec(Lq);
+      End;
+    End;
+
+  {the child at Path[Lp] was split: it keeps the lower keys and ends with LeftHigh; NewBlk
+   holds the rest, and RightHigh is the highest key below it.  Lp = 0: the root was split.}
+  Procedure AddSplit(Lp: Word; LeftBlk: LongInt; LeftHigh: PByteP; NewBlk: LongInt; RightHigh: PByteP);
+    Var
+      Q, Nw: MdxPageType;
+      nn, c, T, Mid, j: Word;
+      R, Tmp: LongInt;
+      LH: KeyBuf;
+
+    Begin
+    If MdxError <> 0 Then
+      Exit;
+    If Lp = 0 Then
+      Begin
+      FillChar(Nw, SizeOf(Nw), 0);
+      PutL(Nw, 0, 1);
+      PutL(Nw, 8, LeftBlk);
+      Move(LeftHigh^, Nw[8 + 4], KL);
+      PutL(Nw, 8 + ES, NewBlk);
+      Tmp := AppendPage(Nw);
+      Inc(Height);
+      M^.Height := Height;
+      UpdateTagHeader(Tmp, True, 0);
+      Exit;
+      End;
+    ReadPage(Path[Lp].Blk, Q);
+    If MdxError <> 0 Then
+      Exit;
+    nn := PageKeys(Q);
+    If MdxError <> 0 Then
+      Exit;
+    c := Path[Lp].Ctr;
+    R := RightPtr(Q, nn);
+    {the entries with the new one, in Tb: entry j at (j - 1) * ES}
+    If c <= nn Then
+      Begin
+      If c > 1 Then
+        Move(Q[8], Tb[0], (c - 1) * ES);
+      PutL(Tb, (c - 1) * ES, LeftBlk);
+      Move(LeftHigh^, Tb[(c - 1) * ES + 4], KL);
+      PutL(Tb, c * ES, NewBlk);
+      Move(Q[8 + (c - 1) * ES + 4], Tb[c * ES + 4], KL);
+      If nn > c Then
+        Move(Q[8 + c * ES], Tb[(c + 1) * ES], (nn - c) * ES);
+      End
+    Else
+      Begin
+      If nn > 0 Then
+        Move(Q[8], Tb[0], nn * ES);
+      PutL(Tb, nn * ES, LeftBlk);
+      Move(LeftHigh^, Tb[nn * ES + 4], KL);
+      R := NewBlk;
+      End;
+    T := nn + 1;
+    If T <= MaxK Then
+      Begin
+      Move(Tb[0], Q[8], T * ES);
+      PutL(Q, 0, T);
+      PutL(Q, 8 + T * ES, R);
+      PutPage(Path[Lp].Blk, Q);
+      If c > nn Then
+        PropagateHigh(Lp - 1, RightHigh);
+      Exit;
+      End;
+    {this branch page is full too: split it; the highest key of the lower half goes up}
+    Mid := (T + 1) Div 2;
+    Move(Tb[(Mid - 1) * ES + 4], LH, KL);
+    FillChar(Nw, SizeOf(Nw), 0);
+    PutL(Nw, 0, T - Mid);
+    Move(Tb[Mid * ES], Nw[8], (T - Mid) * ES);
+    PutL(Nw, 8 + (T - Mid) * ES, R);
+    j := Mid - 1;
+    FillChar(Q[8], PgBytes - 8, 0);
+    PutL(Q, 0, j);
+    If j > 0 Then
+      Move(Tb[0], Q[8], j * ES);
+    PutL(Q, 8 + j * ES, PLong(@Tb[(Mid - 1) * ES])^);   {the child of the entry that went up}
+    PutPage(Path[Lp].Blk, Q);
+    Tmp := AppendPage(Nw);
+    AddSplit(Lp - 1, Path[Lp].Blk, @LH, Tmp, RightHigh);
+    End;
+
+  {next leaf in index order: Path and Lf follow; False at the end}
+  Function NextLeaf: Boolean;
+    Var
+      lv: Word;
+      Q: MdxPageType;
+      nn: Word;
+      Ch: LongInt;
+
+    Begin
+    NextLeaf := False;
+    lv := Height - 1;
+    While (lv >= 1) and (Path[lv].Ctr > Path[lv].N) Do
+      Dec(lv);
+    If lv < 1 Then
+      Exit;
+    Inc(Path[lv].Ctr);
+    While (lv < Height) and (MdxError = 0) Do
+      Begin
+      ReadPage(Path[lv].Blk, Q);
+      If MdxError <> 0 Then
+        Exit;
+      nn := PageKeys(Q);
+      If Path[lv].Ctr <= nn Then
+        Ch := PLong(@Q[8 + (Path[lv].Ctr - 1) * ES])^
+      Else
+        Ch := RightPtr(Q, nn);
+      Inc(lv);
+      Path[lv].Blk := Ch;
+      If lv < Height Then
+        Begin
+        ReadPage(Ch, Q);
+        Path[lv].N := PageKeys(Q);
+        Path[lv].Ctr := 1;
+        End;
+      End;
+    If MdxError <> 0 Then
+      Exit;
+    ReadPage(Path[Height].Blk, Lf);
+    Path[Height].N := PageKeys(Lf);
+    Path[Height].Ctr := 1;
+    NextLeaf := (MdxError = 0);
+    End;
+
+  {the page Path[Lp + 1] has no entries left: take it out of Path[Lp]}
+  Procedure RemoveEmptyChild(Lp: Word);
+    Var
+      Q: MdxPageType;
+      nn, c: Word;
+      R: LongInt;
+      HK: KeyBuf;
+
+    Begin
+    If MdxError <> 0 Then
+      Exit;
+    If Lp = 0 Then
+      Begin
+      {the whole tree is empty: the root page becomes an empty leaf}
+      FillChar(Lf, SizeOf(Lf), 0);
+      PutPage(M^.Root, Lf);
+      Height := 1;
+      M^.Height := 1;
+      Exit;
+      End;
+    ReadPage(Path[Lp].Blk, Q);
+    If MdxError <> 0 Then
+      Exit;
+    nn := PageKeys(Q);
+    c := Path[Lp].Ctr;
+    If nn = 0 Then
+      Begin
+      {that child was all this branch page had: it goes too}
+      RemoveEmptyChild(Lp - 1);
+      Exit;
+      End;
+    R := RightPtr(Q, nn);
+    If c <= nn Then
+      Begin
+      {entry c (child and key) goes}
+      If c < nn Then
+        Move(Q[8 + c * ES], Q[8 + (c - 1) * ES], (nn - c) * ES);
+      FillChar(Q[8 + (nn - 1) * ES + 4], ES, 0);
+      PutL(Q, 0, nn - 1);
+      PutL(Q, 8 + (nn - 1) * ES, R);
+      PutPage(Path[Lp].Blk, Q);
+      End
+    Else
+      Begin
+      {the right child goes: the child of the last entry becomes the right one, and the key of
+       that entry the highest key of this page}
+      R := PLong(@Q[8 + (nn - 1) * ES])^;
+      Move(Q[8 + (nn - 1) * ES + 4], HK, KL);
+      FillChar(Q[8 + (nn - 1) * ES], ES + 4, 0);
+      PutL(Q, 0, nn - 1);
+      PutL(Q, 8 + (nn - 1) * ES, R);
+      PutPage(Path[Lp].Blk, Q);
+      PropagateHigh(Lp - 1, @HK);
+      End;
+    {a root left with one child hands over to it}
+    If (Lp = 1) and (nn = 1) and (MdxError = 0) Then
+      Begin
+      Dec(Height);
+      M^.Height := Height;
+      UpdateTagHeader(R, True, 0);
+      End;
+    End;
+
+  Procedure PlaceInLeaf;
+    Var
+      Nw: MdxPageType;
+      T, Keep, j: Word;
+      NewBlk: LongInt;
+      LH, RH: KeyBuf;
+      Cnt: Word;
+
+    Begin
+    N := Path[Height].N;
+    If N < MaxK Then
+      Begin
+      If p <= N Then
+        Move(Lf[8 + (p - 1) * ES], Lf[8 + p * ES], (N - p + 1) * ES);
+      FillChar(Lf[8 + (p - 1) * ES], ES, 0);
+      PutL(Lf, 8 + (p - 1) * ES, Rec);
+      Move(Key, Lf[8 + (p - 1) * ES + 4], KL);
+      PutL(Lf, 0, N + 1);
+      PutPage(Path[Height].Blk, Lf);
+      If p = N + 1 Then
+        PropagateHigh(Height - 1, KeyPtr(Lf, p));
+      Exit;
+      End;
+    {the leaf is full: all N + 1 entries into Tb, then half to a new page}
+    If p > 1 Then
+      Move(Lf[8], Tb[0], (p - 1) * ES);
+    FillChar(Tb[(p - 1) * ES], ES, 0);
+    PutL(Tb, (p - 1) * ES, Rec);
+    Move(Key, Tb[(p - 1) * ES + 4], KL);
+    If p <= N Then
+      Move(Lf[8 + (p - 1) * ES], Tb[p * ES], (N - p + 1) * ES);
+    T := N + 1;
+    Keep := (T + 1) Div 2;
+    Move(Tb[(Keep - 1) * ES + 4], LH, KL);
+    Move(Tb[(T - 1) * ES + 4], RH, KL);
+    FillChar(Nw, SizeOf(Nw), 0);
+    PutL(Nw, 0, T - Keep);
+    Move(Tb[Keep * ES], Nw[8], (T - Keep) * ES);
+    FillChar(Lf[8], PgBytes - 8, 0);
+    PutL(Lf, 0, Keep);
+    Move(Tb[0], Lf[8], Keep * ES);
+    PutPage(Path[Height].Blk, Lf);
+    NewBlk := AppendPage(Nw);
+    AddSplit(Height - 1, Path[Height].Blk, @LH, NewBlk, @RH);
+    End;
+
+  Procedure TakeFromLeaf;
+    Begin
+    N := Path[Height].N;
+    If p < N Then
+      Move(Lf[8 + p * ES], Lf[8 + (p - 1) * ES], (N - p) * ES);
+    FillChar(Lf[8 + (N - 1) * ES], ES, 0);
+    PutL(Lf, 0, N - 1);
+    If N > 1 Then
+      Begin
+      PutPage(Path[Height].Blk, Lf);
+      If p = N Then
+        PropagateHigh(Height - 1, KeyPtr(Lf, N - 1));
+      End
+    Else
+      Begin
+      If Height = 1 Then
+        PutPage(Path[Height].Blk, Lf)         {an empty root leaf}
+      Else
+        RemoveEmptyChild(Height - 1);
+      End;
+    End;
+
+  Begin
+  If Not M^.Writable Then
+    Begin
+    MdxError := 1090;
+    Exit;
+    End;
+  If M^.Unique Then
+    Begin
+    MdxError := 1050;
+    Exit;
+    End;
+  M^.Positioned := False;
+  KL := M^.KeyLen;
+  ES := M^.EntSize;
+  MaxK := M^.MaxKeys;
+  PgBytes := M^.PageBytes;
+  Height := M^.Height;
+  If (Height < 1) or (Height > MdxMaxLevel) or (ES < KL + 4) or (MaxK < 3) or
+     ((MaxK + 1) * ES + 8 > SizeOf(BigBuf)) Then
+    Begin
+    MdxError := 1040;
+    Exit;
+    End;
+  {walk down to the leaf where the entry belongs}
+  Blk := M^.Root;
+  For L := 1 to Height Do
+    Begin
+    Path[L].Blk := Blk;
+    If (L < Height) and (MdxError = 0) Then
+      Begin
+      ReadPage(Blk, Pb);
+      If MdxError <> 0 Then
+        Exit;
+      N := PageKeys(Pb);
+      If MdxError <> 0 Then
+        Exit;
+      Path[L].N := N;
+      i := 1;
+      While (i <= N) and (CmpK(KeyPtr(Pb, i), @Key) < 0) Do
+        Inc(i);
+      Path[L].Ctr := i;
+      If i <= N Then
+        Blk := PLong(@Pb[8 + (i - 1) * ES])^
+      Else
+        Blk := RightPtr(Pb, N);
+      If Not ValidBlock(Blk) Then
+        Begin
+        MdxError := 1150;
+        Exit;
+        End;
+      End;
+    End;
+  ReadPage(Blk, Lf);
+  If MdxError <> 0 Then
+    Exit;
+  Path[Height].N := PageKeys(Lf);
+  If MdxError <> 0 Then
+    Exit;
+  Path[Height].Ctr := 1;
+  {the place in the leaf; when it is after the end and the keys go on equal into the next leaf,
+   look there first}
+  Found := False;
+  While MdxError = 0 Do
+    Begin
+    N := Path[Height].N;
+    p := 1;
+    While (p <= N) and (CmpKR(KeyPtr(Lf, p), RecAt(Lf, p), @Key, Rec) < 0) Do
+      Inc(p);
+    If (p <= N) and (CmpKR(KeyPtr(Lf, p), RecAt(Lf, p), @Key, Rec) = 0) Then
+      Begin
+      Found := True;
+      Break;
+      End;
+    If (p > N) and (N > 0) and (CmpK(KeyPtr(Lf, N), @Key) = 0) Then
+      Begin
+      SavePath := Path;
+      SaveLf := Lf;
+      If NextLeaf and (Path[Height].N > 0) and (CmpKR(KeyPtr(Lf, 1), RecAt(Lf, 1), @Key, Rec) <= 0) Then
+        Continue;                                  {the entry is there or after it}
+      If MdxError <> 0 Then
+        Exit;
+      Path := SavePath;
+      Lf := SaveLf;
+      End;
+    Break;
+    End;
+  If MdxError <> 0 Then
+    Exit;
+  If Ins Then
+    Begin
+    If Found Then
+      MdxError := 1112
+    Else
+      Begin
+      PlaceInLeaf;
+      If (MdxError = 0) and (Rec + 1 > M^.TagNext) Then
+        UpdateTagHeader(0, False, Rec + 1);
+      End;
+    End
+  Else
+    If Not Found Then
+      MdxError := 1110
+    Else
+      TakeFromLeaf;
+  End;
 
 End.

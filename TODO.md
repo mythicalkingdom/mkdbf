@@ -22,6 +22,10 @@ Roughly in the order we mean to do them.
 
 ## Index formats we already have: gaps
 
+- [ ] MDX: single key insert and delete are done (`Mdx.InsertKey` / `DeleteKey`; freed pages are left in
+  the file) but **to be checked with dBase itself** (do dBase / dBase for Windows open a changed file,
+  and what are tag header bytes 248, 252 and 20..23 in trees of several pages); also open: a free
+  list, `D`/`F` keys against a real file, merging underfull leaves.
 - [ ] MDX: numeric keys (only the digits 1, 2, 3 and 5 are understood; Harbour 3.0 has no MDX
   driver, so samples must come from dBase or another project), multi-digit and
   negative values, `D`/`F`/`L` keys, unique and descending tags, the FOR condition. The

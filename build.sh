@@ -74,8 +74,11 @@ if [ "$1" = "test" ]; then
     (cd "$scratch" && "$root"/build/testmdx "$root"/private-samples/Data "${synth:--}" keep) || { rm -rf "$scratch"; exit 1; }
     if command -v python3 >/dev/null 2>&1; then
       python3 tests/mdxcheck.py private-samples/Data/*.MDX | grep -c ' OK$' | sed 's/$/ real MDX files pass the independent structure check/'
-      python3 tests/mdxcheck.py --strict "$scratch"/testmdx_keep_*.MDX | grep -c ' OK$' | sed 's/$/ MDX files written by MKMDXW pass it too/'
-      python3 tests/mdxcheck.py private-samples/Data/*.MDX "$scratch"/testmdx_keep_*.MDX | grep PROBLEMS && { rm -rf "$scratch"; exit 1; }
+      python3 tests/mdxcheck.py --strict "$scratch"/testmdx_keep_[0-9]*.MDX | grep -c ' OK$' | sed 's/$/ MDX files written by MKMDXW pass it too/'
+      python3 tests/mdxcheck.py private-samples/Data/*.MDX "$scratch"/testmdx_keep_[0-9]*.MDX | grep PROBLEMS && { rm -rf "$scratch"; exit 1; }
+      # files changed key by key leave unused pages behind, so no --strict
+      python3 tests/mdxcheck.py "$scratch"/testmdx_keep_ed*.MDX | grep -c ' OK$' | sed 's/$/ MDX files edited key by key pass it too/'
+      python3 tests/mdxcheck.py "$scratch"/testmdx_keep_ed*.MDX | grep PROBLEMS && { rm -rf "$scratch"; exit 1; }
     fi
     rm -rf "$scratch"
   fi
