@@ -24,9 +24,9 @@ Roughly in the order we mean to do them.
   negative values, `D`/`F`/`L` keys, unique and descending tags, the FOR condition. The
   writer refuses all of these (error 1190). Needs more real MDX files, especially ones
   with several pages per tag, to confirm the branch page layout.
-- [ ] CDX: insert and delete of single keys (today the index is rebuilt whole), descending
-  tags, confirm FoxPro opens files
-  written by `MKCDXW`, and the meaning of the statistics words at bytes 16–31 of a tag header.
+- [ ] CDX: single key insert and delete is done (`Cdx.InsertKey` / `DeleteKey`); open: a free list
+  (freed pages are left in the file), merging underfull leaves, unique and descending tags,
+  confirm FoxPro opens files written or edited by us, and the meaning of the statistics words at bytes 16–31 of a tag header.
 - [ ] NDX: `Reindex` only handles a field name or `UPPER(field)`; use `MKExpr` for general
   key expressions, and support FOR conditions.
 - [ ] `.IDX` (FoxPro compact index) – the header layout is the same as a CDX tag, so

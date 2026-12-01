@@ -16,3 +16,9 @@ open_nsx.prg      NSX: `open_nsx table out.txt` opens table.dbf with its table.n
                   file MKNSXW wrote from the same DBF (copy testnsx_keep_N.NSX to table.nsx) and
                   compare the two out.txt files: they are identical for num_nsx and bigsx.
 make_big_nsx.prg  makes bigsx.dbf/.nsx (6000 records), see the NSX notes in the README.
+
+check_cdx_order.prg  `check_cdx_order table out.txt`: opens table.dbf with table.cdx in Harbour, walks
+                  every tag checking the keys ascend, seeks every 7th key, writes the counts. Used on
+                  the CDX files MKCDX changed key by key (testcdx keep leaves testcdx_keep_ed*.CDX;
+                  copy one to testcdx_ed.cdx next to testcdx_ed.dbf): all nine were accepted, with
+                  the expected key counts, no disorder and no failed seeks.

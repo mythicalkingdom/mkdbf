@@ -118,8 +118,11 @@ if [ "$1" = "test" ]; then
       real=$(find private-samples/cdx -iname '*.cdx' | sort)
       echo "$real" | tr '\n' '\0' | xargs -0 python3 tests/cdxcheck.py | grep -c ' OK$' | sed 's/$/ real CDX files pass the independent structure check/'
       echo "$real" | tr '\n' '\0' | xargs -0 python3 tests/cdxcheck.py | grep PROBLEMS && { rm -rf "$scratch"; exit 1; }
-      python3 tests/cdxcheck.py --strict "$scratch"/testcdx_keep_*.CDX | grep -c ' OK$' | sed 's/$/ CDX files written by MKCDXW pass it too/'
-      python3 tests/cdxcheck.py --strict "$scratch"/testcdx_keep_*.CDX | grep PROBLEMS && { rm -rf "$scratch"; exit 1; }
+      python3 tests/cdxcheck.py --strict "$scratch"/testcdx_keep_[0-9]*.CDX | grep -c ' OK$' | sed 's/$/ CDX files written by MKCDXW pass it too/'
+      python3 tests/cdxcheck.py --strict "$scratch"/testcdx_keep_[0-9]*.CDX | grep PROBLEMS && { rm -rf "$scratch"; exit 1; }
+      # files changed key by key leave unused pages behind, so no --strict
+      python3 tests/cdxcheck.py "$scratch"/testcdx_keep_ed*.CDX | grep -c ' OK$' | sed 's/$/ CDX files edited key by key pass it too/'
+      python3 tests/cdxcheck.py "$scratch"/testcdx_keep_ed*.CDX | grep PROBLEMS && { rm -rf "$scratch"; exit 1; }
     fi
     rm -rf "$scratch"
   fi

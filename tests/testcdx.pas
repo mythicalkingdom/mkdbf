@@ -708,6 +708,320 @@ Procedure TestHarbourNum(Dir: String);
   DB.Done;
   End;
 
+{ ---- inserting and deleting single keys ---------------------------------- }
+
+Const
+  EdN = 3000;
+
+Var
+  EdSeq: Array[1..EdN] of LongInt;         {record numbers of the full index, in key order}
+  EdKey: Array[1..EdN] of String[32];      {their keys}
+  EdGone: Array[1..EdN] of Boolean;        {record deleted from the index under test}
+  EdBuild: Boolean;                        {Keep: leave the changed file for cdxcheck.py}
+
+Procedure EdMakeTable(Nm: String; N: LongInt);
+  Var
+    DB: DataBase;
+    i, Seed: LongInt;
+    K: String;
+    j: Word;
+
+  Begin
+  Seed := 4711;
+  DB.Init(Nm);
+  DB.AddCharField('NAME', 12);
+  DB.AddCharField('BIG', 30);
+  DB.AddField('NUM', 'N', 9, 2);
+  DB.DBCreate;
+  For i := 1 to N Do
+    Begin
+    DB.ClearRecord;
+    K := '';
+    For j := 1 to 1 + (i Mod 6) Do
+      Begin
+      Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+      K := K + Chr(65 + (Seed Shr 8) Mod 6);
+      End;
+    DB.PutField(1, K);
+    Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+    DB.PutField(2, 'COMMON-PREFIX-' + Long2Str((Seed Shr 8) Mod 500) + Chr(97 + i Mod 20));
+    Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+    DB.PutField(3, Long2Str(((Seed Shr 8) Mod 20000) - 10000) + '.25');
+    DB.AppendRecord;
+    End;
+  DB.Done;
+  End;
+
+{the key of record r for tag mode 1 (NAME), 2 (BIG) or 3 (NUM), and the number for mode 3}
+Function EdKeyOf(Var DB: DataBase; r: LongInt; Mode: Word; Var V: Double): String;
+  Var
+    S: String;
+    Code: Integer;
+
+  Begin
+  DB.GetRecord(r);
+  V := 0;
+  Case Mode Of
+    1: S := DB.GetField(1);
+    2: S := DB.GetField(2);
+    Else
+      Begin
+      Val(Trim(DB.GetField(3)), V, Code);
+      S := CdxNumKey(V);
+      End;
+    End;
+  EdKeyOf := S;
+  End;
+
+{walk the tag and compare it with the full index, leaving out the records marked gone}
+Procedure EdVerify(Var X: Cdx; Const Tag: String; Expect: LongInt);
+  Var
+    i, Cnt, Bad, Rn: LongInt;
+    K: String;
+    Ex: Boolean;
+
+  Begin
+  X.SeekFirst;
+  Cnt := 0;
+  Bad := 0;
+  i := 1;
+  While (X.CdxError = 0) and (Cnt <= EdN) Do
+    Begin
+    While (i <= EdN) and EdGone[EdSeq[i]] Do
+      Inc(i);
+    If i > EdN Then
+      Begin
+      Inc(Bad);
+      Break;
+      End;
+    If (X.CurrRecord <> EdSeq[i]) or (X.CurrKeyStr <> EdKey[i]) Then
+      Inc(Bad);
+    Inc(i);
+    Inc(Cnt);
+    X.SeekNext;
+    End;
+  Check(Cnt = Expect, Tag + ': ' + Long2Str(Cnt) + ' keys, expected ' + Long2Str(Expect));
+  Check((X.CdxError = 9999) or ((Expect = 0) and (X.CdxError = 9999)), Tag + ': walk ended with ' + Long2Str(X.CdxError));
+  Check(Bad = 0, Tag + ': ' + Long2Str(Bad) + ' keys differ from the full index');
+  {backward}
+  Cnt := 0;
+  If Expect > 0 Then
+    Begin
+    X.SeekLast;
+    While (X.CdxError = 0) and (Cnt <= EdN) Do
+      Begin
+      Inc(Cnt);
+      X.SeekPrior;
+      End;
+    End;
+  Check(Cnt = Expect, Tag + ': backward ' + Long2Str(Cnt) + ' keys, expected ' + Long2Str(Expect));
+  {a few lookups}
+  Bad := 0;
+  i := 1;
+  Cnt := 0;
+  While i <= EdN Do
+    Begin
+    If Not EdGone[EdSeq[i]] Then
+      Begin
+      Inc(Cnt);
+      If Cnt Mod 37 = 0 Then
+        Begin
+        X.FindKey(EdKey[i], Rn, Ex);
+        If (X.CdxError <> 0) or Not Ex Then
+          Inc(Bad);
+        End;
+      End;
+    Inc(i);
+    End;
+  Check(Bad = 0, Tag + ': ' + Long2Str(Bad) + ' lookups failed');
+  End;
+
+Procedure TestEdit(Mode: Word);
+  Var
+    DB, One: DataBase;
+    W: Cdxw;
+    X, Full: Cdx;
+    Tag, Expr: String;
+    Perm: Array[1..EdN] of LongInt;
+    i, j, t, Seed, Cnt, Deleted, Rn, Inserted: LongInt;
+    V: Double;
+    K: String;
+    Ex: Boolean;
+    KL: Word;
+
+  Procedure Put(Rc: LongInt);
+    Begin
+    K := EdKeyOf(DB, Rc, Mode, V);
+    If Mode = 3 Then
+      X.InsertNumKey(V, Rc)
+    Else
+      X.InsertKey(K, Rc);
+    End;
+
+  Procedure Take(Rc: LongInt);
+    Begin
+    K := EdKeyOf(DB, Rc, Mode, V);
+    If Mode = 3 Then
+      X.DeleteNumKey(V, Rc)
+    Else
+      X.DeleteKey(K, Rc);
+    End;
+
+  Procedure Shuffle;
+    Var
+      a, b, c: LongInt;
+
+    Begin
+    For a := 1 to EdN Do
+      Perm[a] := a;
+    For a := EdN downto 2 Do
+      Begin
+      Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+      b := 1 + (Seed Shr 8) Mod a;
+      c := Perm[a];
+      Perm[a] := Perm[b];
+      Perm[b] := c;
+      End;
+    End;
+
+  Begin
+  Case Mode Of
+    1: Begin Tag := 'NAME'; Expr := 'name'; KL := 12; End;
+    2: Begin Tag := 'BIG'; Expr := 'big'; KL := 30; End;
+    Else
+      Begin Tag := 'NUM'; Expr := 'num'; KL := 8; End;
+    End;
+  Tag := 'edit ' + Tag;
+  WriteLn('single keys: ', Tag, ' on a table of ', EdN, ' records');
+  Seed := 99 + Mode;
+  EdMakeTable('testcdx_ed', EdN);
+  EdMakeTable('testcdx_one', 1);
+  DB.Init('testcdx_ed');
+  DB.DBOpenRead;
+  {the full index, made by the writer: what the edited one has to become}
+  W.Init('TESTCDX_FULL');
+  W.AddTag('T', Expr, '', 0, False);
+  W.Build(DB);
+  Check(W.CwError = 0, Tag + ': full build, error ' + Long2Str(W.CwError));
+  W.Done;
+  Full.Init('TESTCDX_FULL');
+  Full.Open;
+  Full.SelectTag(1);
+  If Mode = 3 Then
+    Full.SetKeyKind('N');
+  i := 0;
+  Full.SeekFirst;
+  While (Full.CdxError = 0) and (i < EdN) Do
+    Begin
+    Inc(i);
+    EdSeq[i] := Full.CurrRecord;
+    EdKey[i] := Full.CurrKeyStr;
+    Full.SeekNext;
+    End;
+  Check(i = EdN, Tag + ': full index has ' + Long2Str(i) + ' keys');
+  Full.Done;
+  {the index to edit starts with record 1 only}
+  One.Init('testcdx_one');
+  One.DBOpenRead;
+  W.Init('TESTCDX_ED');
+  W.AddTag('T', Expr, '', 0, False);
+  W.Build(One);
+  Check(W.CwError = 0, Tag + ': one record build, error ' + Long2Str(W.CwError));
+  W.Done;
+  One.Done;
+  X.Init('TESTCDX_ED');
+  X.OpenUpdate;
+  Check(X.CdxError = 0, Tag + ': open for update, error ' + Long2Str(X.CdxError));
+  If X.CdxError <> 0 Then
+    Begin
+    DB.Done;
+    Exit;
+    End;
+  X.SelectTag(1);
+  If Mode = 3 Then
+    X.SetKeyKind('N');
+  FillChar(EdGone, SizeOf(EdGone), True);
+  EdGone[1] := False;
+  {insert the other records in random order}
+  Shuffle;
+  Inserted := 0;
+  For i := 1 to EdN Do
+    If Perm[i] <> 1 Then
+      Begin
+      Put(Perm[i]);
+      EdGone[Perm[i]] := False;
+      Inc(Inserted);
+      If X.CdxError <> 0 Then
+        Begin
+        Check(False, Tag + ': insert of record ' + Long2Str(Perm[i]) + ' gave error ' + Long2Str(X.CdxError));
+        Break;
+        End;
+      End;
+  Check(X.CdxError = 0, Tag + ': inserts, error ' + Long2Str(X.CdxError));
+  EdVerify(X, Tag + ' after inserts', EdN);
+  X.SelectTag(1);
+  If Mode = 3 Then
+    X.SetKeyKind('N');
+  Check(X.TreeHeight >= 2, Tag + ': tree height');
+  {a key that is there already}
+  Put(1);
+  Check(X.CdxError = 1112, Tag + ': a second insert of record 1 gives ' + Long2Str(X.CdxError));
+  If EdBuild Then
+    If CopyFile('TESTCDX_ED.CDX', 'testcdx_keep_ed' + Long2Str(Mode) + 'a.CDX') Then;
+  {delete in another random order, checking on the way}
+  Shuffle;
+  Deleted := 0;
+  For i := 1 to EdN Do
+    Begin
+    Take(Perm[i]);
+    If X.CdxError <> 0 Then
+      Begin
+      Check(False, Tag + ': delete of record ' + Long2Str(Perm[i]) + ' gave error ' + Long2Str(X.CdxError));
+      Break;
+      End;
+    EdGone[Perm[i]] := True;
+    Inc(Deleted);
+    If (Deleted = 1000) or (Deleted = 2200) or (Deleted = EdN - 20) Then
+      Begin
+      EdVerify(X, Tag + ' after ' + Long2Str(Deleted) + ' deletes', EdN - Deleted);
+      If EdBuild And (Deleted = 2200) Then
+        If CopyFile('TESTCDX_ED.CDX', 'testcdx_keep_ed' + Long2Str(Mode) + 'b.CDX') Then;
+      End;
+    End;
+  Check(Deleted = EdN, Tag + ': ' + Long2Str(Deleted) + ' deletes done');
+  {nothing left}
+  X.SeekFirst;
+  Check(X.CdxError = 9999, Tag + ': empty index, SeekFirst gives ' + Long2Str(X.CdxError));
+  Take(5);
+  Check(X.CdxError = 1110, Tag + ': delete from an empty index gives ' + Long2Str(X.CdxError));
+  {and fill it again, in key order this time}
+  For i := 1 to EdN Do
+    Begin
+    Put(EdSeq[i]);
+    EdGone[EdSeq[i]] := False;
+    End;
+  Check(X.CdxError = 0, Tag + ': refill in order, error ' + Long2Str(X.CdxError));
+  EdVerify(X, Tag + ' refilled', EdN);
+  If EdBuild Then
+    If CopyFile('TESTCDX_ED.CDX', 'testcdx_keep_ed' + Long2Str(Mode) + 'c.CDX') Then;
+  {a key that is not there}
+  K := EdKeyOf(DB, 7, Mode, V);
+  If Mode = 3 Then
+    X.DeleteNumKey(V, 7999)
+  Else
+    X.DeleteKey(K, 7999);
+  Check(X.CdxError = 1110, Tag + ': delete of a key that is not there gives ' + Long2Str(X.CdxError));
+  X.Done;
+  {a read only open refuses}
+  X.Init('TESTCDX_ED');
+  X.Open;
+  X.SelectTag(1);
+  X.InsertKey('X', 5);
+  Check(X.CdxError = 1090, Tag + ': insert on a read only index gives ' + Long2Str(X.CdxError));
+  X.Done;
+  DB.Done;
+  End;
+
 Procedure TestErrors(Dir: String);
   Var
     X: Cdx;
@@ -794,6 +1108,10 @@ Begin
     TestHarbourNum(RealDir);
     TestWriter(RealDir, 'harbour/num_cdx', Keep);
     End;
+  EdBuild := Keep;
+  TestEdit(1);
+  TestEdit(2);
+  TestEdit(3);
   TestErrors(RealDir);
   WriteLn(Passed, ' passed, ', Failed, ' failed');
   If Failed > 0 Then
