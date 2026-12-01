@@ -2276,6 +2276,8 @@ Procedure Database.Init(Nm: String);
     DB^.DBHdr.Rsvd[i] := 0;
   DB^.Opened := False;
   DB^.ReadOnly := False;
+  DB^.Level7 := False;               {New does not clear memory}
+  DB^.Level2 := False;
   DB^.CreateOk := True;
   DB^.CurrRec := 0;
   DBError := 0;

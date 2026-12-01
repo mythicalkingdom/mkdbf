@@ -15,6 +15,7 @@ Everything is written in the Turbo Pascal dialect (`{$MODE TP}`, `Object` types,
 | `src/` | the units (below) and `MKB.Def`, the common compiler switches |
 | `tests/` | test programs, a dump tool, and Python helpers |
 | `build.sh` | builds everything; `./build.sh test` runs the whole suite |
+| `TODO.md` | what is planned: NTX (Clipper) and NSX (Six) indexes first, then the gaps listed below |
 | `original/` | the Borland Pascal sources: `MKDBF.PAS` (the newer one, converted here) and `MKDBF1.PAS` (an older version); kept locally, not in the git repository |
 | `private-samples/` | real data files used by the tests (not ours to redistribute, see [Sample files](#sample-files)) |
 | `build/` | compiler output |
@@ -143,6 +144,30 @@ Verified against two real dBase for Windows files: character, `+` (auto-incremen
 DBD::XBase source, and only a made-up test file has them), multi-digit and negative `N` keys
 (error 1060), `D`/`F` keys, descending tags, the FOR condition (not read).
 
+### MKMDXW – MDX writer (`src/MKMDXW.pas`)
+
+```pascal
+W.Init('QAID');
+W.AddTag('QAID_NO', 'QAID_No', 0);                                   { key length 0 = as long as the expression gives }
+W.AddTag('ENGINEER_IMPORTANCE', 'STR(Engineer_No)+STR(Importance)', 0);
+W.Build(DB);                                                         { writes QAID.MDX }
+W.Done;
+```
+
+Builds a whole `.MDX` from an open table (keys evaluated by `MKExpr`), in the layout of the
+dBase for Windows sample files: a 3072 byte header with the tag table (tag names form a
+binary tree, built in the order the tags were added), then for each tag a 1024 byte tag
+header and its 1024 byte pages. Up to 48 tags with names up to 32 characters.
+`engineer.MDX` rebuilt from `engineer.dbf` is **identical byte for byte** apart from the
+dates; the character and `+` tags of `qaid.MDX` hold the same keys.
+
+Key types written: character, and a field of type `+` used as it is (auto-increment).
+Numeric, date and logical keys, unique and descending tags are refused (error 1190), because
+the numeric key format is not understood beyond a few values. Branch pages (tags over about 40
+to 125 keys) follow the DBD::XBase description and are checked only by reading them back, like
+the reader. Not verified: that dBase itself opens the result. Remember byte 28 of the DBF
+header must be 1 for a production MDX.
+
 ### MKCDX – read-only CDX (`src/MKCDX.pas`)
 
 `Cdx` object, same shape as `Mdx`. Reads FoxPro / Visual FoxPro compound indexes: tag
@@ -192,7 +217,7 @@ DBF header set to 1 (the library does not set it).
 |---|---|---|---|
 | dBase II | read, create, append | via NDX code on the table | – |
 | dBase III / IV | read, create, edit | NDX | NDX (insert, delete, compact, reindex) |
-| dBase for Windows (Level 7) | read, edit | MDX (read only) | – |
+| dBase for Windows (Level 7) | read, edit | MDX (read only) | MDX (character and `+` tags) |
 | FoxPro / Visual FoxPro | read, edit | CDX | CDX (whole file from the DBF) |
 
 ## Error codes
@@ -236,14 +261,15 @@ the project), then checks by checksum that the sample files were not modified.
 | `tests/testdbf.pas` | all table dialects: field lists, record counts, values, deleted flags; dBase II read, append, and create (rebuilt file matches `dbase_02.dbf` byte for byte), and the creation limits |
 | `tests/testndx.pas` | NDX reading against real dBase files (DBD::XBase, Alpha Four); creating, inserting (ascending, descending, random, duplicates, deep trees), deleting to empty with rebalancing, `Compact`, `Reindex` compared with the real indexes, and indexes over dBase II tables |
 | `tests/ndxcheck.py` | independent NDX structure check: depth, branch keys, ordering, half-full nodes (`--minfill`); run on real and written files |
-| `tests/testmdx.pas` | MDX reader on the two real files (every key compared with its DBF record) and on a made-up file with branch pages |
+| `tests/testmdx.pas` | MDX reader on the two real files (every key compared with its DBF record) and on a made-up file with branch pages; the MDX writer: `engineer.MDX` rebuilt byte for byte, the character and `+` tags of `qaid.MDX` rebuilt, a 3000 record table with several levels, and the error cases |
 | `tests/make_test_mdx.py` | makes that multi-level MDX file |
+| `tests/mdxcheck.py` | independent MDX structure check: tag table and name tree, tag headers, depth, ordering, branch keys; `--strict` demands every block be accounted for (true for files `MKMDXW` writes) |
 | `tests/testcdx.pas` | CDX reader on `rooms.cdx` and 10 real Visual FoxPro files (every key checked against the key expression evaluated on the DBF, lookups through branch pages); the CDX writer rebuilt from the DBFs and compared key by key; error cases; a made-up file with numeric keys |
 | `tests/make_test_cdx.py` | makes that multi-level CDX file and the lists of its keys |
 | `tests/cdxcheck.py` | independent CDX structure check: decodes the compressed leaves itself; `--strict` also demands no unreachable pages (true for files `MKCDXW` writes) |
 | `tests/dumpcdx.pas` | **tool**: `dumpcdx file[.cdx]` lists tags, expressions, tree height and key counts, and checks each tag walks in order |
 
-Current results: `testdbf` 105 checks, `testndx` 518, `testmdx` 137, `testcdx` 427; 78 index
+Current results: `testdbf` 105 checks, `testndx` 518, `testmdx` 180, `testcdx` 427; 78 NDX files, 5 MDX
 files and 22 CDX files pass the independent Python checkers. Python 3 is optional – without it the
 made-up-file tests and the structure checks are skipped.
 
@@ -277,15 +303,15 @@ testing only; **check each source's licence before redistributing them.**
 ## Status and known gaps
 
 * Written and tested against real files: dBase II/III/IV/VFP/Level 7 tables, NDX (read, insert, delete,
-  compact, reindex), MDX read, CDX read and write. The unverified items are listed under each
+  compact, reindex), MDX read and write, CDX read and write. The unverified items are listed under each
   unit above; the main ones are MDX branch pages, MDX multi-digit and negative numbers, 8 byte
   numeric/date keys in CDX, and whether FoxPro accepts files written by `MKCDXW`.
-* Not implemented: MDX writing, CDX insert/delete of single keys (rebuild instead), memo
+* Not implemented (see `TODO.md`): NTX and NSX indexes, MDX numeric keys, CDX insert/delete of single keys (rebuild instead), memo
   files, DBF types beyond text access (`I`, `Y`, `T`, `@`, `B`, `V`, `O` come back as raw
   bytes except `+`), `.NTX`/`.NSX`/`.IDX` indexes, native dBase II index files, descending
   tags, FOR conditions in NDX/MDX.
 * Records are limited to 4000 bytes and 255 fields; indexes hold their entries in memory when
-  rebuilt (`Compact`, `Reindex`, the CDX writer), so very large tables need a lot of RAM.
+  rebuilt (`Compact`, `Reindex`, the CDX and MDX writers), so very large tables need a lot of RAM.
 
 ## Licence
 

@@ -69,7 +69,12 @@ if [ "$1" = "test" ]; then
     if command -v python3 >/dev/null 2>&1; then
       python3 tests/make_test_mdx.py "$scratch" >/dev/null && synth="$scratch"
     fi
-    (cd "$scratch" && "$root"/build/testmdx "$root"/private-samples/Data $synth) || { rm -rf "$scratch"; exit 1; }
+    (cd "$scratch" && "$root"/build/testmdx "$root"/private-samples/Data "${synth:--}" keep) || { rm -rf "$scratch"; exit 1; }
+    if command -v python3 >/dev/null 2>&1; then
+      python3 tests/mdxcheck.py private-samples/Data/*.MDX | grep -c ' OK$' | sed 's/$/ real MDX files pass the independent structure check/'
+      python3 tests/mdxcheck.py --strict "$scratch"/testmdx_keep_*.MDX | grep -c ' OK$' | sed 's/$/ MDX files written by MKMDXW pass it too/'
+      python3 tests/mdxcheck.py private-samples/Data/*.MDX "$scratch"/testmdx_keep_*.MDX | grep PROBLEMS && { rm -rf "$scratch"; exit 1; }
+    fi
     rm -rf "$scratch"
   fi
   # CDX reader and writer: rooms.cdx and the real Visual FoxPro files, plus a

@@ -4,14 +4,18 @@ Program TestMDX;
 
 { TestMDX - check the MKMDX reader.
 
-  Usage: testmdx <folder with engineer.MDX and qaid.MDX> [folder with synth.mdx]
+  Usage: testmdx <folder with engineer.MDX and qaid.MDX> [folder with synth.mdx or -] [keep]
+  ('keep' leaves the MDX files MKMDXW wrote as testmdx_keep_N.MDX)
 
   The two real files come from dBase for Windows; their expected results were
   worked out from the DBFs that go with them.  synth.mdx is made by
   make_test_mdx.py and has branch pages, which the real files lack.
   Exit code: 0 = all passed, 1 = something failed. }
 
-Uses MKMDX, MKDBF, MKString, MKFile;
+Uses MKMDX, MKMDXW, MKDBF, MKString, MKFile;
+
+Type
+  PLong = ^LongInt;
 
 Var
   Passed, Failed: LongInt;
@@ -481,6 +485,326 @@ Procedure TestAgainstDBF(Dir, Name: String);
   DB.Done;
   End;
 
+{ ---- the writer ---- }
+
+Var
+  Keep: Boolean;
+  KeepNo: LongInt;
+
+Procedure KeepFile(Name: String);
+  Begin
+  If Keep Then
+    Begin
+    Inc(KeepNo);
+    If CopyFile(Name, 'testmdx_keep_' + Long2Str(KeepNo) + '.MDX') Then;
+    End;
+  End;
+
+Procedure EraseFile_(Name: String);
+  Var
+    F: File;
+    i: Integer;
+
+  Begin
+  If FileExist(Name) Then
+    Begin
+    Assign(F, Name);
+    Erase(F);
+    i := IoResult;
+    End;
+  End;
+
+{engineer.MDX rebuilt from engineer.dbf must be the same file but for dates}
+Procedure TestWriteEngineer(Dir: String);
+  Var
+    DB: DataBase;
+    W: Mdxw;
+    F, G: File;
+    A, B: Array[0..7167] of Byte;
+    Diff, i, First: LongInt;
+    Skip: Array[0..7167] of Boolean;
+    N, Blk: LongInt;
+
+  Begin
+  WriteLn('writer: engineer.MDX rebuilt from engineer.dbf');
+  DB.Init(Dir + '/engineer');
+  DB.DBOpenRead;
+  Check(DB.DBError = 0, 'DBF open, error ' + Long2Str(DB.DBError));
+  W.Init('ENGINEER');
+  W.AddTag('ENGINEER_NO', 'Engineer_No', 0);
+  W.AddTag('LASTNAME', 'LastName', 0);
+  W.Build(DB);
+  Check(W.WError = 0, 'Build, error ' + Long2Str(W.WError));
+  W.Done;
+  DB.Done;
+  Assign(F, Dir + '/engineer.MDX');
+  Reset(F, 1);
+  Check(FileSize(F) = 7168, 'original is 7168 bytes');
+  BlockRead(F, A, 7168);
+  Close(F);
+  Assign(G, 'ENGINEER.MDX');
+  Reset(G, 1);
+  Check(FileSize(G) = 7168, 'written file is ' + Long2Str(FileSize(G)) + ' bytes, expected 7168');
+  If FileSize(G) = 7168 Then
+    Begin
+    BlockRead(G, B, 7168);
+    FillChar(Skip, SizeOf(Skip), False);
+    For i := 1 to 3 Do
+      Skip[i] := True;                         {creation date}
+    For i := 44 to 46 Do
+      Skip[i] := True;                         {update date}
+    For N := 0 to 1 Do                         {date in each tag header}
+      Begin
+      Blk := PLong(@A[555 + N * 43])^;
+      For i := 257 to 259 Do
+        Skip[Blk * 512 + i] := True;
+      End;
+    Diff := 0;
+    First := -1;
+    For i := 0 to 7167 Do
+      If (A[i] <> B[i]) and Not Skip[i] Then
+        Begin
+        Inc(Diff);
+        If First < 0 Then
+          First := i;
+        End;
+    Check(Diff = 0, Long2Str(Diff) + ' bytes differ from engineer.MDX, first at ' + Long2Str(First));
+    End;
+  Close(G);
+  KeepFile('ENGINEER.MDX');
+  EraseFile_('ENGINEER.MDX');
+  End;
+
+{the character and auto increment tags of qaid.MDX, rebuilt, hold the same keys}
+Procedure TestWriteQaid(Dir: String);
+  Var
+    DB: DataBase;
+    W: Mdxw;
+    Orig, Mine: Mdx;
+    t, ot: Word;
+    Cnt, Mism: LongInt;
+    Names: Array[1..3] of String[24];
+    Exprs: Array[1..3] of String[40];
+
+  Begin
+  WriteLn('writer: qaid.MDX tags rebuilt from qaid.dbf');
+  Names[1] := 'IMPORTANCE_ENGINEER';
+  Exprs[1] := 'STR(Importance)+STR(Engineer_No)';
+  Names[2] := 'QAID_NO';
+  Exprs[2] := 'QAID_No';
+  Names[3] := 'ENGINEER_IMPORTANCE';
+  Exprs[3] := 'STR(Engineer_No)+STR(Importance)';
+  DB.Init(Dir + '/qaid');
+  DB.DBOpenRead;
+  W.Init('QAID');
+  For t := 1 to 3 Do
+    W.AddTag(Names[t], Exprs[t], 0);
+  W.Build(DB);
+  Check(W.WError = 0, 'Build, error ' + Long2Str(W.WError));
+  W.Done;
+  Orig.Init(Dir + '/qaid');
+  Orig.Open;
+  Mine.Init('QAID');
+  Mine.Open;
+  Check((Orig.MdxError = 0) and (Mine.MdxError = 0), 'open both');
+  If (Orig.MdxError = 0) and (Mine.MdxError = 0) Then
+    Begin
+    Check(Mine.NumTags = 3, 'tags written: ' + Long2Str(Mine.NumTags));
+    For t := 1 to 3 Do
+      Begin
+      ot := Orig.FindTag(Names[t]);
+      Orig.SelectTag(ot);
+      Mine.SelectTag(Mine.FindTag(Names[t]));
+      Check((Mine.KeyType = Orig.KeyType) and (Mine.KeyLength = Orig.KeyLength) and
+            (Mine.KeyExpr = Orig.KeyExpr) and (Mine.KeyFormat = Orig.KeyFormat),
+            Names[t] + ': type, length, expression and format match');
+      Cnt := 0;
+      Mism := 0;
+      Orig.SeekFirst;
+      Mine.SeekFirst;
+      While (Orig.MdxError = 0) and (Mine.MdxError = 0) Do
+        Begin
+        If (Orig.CurrRecord <> Mine.CurrRecord) or (Orig.CurrKeyStr <> Mine.CurrKeyStr) Then
+          Inc(Mism);
+        Inc(Cnt);
+        Orig.SeekNext;
+        Mine.SeekNext;
+        End;
+      Check((Orig.MdxError = 9999) and (Mine.MdxError = 9999), Names[t] + ': both walks end normally');
+      Check((Cnt = 18) and (Mism = 0), Names[t] + ': ' + Long2Str(Cnt) + ' keys, ' + Long2Str(Mism) + ' differ');
+      End;
+    End;
+  Mine.Done;
+  Orig.Done;
+  KeepFile('QAID.MDX');
+  EraseFile_('QAID.MDX');
+  {a numeric tag is refused}
+  W.Init('QAID');
+  W.AddTag('IMPORTANCE', 'Importance', 0);
+  W.Build(DB);
+  Check(W.WError = 1190, 'numeric key refused: ' + Long2Str(W.WError));
+  W.Done;
+  EraseFile_('QAID.MDX');
+  DB.Done;
+  End;
+
+{a table made here, big enough for several levels}
+Procedure TestWriteBig;
+  Var
+    DB: DataBase;
+    W: Mdxw;
+    X: Mdx;
+    i, Cnt, Bad, Rn, Prev, Seed: LongInt;
+    K, PK: String;
+    t, j: Word;
+    Sorted, Ex: Boolean;
+    Seen: Array[1..3000] of Byte;
+    Keys: Array[1..3000] of String[30];
+
+  Begin
+  WriteLn('writer: a 3000 record table, two tags, several levels');
+  Seed := 4711;
+  DB.Init('testmdx_tbl');
+  DB.AddCharField('NAME', 12);
+  DB.AddCharField('BIG', 30);
+  DB.DBCreate;
+  For i := 1 to 3000 Do
+    Begin
+    DB.ClearRecord;
+    K := '';
+    For j := 1 to 1 + (i Mod 6) Do
+      Begin
+      Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+      K := K + Chr(65 + (Seed Shr 8) Mod 6);
+      End;
+    DB.PutField(1, K);
+    Seed := (Seed * 1103515245 + 12345) And $7fffffff;
+    DB.PutField(2, 'COMMON-PREFIX-' + Long2Str((Seed Shr 8) Mod 500) + Chr(97 + i Mod 20));
+    DB.AppendRecord;
+    End;
+  Check(DB.DBError = 0, 'table written, error ' + Long2Str(DB.DBError));
+  W.Init('TESTMDX_BIG');
+  W.AddTag('NAME', 'name', 0);
+  W.AddTag('BIG', 'big', 0);
+  W.Build(DB);
+  Check(W.WError = 0, 'Build, error ' + Long2Str(W.WError));
+  W.Done;
+  X.Init('TESTMDX_BIG');
+  X.Open;
+  Check(X.MdxError = 0, 'open, error ' + Long2Str(X.MdxError));
+  If X.MdxError = 0 Then
+    For t := 1 to 2 Do
+      Begin
+      X.SelectTag(t);
+      Check(X.MdxError = 0, X.TagName(t) + ': select, error ' + Long2Str(X.MdxError));
+      Check(X.TreeHeight >= 2, X.TagName(t) + ': tree is ' + Long2Str(X.TreeHeight) + ' levels');
+      FillChar(Seen, SizeOf(Seen), 0);
+      Cnt := 0;
+      Bad := 0;
+      Sorted := True;
+      PK := '';
+      Prev := 0;
+      X.SeekFirst;
+      While (X.MdxError = 0) and (Cnt <= 3005) Do
+        Begin
+        Rn := X.CurrRecord;
+        K := X.CurrKeyStr;
+        If (Rn >= 1) and (Rn <= 3000) Then
+          Begin
+          Inc(Seen[Rn]);
+          DB.GetRecord(Rn);
+          If K <> DB.GetField(t) Then
+            Inc(Bad);
+          If Cnt < 3000 Then
+            Keys[Cnt + 1] := Copy(K, 1, 30);
+          End
+        Else
+          Inc(Bad);
+        If (Cnt > 0) and (K < PK) Then
+          Sorted := False;
+        If (Cnt > 0) and (K = PK) and (Rn < Prev) Then
+          Sorted := False;
+        PK := K;
+        Prev := Rn;
+        Inc(Cnt);
+        X.SeekNext;
+        End;
+      Check(X.MdxError = 9999, X.TagName(t) + ': walk ended with ' + Long2Str(X.MdxError));
+      Check(Cnt = 3000, X.TagName(t) + ': ' + Long2Str(Cnt) + ' keys');
+      Check(Sorted, X.TagName(t) + ': keys out of order');
+      Check(Bad = 0, X.TagName(t) + ': ' + Long2Str(Bad) + ' keys differ from their records');
+      Bad := 0;
+      For i := 1 to 3000 Do
+        If Seen[i] <> 1 Then
+          Inc(Bad);
+      Check(Bad = 0, X.TagName(t) + ': ' + Long2Str(Bad) + ' records missing or repeated');
+      Bad := 0;
+      For i := 1 to 50 Do
+        Begin
+        K := Keys[(i * 59) Mod 3000 + 1];
+        X.FindKey(K, Rn, Ex);
+        If Not Ex Then
+          Inc(Bad);
+        End;
+      Check(Bad = 0, X.TagName(t) + ': ' + Long2Str(Bad) + ' of 50 lookups missed');
+      Cnt := 0;
+      X.SeekLast;
+      While (X.MdxError = 0) and (Cnt <= 3005) Do
+        Begin
+        Inc(Cnt);
+        X.SeekPrior;
+        End;
+      Check((Cnt = 3000) and (X.MdxError = 9999), X.TagName(t) + ': backwards walk saw ' + Long2Str(Cnt));
+      End;
+  X.Done;
+  KeepFile('TESTMDX_BIG.MDX');
+  DB.Done;
+  EraseFile_('TESTMDX_BIG.MDX');
+  EraseFile_('testmdx_tbl.DBF');
+  EraseFile_('testmdx_tbl.dbf');
+  End;
+
+Procedure TestWriterErrors;
+  Var
+    DB: DataBase;
+    W: Mdxw;
+
+  Begin
+  WriteLn('writer: error handling');
+  DB.Init('testmdx_tbl2');
+  DB.AddCharField('NAME', 10);
+  DB.AddNumField('N', 5, 0);
+  DB.DBCreate;
+  DB.ClearRecord;
+  DB.PutField(1, 'ABC');
+  DB.PutField(2, '    7');
+  DB.AppendRecord;
+  W.Init('TESTMDX_ERR');
+  W.AddTag('BADNUM', 'N', 0);
+  W.Build(DB);
+  Check(W.WError = 1190, 'a numeric key gives ' + Long2Str(W.WError));
+  W.Done;
+  W.Init('TESTMDX_ERR');
+  W.AddTag('BADEXPR', 'NOSUCHFIELD', 0);
+  W.Build(DB);
+  Check(W.WError = 1301, 'unknown field gives ' + Long2Str(W.WError));
+  W.Done;
+  W.Init('TESTMDX_ERR');
+  W.AddTag('A', 'name', 0);
+  W.AddTag('A', 'name', 0);
+  W.Build(DB);
+  Check(W.WError = 1174, 'two tags with one name give ' + Long2Str(W.WError));
+  W.Done;
+  W.Init('TESTMDX_ERR');
+  W.Build(DB);
+  Check(W.WError = 1173, 'no tags give ' + Long2Str(W.WError));
+  W.Done;
+  DB.Done;
+  EraseFile_('TESTMDX_ERR.MDX');
+  EraseFile_('testmdx_tbl2.DBF');
+  EraseFile_('testmdx_tbl2.dbf');
+  End;
+
 Procedure TestErrors(Dir: String);
   Var
     X: Mdx;
@@ -527,14 +851,20 @@ Begin
     RealDir := ParamStr(1);
   If ParamCount > 1 Then
     SynthDir := ParamStr(2);
+  Keep := (ParamCount > 2) and (ParamStr(3) = 'keep');
+  KeepNo := 0;
   Passed := 0;
   Failed := 0;
   TestEngineer(RealDir);
   TestQaid(RealDir);
   TestAgainstDBF(RealDir, 'engineer');
   TestAgainstDBF(RealDir, 'qaid');
-  If SynthDir <> '' Then
+  If (SynthDir <> '') and (SynthDir <> '-') Then
     TestSynth(SynthDir);
+  TestWriteEngineer(RealDir);
+  TestWriteQaid(RealDir);
+  TestWriteBig;
+  TestWriterErrors;
   TestErrors(RealDir);
   WriteLn(Passed, ' passed, ', Failed, ' failed');
   If Failed > 0 Then
