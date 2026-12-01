@@ -70,8 +70,18 @@ writing is the same for all of them; what differs is the header and field descri
 Up to 255 fields (`MaxDBFields`) and records up to 4000 bytes. The field count is found
 by reading descriptors up to the terminator, not by dividing the header length.
 
-**Tables written:** dBase III (`DBCreate`) and dBase II (`DBCreate2`; 1–32 fields of
-type C, N or L, records up to 1000 bytes, names up to 10 characters).
+**Tables written:** dBase III (`DBCreate`), dBase II (`DBCreate2`; 1–32 fields of
+type C, N or L, records up to 1000 bytes, names up to 10 characters), Visual FoxPro and dBase for
+Windows (Level 7): `DBCreateFor(Layout)` with `dbDBase2`, `dbDBase3`, `dbFoxPro` or `dbLevel7`.
+
+* **Visual FoxPro** (`dbFoxPro`): C, V, Q, N, F, D, L, T, I, Y, B (double), M, G, P and `AddAutoIncField`
+  (an `I` with the automatic-number flag). Lengths of the fixed types are set for you. Names up to 10
+  characters. `SetFieldFlags(n, 2)` makes the field you just added nullable (4 binary, 8 auto increment).
+  The hidden `_NullFlags` field is added when it is needed, the version is `$30`, `$31` (automatic
+  number) or `$32` (varchar), and memos go to an `.FPT`.
+* **dBase Level 7** (`dbLevel7`): C, N, F, D, L, `@` (`AddDateTimeField`), I, `+`, O (`AddDoubleField`),
+  M, B, G; names up to 31 characters. Version `$04`, or `$8C` with a memo, which goes to a dBase IV `.DBT`.
+* A type the layout does not have gives 1181, a bad name 1183, a record longer than 4000 bytes 1182.
 
 ```pascal
 DB.Init('people');                       { file people.DBF }
@@ -90,8 +100,9 @@ WriteLn(DB.GetCharField(1), DB.GetNumField(2));
 DB.Done;
 ```
 
-Calls: `Init Done DBOpen DBOpenRead DBCreate DBCreate2 AddField/AddCharField/
-AddNumField/AddDateField/AddLogicField/AddMemoField GetRecord PutRecord AppendRecord
+Calls: `Init Done DBOpen DBOpenRead DBCreate DBCreate2 DBCreateFor AddField/AddCharField/
+AddNumField/AddDateField/AddLogicField/AddMemoField AddIntField AddCurrencyField AddDateTimeField
+AddDoubleField AddVarCharField AddAutoIncField SetFieldFlags NumberOfFields GetRecord PutRecord AppendRecord
 DeleteRecord UnDeleteRecord IsDeleted IsCurrRecDeleted ClearRecord NumberOfRecords
 RecordSize CurrRecordNum GetField PutField GetCharField PutCharField GetNumField
 PutNumField GetMemoField PutMemoField GetDateField PutDateField GetLogicField
@@ -114,7 +125,8 @@ text and zeroes binary fields. `dumpdbf file -t` prints every record as one line
 
 **Limits.** `GetNumField` returns whole numbers (a field with decimals gives error
 1060 – use `GetFloatField`). `DBCreate` writes dBase III only (with a `.DBT` when it has a memo
-field).
+field); use `DBCreateFor` for the others. Automatic-number fields are not counted up: put the value in
+yourself (`PutIntField`), the next value kept in the field descriptor is not updated.
 
 **Memo fields.** A table with memo fields opens its memo file with it (`.DBT`, `.FPT` or `.SMT`, see
 [Memo files](#memo-files-mkmemoabs-and-mkmemoopn)); a table whose memo file is missing still opens,

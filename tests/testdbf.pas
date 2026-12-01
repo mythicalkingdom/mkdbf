@@ -10,7 +10,7 @@ Program TestDBF;
   Exit code: 0 = all passed, 1 = something failed.  Files are opened
   read only. }
 
-Uses Dos, MKDBF, MKString, MKFile;
+Uses Dos, MKDBF, MKMemoAbs, MKString, MKFile;
 
 Var
   Dir: String;
@@ -490,9 +490,8 @@ Procedure TestDialects;
 { ---- the field types beyond text ---- }
 
 {every record of a table as text, against what Harbour 3.0.0 read from the same file}
-Procedure CompareWithHarbour(Table, Expect: String);
+Procedure CompareRecords(Var DB: DataBase; Table, Expect: String; MaxRec: LongInt);
   Var
-    DB: DataBase;
     F: Text;
     Line, Ours: AnsiString;
     n, i: LongInt;
@@ -506,13 +505,11 @@ Procedure CompareWithHarbour(Table, Expect: String);
     WriteLn('  (no ', Expect, ', skipped)');
     Exit;
     End;
-  If Not OpenDB(DB, Table) Then
-    Exit;
   Assign(F, Dir + '/fields/' + Expect);
   Reset(F);
   Bad := 0;
   Total := 0;
-  For n := 1 to DB.NumberOfRecords Do
+  For n := 1 to MaxRec Do
     Begin
     If Eof(F) Then
       Break;
@@ -543,10 +540,26 @@ Procedure CompareWithHarbour(Table, Expect: String);
       End;
     End;
   Close(F);
-  Check((Bad = 0) and (Total = DB.NumberOfRecords), Table + ': ' + Long2Str(Total) + ' of ' + Long2Str(DB.NumberOfRecords) +
+  Check((Bad = 0) and (Total = MaxRec), Table + ': ' + Long2Str(Total) + ' of ' + Long2Str(MaxRec) +
         ' records the same as Harbour read them, ' + Long2Str(Bad) + ' differences');
+  End;
+
+Procedure CompareWithHarbour(Table, Expect: String);
+  Var
+    DB: DataBase;
+
+  Begin
+  If Not FileExist(Dir + '/fields/' + Expect) Then
+    Begin
+    WriteLn('field values as text against Harbour: ', Table, '  (no ', Expect, ', skipped)');
+    Exit;
+    End;
+  If Not OpenDB(DB, Table) Then
+    Exit;
+  CompareRecords(DB, Table, Expect, DB.NumberOfRecords);
   DB.Done;
   End;
+
 
 Function Near(A, B: Double): Boolean;
   Begin
@@ -788,6 +801,339 @@ Procedure TestFieldWrite;
   DB.Done;
   End;
 
+{ ---- creating Visual FoxPro and Level 7 tables ---- }
+
+{the first Len bytes of a file}
+Function ReadHead(FileName: String; Var Buf; Len: Word): Word;
+  Var
+    F: File;
+    N: Word;
+
+  Begin
+  ReadHead := 0;
+  Assign(F, FileName);
+  Reset(F, 1);
+  If IoResult <> 0 Then
+    Exit;
+  BlockRead(F, Buf, Len, N);
+  Close(F);
+  ReadHead := N;
+  End;
+
+{make the table of a real file again, with the same fields, and compare the header and every field descriptor byte for byte.
+ Not compared: the date and record count, byte 28 (a production index), what the file has after the field list, the next
+ value of an automatic number, and in Level 7 the flag that a field has an MDX tag.}
+Procedure RecreateLikeReal(Table: String; Layout: DBDialectType);
+  Var
+    Src, New: DataBase;
+    A, B: Array[0..4999] of Byte;
+    NA, NB: Word;
+    i, k, Last: Word;
+    Bad: Word;
+    DescLen, First: Word;
+    Memo, SrcMemo: Boolean;
+    Name: String;
+
+  Begin
+  Name := 'tcr_' + Long2Str(Passed + Failed);
+  Src.Init(Dir + '/' + Table);
+  Src.DBOpenRead;
+  If Src.DBError <> 0 Then
+    Begin
+    Check(False, Table + ': does not open, error ' + Long2Str(Src.DBError));
+    Src.Done;
+    Exit;
+    End;
+  New.Init(Name);
+  For i := 1 to Src.DB^.NumFields Do
+    If Src.DB^.DBFields[i].FldType <> '0' Then
+      Begin
+      New.AddField(Src.FieldName(i), Src.DB^.DBFields[i].FldType, Src.DB^.DBFields[i].Lgth, Src.DB^.DBFields[i].Decimals);
+      If Layout = dbFoxPro Then
+        New.SetFieldFlags(New.NumberOfFields, Src.DB^.DBFields[i].Rsvd[18]);
+      End;
+  New.DBCreateFor(Layout);
+  If New.DBError <> 0 Then
+    Begin
+    Check(False, Table + ': DBCreateFor gave error ' + Long2Str(New.DBError));
+    New.Done;
+    Src.Done;
+    Exit;
+    End;
+  Check((New.GetDialect = Layout) and (New.NumberOfFields = Src.NumberOfFields) and (New.RecordSize = Src.RecordSize),
+        Table + ': ' + Long2Str(New.NumberOfFields) + ' fields of ' + Long2Str(Src.NumberOfFields) + ', record length ' + Long2Str(New.RecordSize) + ' of ' + Long2Str(Src.RecordSize));
+  SrcMemo := Src.HasMemoFields;
+  Memo := New.HasMemoFields;
+  Check((SrcMemo = Memo) and (New.MemoFileOpen = Memo), Table + ': a memo file when the table has memo fields');
+  First := New.DB^.DBHdr.HdrLgth;
+  Last := Src.DB^.DBHdr.HdrLgth;
+  Check(First = Last, Table + ': header length ' + Long2Str(First) + ' of ' + Long2Str(Last));
+  New.Done;
+  NA := ReadHead(DataFileName(Dir + '/' + Table, 'DBF', False), A, 4999);
+  NB := ReadHead(Name + '.dbf', B, 4999);
+  Bad := 0;
+  If Layout = dbFoxPro Then
+    Begin
+    DescLen := 32;
+    First := 32;
+    End
+  Else
+    Begin
+    DescLen := 48;
+    First := 68;
+    End;
+  {header: 0, 8 to 27, 29 to 31 (and byte 28 bit 2, the memo bit, in Visual FoxPro)}
+  If A[0] <> B[0] Then Inc(Bad);
+  For k := 8 to 27 Do If A[k] <> B[k] Then Inc(Bad);
+  For k := 29 to 31 Do If A[k] <> B[k] Then Inc(Bad);
+  If Layout = dbFoxPro Then
+    If (A[28] And 2) <> (B[28] And 2) Then Inc(Bad);
+  If Layout = dbLevel7 Then
+    For k := 32 to 67 Do If A[k] <> B[k] Then Inc(Bad);
+  Check(Bad = 0, Table + ': header bytes the same, ' + Long2Str(Bad) + ' differences, version ' + HexByte(A[0]) + ' and ' + HexByte(B[0]));
+  Bad := 0;
+  k := First;
+  While (A[k] <> 13) and (k < 4900) Do
+    Begin
+    For i := 0 to DescLen - 1 Do
+      Begin
+      If A[k + i] <> B[k + i] Then
+        Begin
+        If (Layout = dbFoxPro) and (i >= 19) and (i <= 22) and ((A[k + 18] And 8) <> 0) Then
+        Else
+          If (Layout = dbLevel7) and ((i = 37) or ((i >= 42) and (i <= 45))) Then
+          Else
+            Begin
+            Inc(Bad);
+            If Bad < 4 Then
+              WriteLn('    descriptor at ', k, ' byte ', i, ': real ', HexByte(A[k + i]), ' ours ', HexByte(B[k + i]));
+            End;
+        End;
+      End;
+    Inc(k, DescLen);
+    End;
+  Check((Bad = 0) and (B[k] = 13), Table + ': every field descriptor the same, ' + Long2Str(Bad) + ' differences, ' + Long2Str((k - First) Div DescLen) + ' descriptors');
+  Src.Done;
+  End;
+
+{Visual FoxPro: one field of each kind, filled in and read back, then what Harbour 3.0.0 read from the same file}
+Procedure TestCreateVFP;
+  Var
+    DB: DataBase;
+    DT: DateTime;
+    Ms: LongInt;
+    n: LongInt;
+    S: String;
+    Buf: Array[0..99] of Char;
+
+  Begin
+  WriteLn('create: Visual FoxPro');
+  DB.Init('tcr_vfp');
+  DB.AddAutoIncField('ID');
+  DB.AddCharField('NAME', 20);
+  DB.SetFieldFlags(DB.NumberOfFields, 2);
+  DB.AddCharField('CODE', 5);
+  DB.AddNumField('QTY', 8, 2);
+  DB.AddDateField('BORN');
+  DB.AddLogicField('ACTIVE');
+  DB.AddMemoField('NOTES');
+  DB.AddIntField('CNT');
+  DB.SetFieldFlags(DB.NumberOfFields, 2);
+  DB.AddCurrencyField('PRICE');
+  DB.AddDateTimeField('STAMP');
+  DB.SetFieldFlags(DB.NumberOfFields, 2);
+  DB.AddDoubleField('RATIO', 2);
+  DB.AddVarCharField('VAR', 30);
+  DB.AddVarCharField('VAR2', 10);
+  DB.SetFieldFlags(DB.NumberOfFields, 2);
+  DB.DBCreateFor(dbFoxPro);
+  Check(DB.DBError = 0, 'DBCreateFor(dbFoxPro), error ' + Long2Str(DB.DBError));
+  Check(DB.GetDialect = dbFoxPro, 'the table is a Visual FoxPro one');
+  Check(DB.NumberOfFields = 14, 'the hidden _NullFlags field is there: ' + Long2Str(DB.NumberOfFields) + ' fields');
+  Check(DB.DB^.DBHdr.Version = $32, 'version $32 for a table with varchar fields: $' + HexByte(DB.DB^.DBHdr.Version));
+  Check((DB.TableFlags And 2) <> 0, 'byte 28 says there is a memo file');
+  Check(DB.MemoFileOpen and (DB.GetMemoObj^.GetFormat = mfFpt), 'and an FPT was made');
+  {record 1: everything filled in}
+  DB.ClearRecord;
+  DB.PutIntField(1, 1);
+  DB.PutCharField(2, 'first');
+  DB.PutCharField(3, 'A1');
+  DB.PutFloatField(4, 12.5);
+  DT.Year := 2024; DT.Month := 2; DT.Day := 29; DT.Hour := 23; DT.Min := 59; DT.Sec := 58;
+  DB.PutDateField(5, DT);
+  DB.PutLogicField(6, 'T');
+  DB.PutMemoText(7, 'hello memo');
+  DB.PutIntField(8, 7);
+  DB.PutFloatField(9, 19.99);
+  DB.PutDateTimeField(10, DT, 123);
+  DB.PutFloatField(11, 3.25);
+  DB.PutVarCharField(12, 'short');
+  DB.PutVarCharField(13, 'x');
+  Check(DB.DBError = 0, 'record 1 put together, error ' + Long2Str(DB.DBError));
+  DB.AppendRecord;
+  {record 2: negative and empty values}
+  DB.ClearRecord;
+  DB.PutIntField(1, 2);
+  DB.PutFloatField(4, -0.5);
+  DB.PutFloatField(9, -0.0001);
+  DB.PutFloatField(11, -1000.5);
+  DB.PutVarCharField(12, '');
+  DB.PutVarCharField(13, 'tenletters');
+  DB.PutCharField(2, 'second');
+  DB.AppendRecord;
+  {record 3: varchar as long as the field}
+  DB.ClearRecord;
+  DB.PutIntField(1, 3);
+  DB.PutCharField(2, 'third');
+  DB.PutIntField(8, -2147483647);
+  DB.PutVarCharField(12, '123456789012345678901234567890');
+  DB.PutVarCharField(13, 'abc');
+  DB.PutMemoText(7, 'third memo');
+  DB.AppendRecord;
+  {record 4: null fields}
+  DB.ClearRecord;
+  DB.PutIntField(1, 4);
+  DB.SetNullField(2, True);
+  DB.SetNullField(8, True);
+  DB.SetNullField(10, True);
+  DB.SetNullField(13, True);
+  DB.PutVarCharField(12, 'v');
+  DB.AppendRecord;
+  Check(DB.DBError = 0, 'four records appended, error ' + Long2Str(DB.DBError));
+  DB.Done;
+  DB.Init('tcr_vfp');
+  DB.DBOpenRead;
+  Check((DB.DBError = 0) and (DB.GetDialect = dbFoxPro) and (DB.NumberOfRecords = 4), 'it opens again with 4 records');
+  DB.GetRecord(1);
+  Check((DB.GetIntField(1) = 1) and (DB.GetFieldText(2) = 'first') and (DB.GetFieldText(4) = '12.50') and (DB.GetFieldText(5) = '2024-02-29') and
+        (DB.GetFieldText(6) = 'T') and (DB.GetMemoText(7) = 'hello memo') and (DB.GetIntField(8) = 7) and (DB.GetFieldText(9) = '19.9900') and
+        (DB.GetFieldText(10) = '2024-02-29 23:59:58.123') and (DB.GetFieldText(11) = '3.2500000000') and (DB.GetFieldText(12) = 'short') and
+        (DB.GetFieldText(13) = 'x'), 'record 1 read back');
+  DB.GetRecord(2);
+  Check((DB.GetFieldText(4) = '-0.50') and (DB.GetFieldText(9) = '-0.0001') and (DB.GetFieldText(11) = '-1000.5000000000') and (DB.GetFieldText(12) = '') and
+        (DB.GetFieldText(13) = 'tenletters') and (DB.GetFieldText(6) = 'F') and (DB.GetFieldText(5) = '') and (DB.GetMemoLength(7) = 0), 'record 2: negative, empty, a varchar as long as its field');
+  DB.GetRecord(3);
+  Check((DB.GetIntField(8) = -2147483647) and (DB.GetFieldText(12) = '123456789012345678901234567890') and (DB.GetMemoText(7) = 'third memo'), 'record 3: the most negative integer, a full varchar');
+  DB.GetRecord(4);
+  Check(DB.IsNullField(2) and DB.IsNullField(8) and DB.IsNullField(10) and DB.IsNullField(13) and Not DB.IsNullField(3) and Not DB.IsNullField(1), 'record 4: the null fields, and only those');
+  Check((DB.GetFieldText(2) = '') and (DB.GetFieldText(8) = '') and (DB.GetFieldText(12) = 'v'), 'null fields show nothing');
+  Check((DB.FieldFlags(1) = $0C) and (DB.FieldFlags(2) = 2) and (DB.FieldFlags(14) = 5), 'flags: automatic number, nullable, _NullFlags hidden binary');
+  CompareRecords(DB, 'tcr_vfp (made here, read by Harbour 3.0.0)', 'created_vfp.txt', 3);
+  DB.Done;
+  {a field type the layout does not have, a name too long, a record too long}
+  DB.Init('tcr_bad');
+  DB.AddField('A', '@', 8, 0);
+  DB.DBCreateFor(dbFoxPro);
+  Check(DB.DBError = 1181, 'an @ field is refused in Visual FoxPro: ' + Long2Str(DB.DBError));
+  DB.Done;
+  DB.Init('tcr_bad');
+  DB.AddCharField('ELEVENCHARS', 5);
+  DB.DBCreateFor(dbFoxPro);
+  Check(DB.DBError = 1183, 'a name of 11 characters is refused: ' + Long2Str(DB.DBError));
+  DB.Done;
+  DB.Init('tcr_bad');
+  DB.AddCharField('A', 200);
+  DB.AddCharField('B', 200);
+  For n := 1 to 12 Do
+    DB.AddCharField('F' + Long2Str(n), 200);
+  DB.AddCharField('Z', 200);
+  DB.AddCharField('Y', 200);
+  DB.AddCharField('X', 200);
+  DB.AddCharField('W', 200);
+  DB.AddCharField('V', 200);
+  DB.AddCharField('U', 200);
+  DB.AddCharField('T', 200);
+  DB.AddCharField('S', 200);
+  DB.DBCreateFor(dbFoxPro);
+  Check(DB.DBError = 1182, 'a record longer than the buffer is refused: ' + Long2Str(DB.DBError));
+  DB.Done;
+  End;
+
+{dBase for Windows (Level 7)}
+Procedure TestCreateLevel7;
+  Var
+    DB: DataBase;
+    DT: DateTime;
+    Ms: LongInt;
+
+  Begin
+  WriteLn('create: dBase Level 7');
+  DB.Init('tcr_l7');
+  DB.AddAutoIncField('Engineer_No');
+  DB.AddCharField('A_Rather_Long_Field_Name', 20);
+  DB.AddNumField('Amount', 10, 2);
+  DB.AddDateField('Born');
+  DB.AddLogicField('Active');
+  DB.AddMemoField('Notes');
+  DB.AddIntField('Count');
+  DB.AddDateTimeField('Stamp');
+  DB.DBCreateFor(dbLevel7);
+  Check(DB.DBError = 0, 'DBCreateFor(dbLevel7), error ' + Long2Str(DB.DBError));
+  Check((DB.GetDialect = dbLevel7) and (DB.DB^.DBHdr.Version = $8C), 'a Level 7 table with a memo: version $' + HexByte(DB.DB^.DBHdr.Version));
+  Check(DB.MemoFileOpen and (DB.GetMemoObj^.GetFormat = mfDbt4), 'with a DBT');
+  Check(DB.FieldName(2) = 'A_Rather_Long_Field_Name', 'long field names are kept: ' + DB.FieldName(2));
+  DB.ClearRecord;
+  DB.PutIntField(1, 41);
+  DB.PutCharField(2, 'one');
+  DB.PutFloatField(3, 123456.78);
+  DT.Year := 1999; DT.Month := 12; DT.Day := 31; DT.Hour := 1; DT.Min := 2; DT.Sec := 3;
+  DB.PutDateField(4, DT);
+  DB.PutLogicField(5, 'T');
+  DB.PutMemoText(6, 'a level 7 memo');
+  DB.PutDateTimeField(8, DT, 456);
+  DB.AppendRecord;
+  Check(DB.DBError = 0, 'record appended, error ' + Long2Str(DB.DBError));
+  DB.Done;
+  DB.Init('tcr_l7');
+  DB.DBOpenRead;
+  Check((DB.DBError = 0) and (DB.GetDialect = dbLevel7) and (DB.NumberOfRecords = 1) and (DB.NumberOfFields = 8), 'it opens again as Level 7');
+  DB.GetRecord(1);
+  Check((DB.GetIntField(1) = 41) and (DB.GetFieldText(2) = 'one') and (DB.GetFieldText(3) = '123456.78') and (DB.GetFieldText(4) = '1999-12-31') and (DB.GetFieldText(5) = 'T') and
+        (DB.GetMemoText(6) = 'a level 7 memo') and (DB.GetFieldText(8) = '1999-12-31 01:02:03.456'), 'and reads back');
+  DB.Done;
+  DB.Init('tcr_bad');
+  DB.AddField('A', 'Y', 8, 4);
+  DB.DBCreateFor(dbLevel7);
+  Check(DB.DBError = 1181, 'a currency field is refused in Level 7: ' + Long2Str(DB.DBError));
+  DB.Done;
+  DB.Init('tcr_bad');
+  DB.AddCharField('A_NAME_OF_MORE_THAN_THIRTY_ONE_CHARS', 5);
+  DB.DBCreateFor(dbLevel7);
+  Check(DB.DBError = 1183, 'a name of more than 31 characters is refused: ' + Long2Str(DB.DBError));
+  DB.Done;
+  End;
+
+Procedure TestCreateModern;
+  Begin
+  WriteLn('create: the layout of every real Visual FoxPro table, and of the Level 7 ones');
+  If FileExist(Dir + '/dbase_31.dbf') Then
+    Begin
+    RecreateLikeReal('dbase_31', dbFoxPro);
+    RecreateLikeReal('dbase_32', dbFoxPro);
+    RecreateLikeReal('dbase_30', dbFoxPro);
+    RecreateLikeReal('memo/afox5', dbFoxPro);
+    End;
+  If FileExist(Dir + '/cdx/foxprodb/calls.dbf') Then
+    Begin
+    RecreateLikeReal('cdx/foxprodb/calls', dbFoxPro);
+    RecreateLikeReal('cdx/foxprodb/contacts', dbFoxPro);
+    RecreateLikeReal('cdx/foxprodb/setup', dbFoxPro);
+    RecreateLikeReal('cdx/stonefield/coremeta', dbFoxPro);
+    RecreateLikeReal('cdx/stonefield/sdtmeta', dbFoxPro);
+    RecreateLikeReal('cdx/stonefield/props', dbFoxPro);
+    RecreateLikeReal('cdx/stonefield/sdtuser', dbFoxPro);
+    RecreateLikeReal('cdx/stonefield/dbcxreg', dbFoxPro);
+    RecreateLikeReal('cdx/prrolls/prrolls', dbFoxPro);
+    End;
+  If FileExist(Dir + '/Data/engineer.dbf') Then
+    Begin
+    RecreateLikeReal('Data/engineer', dbLevel7);
+    RecreateLikeReal('Data/qaid', dbLevel7);
+    End;
+  TestCreateVFP;
+  TestCreateLevel7;
+  End;
+
 Procedure TestEngineer;
   Const
     Last: Array[1..6] of String[8] = ('Kolosky', 'McGee', 'Kay', 'Smith', 'Smith', 'jones');
@@ -885,6 +1231,7 @@ Begin
   TestDialects;
   TestFieldTypes;
   TestFieldWrite;
+  TestCreateModern;
   WriteLn(Passed, ' passed, ', Failed, ' failed');
   If Failed > 0 Then
     Halt(1);

@@ -19,10 +19,14 @@ PROCEDURE Main( cTable, cOut )
          DO CASE
          CASE a[ i ][ 2 ] $ "CVQ"
             s += "|" + RTrim( v )
-         CASE a[ i ][ 2 ] == "N" .OR. a[ i ][ 2 ] == "F" .OR. a[ i ][ 2 ] == "I"
+         CASE a[ i ][ 2 ] == "I"
+            s += "|" + AllTrim( Str( v, 14, 0 ) )
+         CASE a[ i ][ 2 ] == "N" .OR. a[ i ][ 2 ] == "F"
             s += "|" + AllTrim( Str( v, a[ i ][ 3 ] + 2, a[ i ][ 4 ] ) )
          CASE a[ i ][ 2 ] == "Y"
             s += "|" + AllTrim( Str( v, 22, 4 ) )
+         CASE a[ i ][ 2 ] == "B" .OR. a[ i ][ 2 ] == "O"
+            s += "|" + AllTrim( Str( v, 22, 10 ) )
          CASE a[ i ][ 2 ] == "D"
             s += "|" + iif( Empty( v ), "", SubStr( DToS( v ), 1, 4 ) + "-" + SubStr( DToS( v ), 5, 2 ) + "-" + SubStr( DToS( v ), 7, 2 ) )
          CASE a[ i ][ 2 ] == "T" .OR. a[ i ][ 2 ] == "@"

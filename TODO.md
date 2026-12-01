@@ -58,7 +58,13 @@ Roughly in the order we mean to do them.
   `GetFieldText`, and the Put calls); read values match Harbour 3.0.0 on every sample table.
   FoxPro 2.6 for DOS tables (`$F5`, 14 files) also match Harbour. Not verified: `@` (dBase for Windows, no sample), `O` (no sample), the `B` double (no sample), and
   `GetNumField`/`PutNumField` still take whole numbers.
-- [ ] Create Visual FoxPro and dBase Level 7 tables (only dBase II and III are written).
+- [x] Create Visual FoxPro and dBase Level 7 tables (`DBCreateFor`). The header and every field descriptor
+  of the 15 real Visual FoxPro and 2 Level 7 samples are reproduced byte for byte; Harbour 3.0.0 reads
+  the Visual FoxPro table written here. Not checked: Level 7 tables with dBase itself (Harbour 3.0.0
+  hangs on them), a nullable varchar (no sample; the bit order is Harbour's), the `.DBC` backlink
+  (written as zeros), field properties after the Level 7 terminator (not written).
+- [ ] Automatic number fields: `AppendRecord` could give the next value and step the descriptor's next value
+  (VFP bytes 19 to 23, Level 7 byte 42).
 - [x] Byte 28 of the DBF header (production index flag): `SetProductionIndex`, and set by the CDX,
   MDX and NSX writers when the table is writable and the index has its name. Still open: clearing
   it when a production index is deleted (nothing deletes indexes yet), bit 2 (database container)

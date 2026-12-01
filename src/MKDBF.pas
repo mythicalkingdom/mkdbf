@@ -85,6 +85,7 @@ Type DataBase = Object
   Procedure Init(Nm: String);          {Initializes}
   Procedure Done;                      {Also closes database}
   Procedure DBCreate;                  {Create new database (dBase III)}
+  Procedure DBCreateFor(Layout: DBDialectType); {Create the table in a layout: dbDBase2, dbDBase3, dbFoxPro (Visual FoxPro) or dbLevel7}
   Procedure DBCreate2;                 {Create new database as dBase II: at most 32 fields of type C, N or L, records up to 1000 bytes}
   Procedure DBOpen;                    {Open existing database for read/write}
   Procedure DBOpenRead;                {Open existing database read only}
@@ -102,6 +103,14 @@ Type DataBase = Object
   Procedure AddLogicField(Nm: String); {Add logic field to struct}
   Procedure AddNumField(Nm: String; Lg: Byte; Dc: Byte); {Add numeric fld to struct}
   Procedure AddMemoField(Nm: String);  {Add memo field to structure}
+  Procedure AddIntField(Nm: String);   {I: four byte integer (Visual FoxPro, Level 7)}
+  Procedure AddCurrencyField(Nm: String); {Y: currency (Visual FoxPro)}
+  Procedure AddDateTimeField(Nm: String); {T: date and time (Visual FoxPro); @ in Level 7}
+  Procedure AddDoubleField(Nm: String; Dc: Byte); {O (Level 7) or B (Visual FoxPro): eight byte floating point}
+  Procedure AddVarCharField(Nm: String; Lg: Byte); {V: text of up to Lg bytes, stored as long as it is (Visual FoxPro)}
+  Procedure AddAutoIncField(Nm: String); {Automatic number: + in Level 7, an I with flag 8 in Visual FoxPro}
+  Procedure SetFieldFlags(Num: Word; Flags: Byte); {While making the structure: 1 hidden, 2 may be null, 4 binary, 8 auto increment}
+  Function  NumberOfFields: Word;
   Procedure SeekRecord(Num: LongInt);  {Seek to record #}
   Procedure GetRecord(Num: LongInt);   {Read record}
   Procedure PutRecord(Num: LongInt);   {Write record}
@@ -836,6 +845,352 @@ Procedure DataBase.DBCreate2;
   End;
 
 
+{ ---- Visual FoxPro and dBase for Windows (Level 7) tables ---- }
+
+{what the layout needs of a field: the type it is accepted as, the length it must have (0 = the caller's)}
+Function CheckModernField(Layout: DBDialectType; Var F: DBFldType; Var Long: String): Word;
+  Var
+    N: Word;
+    T: Char;
+
+  Begin
+  CheckModernField := 0;
+  T := F.FldType;
+  N := 0;
+  While (N < 11) and (F.Name[N + 1] <> #0) Do
+    Inc(N);
+  If (Layout = dbFoxPro) and (T = 'O') Then       {AddDoubleField: a double is a B in Visual FoxPro and an O in Level 7}
+    Begin
+    T := 'B';
+    F.FldType := 'B';
+    End;
+  If (Layout = dbLevel7) and (T = 'T') Then       {and a date and time is a T in Visual FoxPro and an @ in Level 7}
+    Begin
+    T := '@';
+    F.FldType := '@';
+    End;
+  If Layout = dbFoxPro Then
+    Begin
+    If (N = 0) or (Length(Long) > 10) Then
+      CheckModernField := 1183;                 {a name of 1 to 10 characters}
+    Case T Of
+      'C': If (F.Lgth < 1) or (F.Lgth > 254) Then CheckModernField := 1181;
+      'V', 'Q': If (F.Lgth < 1) or (F.Lgth > 254) Then CheckModernField := 1181;
+      'N', 'F': If (F.Lgth < 1) or (F.Lgth > 20) or (F.Decimals > 19) or ((F.Decimals > 0) and (F.Decimals + 2 > F.Lgth)) Then
+                  CheckModernField := 1181;
+      'D': Begin F.Lgth := 8; F.Decimals := 0; End;
+      'L': Begin F.Lgth := 1; F.Decimals := 0; End;
+      'T': Begin F.Lgth := 8; F.Decimals := 0; End;
+      'I': Begin F.Lgth := 4; F.Decimals := 0; End;
+      'Y': Begin F.Lgth := 8; F.Decimals := 4; End;
+      'B': F.Lgth := 8;
+      'M', 'G', 'P': Begin F.Lgth := 4; F.Decimals := 0; End;
+      '+': Begin F.FldType := 'I'; F.Lgth := 4; F.Decimals := 0; F.Rsvd[18] := F.Rsvd[18] Or $0C; End;
+    Else
+      CheckModernField := 1181;
+    End;
+    End
+  Else
+    Begin
+    If (N = 0) or (Length(Long) > 31) Then
+      CheckModernField := 1183;                 {a name of 1 to 31 characters}
+    Case T Of
+      'C': If F.Lgth < 1 Then CheckModernField := 1181;
+      'N', 'F': If (F.Lgth < 1) or (F.Lgth > 20) or (F.Decimals > 19) Then CheckModernField := 1181;
+      'D': Begin F.Lgth := 8; F.Decimals := 0; End;
+      'L': Begin F.Lgth := 1; F.Decimals := 0; End;
+      '@', 'O': Begin F.Lgth := 8; F.Decimals := 0; End;
+      'I', '+': Begin F.Lgth := 4; F.Decimals := 0; End;
+      'M', 'B', 'G': Begin F.Lgth := 10; F.Decimals := 0; End;
+    Else
+      CheckModernField := 1181;
+    End;
+    End;
+  If (T = '0') Then
+    CheckModernField := 1181;                   {_NullFlags is made here}
+  End;
+
+
+Procedure DataBase.DBCreateFor(Layout: DBDialectType);
+  Const
+    CR: Byte = 13;
+
+  Var
+    i: Word;
+    Year, Month, Day, DOW: Word;
+    Bits: LongInt;
+    RecLen: LongInt;
+    Memos, AutoInc, VarChars: Boolean;
+    Blank: Array[0..262] of Byte;
+    Desc: Array[0..47] of Byte;
+    Lang: Array[0..35] of Byte;
+    Next: LongInt;
+    S: String;
+
+  Begin
+  If Layout = dbDBase2 Then
+    Begin
+    DBCreate2;
+    Exit;
+    End;
+  If Layout = dbDBase3 Then
+    Begin
+    DBCreate;
+    Exit;
+    End;
+  DBError := 0;
+  If Not DB^.CreateOk Then
+    DBError := 1200
+  Else
+    If DB^.NumFields < 1 Then
+      DBError := 1180;
+  Memos := False;
+  AutoInc := False;
+  VarChars := False;
+  Bits := 0;
+  If DBError = 0 Then
+    For i := 1 to DB^.NumFields Do
+      If DBError = 0 Then
+        Begin
+        S := DB^.LongNames[i];
+        DBError := CheckModernField(Layout, DB^.DBFields[i], S);
+        If DBError = 0 Then
+          Begin
+          FillChar(DB^.DBFields[i].Name, SizeOf(FldNameType), 0);   {the names keep the case they were given}
+          If Length(S) > 10 Then
+            Move(S[1], DB^.DBFields[i].Name, 10)
+          Else
+            Move(S[1], DB^.DBFields[i].Name, Length(S));
+          If DB^.DBFields[i].FldType in ['M', 'G', 'P', 'B'] Then
+            If (Layout = dbLevel7) or (DB^.DBFields[i].FldType <> 'B') Then
+              Memos := True;
+          If (DB^.DBFields[i].Rsvd[18] And 8) <> 0 Then
+            AutoInc := True;
+          If DB^.DBFields[i].FldType in ['V', 'Q'] Then
+            VarChars := True;
+          If Layout = dbFoxPro Then
+            Begin
+            If (DB^.DBFields[i].Rsvd[18] And 2) <> 0 Then
+              Inc(Bits);
+            If DB^.DBFields[i].FldType in ['V', 'Q'] Then
+              Inc(Bits);
+            End;
+          End;
+        End;
+  If (DBError = 0) and (Bits > 0) Then
+    Begin                                       {the hidden field that holds the null and length bits}
+    If DB^.NumFields >= MaxDBFields Then
+      DBError := 1070
+    Else
+      Begin
+      Inc(DB^.NumFields);
+      FillChar(DB^.DBFields[DB^.NumFields], SizeOf(DBFldType), 0);
+      Move('_NullFlags', DB^.DBFields[DB^.NumFields].Name, 10);   {with this very case}
+      DB^.DBFields[DB^.NumFields].FldType := '0';
+      DB^.DBFields[DB^.NumFields].Lgth := (Bits + 7) Div 8;
+      DB^.DBFields[DB^.NumFields].Rsvd[18] := 5;
+      DB^.LongNames[DB^.NumFields] := '_NullFlags';
+      End;
+    End;
+  RecLen := 1;
+  If DBError = 0 Then
+    Begin
+    For i := 1 to DB^.NumFields Do
+      Begin
+      DB^.StartPos[i] := RecLen + 1;
+      DB^.DBFields[i].Addr := RecLen;           {Visual FoxPro keeps where the field is in the record}
+      Inc(RecLen, DB^.DBFields[i].Lgth);
+      End;
+    If RecLen > SizeOf(DB^.DBRec) Then
+      DBError := 1182;
+    End;
+  If DBError = 0 Then
+    Begin
+    If Layout = dbFoxPro Then
+      Begin
+      DB^.DBHdr.Version := $30;
+      If AutoInc Then
+        DB^.DBHdr.Version := $31;
+      If VarChars Then
+        DB^.DBHdr.Version := $32;
+      DB^.DBHdr.HdrLgth := 32 + 32 * DB^.NumFields + 1 + 263;
+      DB^.DBHdr.Rsvd[29] := 3;                  {Windows ANSI}
+      If Memos Then
+        DB^.DBHdr.Rsvd[28] := 2
+      Else
+        DB^.DBHdr.Rsvd[28] := 0;
+      End
+    Else
+      Begin
+      If Memos Then
+        DB^.DBHdr.Version := $8C
+      Else
+        DB^.DBHdr.Version := $04;
+      DB^.DBHdr.HdrLgth := 68 + 48 * DB^.NumFields + 1;
+      DB^.DBHdr.Rsvd[28] := 0;
+      DB^.DBHdr.Rsvd[29] := 0;
+      End;
+    DB^.DBHdr.RecLgth := RecLen;
+    DB^.DBHdr.NumRecs := 0;
+    GetDate(Year, Month, Day, DOW);
+    Dec(Year, 1900);
+    While Year > 99 Do
+      Dec(Year, 100);
+    DB^.DBHdr.UpYear := Year;
+    DB^.DBHdr.UpMonth := Lo(Month);
+    DB^.DBHdr.UpDay := Lo(Day);
+    Assign(DB^.DBFile, DataFileName(DB^.Name, 'DBF', True));
+    DBError := IoResult;
+    End;
+  If DBError = 0 Then
+    Begin
+    ReWrite(DB^.DBFile, 1);
+    DBError := IoResult;
+    End;
+  If DBError = 0 Then
+    Begin
+    BlockWrite(DB^.DBFile, DB^.DBHdr, SizeOf(DBHdrType));
+    DBError := IoResult;
+    End;
+  If (DBError = 0) and (Layout = dbFoxPro) Then
+    Begin
+    For i := 1 to DB^.NumFields Do          {an auto increment field starts at 1 and steps by 1}
+      If (DB^.DBFields[i].Rsvd[18] And 8) <> 0 Then
+        Begin
+        Next := 1;
+        Move(Next, DB^.DBFields[i].Rsvd[19], 4);
+        DB^.DBFields[i].Rsvd[23] := 1;
+        End;
+    BlockWrite(DB^.DBFile, DB^.DBFields, DB^.NumFields * SizeOf(DBFldType));
+    DBError := IoResult;
+    If DBError = 0 Then
+      Begin
+      BlockWrite(DB^.DBFile, CR, 1);
+      DBError := IoResult;
+      End;
+    If DBError = 0 Then
+      Begin
+      FillChar(Blank, SizeOf(Blank), 0);        {the place for the name of the database container}
+      BlockWrite(DB^.DBFile, Blank, SizeOf(Blank));
+      DBError := IoResult;
+      End;
+    End;
+  If (DBError = 0) and (Layout = dbLevel7) Then
+    Begin
+    FillChar(Lang, SizeOf(Lang), 0);
+    Move('DBWINUS0', Lang[0], 8);
+    BlockWrite(DB^.DBFile, Lang, SizeOf(Lang));
+    DBError := IoResult;
+    i := 1;
+    While (DBError = 0) and (i <= DB^.NumFields) Do
+      Begin
+      FillChar(Desc, SizeOf(Desc), 0);
+      S := DB^.LongNames[i];
+      If S = '' Then
+        Move(DB^.DBFields[i].Name, Desc[0], 10)
+      Else
+        Move(S[1], Desc[0], Length(S));
+      Desc[32] := Ord(DB^.DBFields[i].FldType);
+      Desc[33] := DB^.DBFields[i].Lgth;
+      Desc[34] := DB^.DBFields[i].Decimals;
+      If DB^.DBFields[i].FldType = '+' Then
+        Begin
+        Next := 1;
+        Move(Next, Desc[42], 4);                {the next number to give}
+        End;
+      BlockWrite(DB^.DBFile, Desc, SizeOf(Desc));
+      DBError := IoResult;
+      Inc(i);
+      End;
+    If DBError = 0 Then
+      Begin
+      BlockWrite(DB^.DBFile, CR, 1);
+      DBError := IoResult;
+      End;
+    End;
+  If DBError = 0 Then
+    Begin
+    DB^.Dialect := Layout;
+    DB^.Opened := True;
+    DB^.ReadOnly := False;
+    DB^.CreateOk := False;
+    SetupNullBits;
+    If Memos Then
+      Begin
+      If Layout = dbFoxPro Then
+        Begin
+        If Not CreateMemoFile(DB^.Memo, DB^.Name, mfFpt) Then
+          Begin
+          DB^.Memo := Nil;
+          DBError := 1250;
+          End;
+        End
+      Else
+        If Not CreateMemoFile(DB^.Memo, DB^.Name, mfDbt4) Then
+          Begin
+          DB^.Memo := Nil;
+          DBError := 1250;
+          End;
+      End;
+    End;
+  End;
+
+
+Procedure DataBase.AddIntField(Nm: String);
+  Begin
+  AddField(Nm, 'I', 4, 0);
+  End;
+
+
+Procedure DataBase.AddCurrencyField(Nm: String);
+  Begin
+  AddField(Nm, 'Y', 8, 4);
+  End;
+
+
+Procedure DataBase.AddDateTimeField(Nm: String);
+  Begin
+  AddField(Nm, 'T', 8, 0);
+  End;
+
+
+Procedure DataBase.AddDoubleField(Nm: String; Dc: Byte);
+  Begin
+  AddField(Nm, 'O', 8, Dc);
+  End;
+
+
+Procedure DataBase.AddVarCharField(Nm: String; Lg: Byte);
+  Begin
+  AddField(Nm, 'V', Lg, 0);
+  End;
+
+
+Procedure DataBase.AddAutoIncField(Nm: String);
+  Begin
+  AddField(Nm, '+', 4, 0);
+  End;
+
+
+Procedure DataBase.SetFieldFlags(Num: Word; Flags: Byte);
+  Begin
+  DBError := 0;
+  If Not DB^.CreateOk Then
+    DBError := 1200
+  Else
+    If (Num < 1) or (Num > DB^.NumFields) Then
+      DBError := 1020
+    Else
+      DB^.DBFields[Num].Rsvd[18] := Flags;
+  End;
+
+
+Function DataBase.NumberOfFields: Word;
+  Begin
+  NumberOfFields := DB^.NumFields;
+  End;
+
+
 Procedure DataBase.AddField(Nm: String; Tp: Char; Lg: Byte; Dec: Byte);
   Var
     i: Word;
@@ -852,6 +1207,7 @@ Procedure DataBase.AddField(Nm: String; Tp: Char; Lg: Byte; Dec: Byte);
     DB^.DBFields[DB^.NumFields].Lgth := Lg;
     DB^.DBFields[DB^.NumFields].Decimals := Dec;
     Str2Fld(Nm, DB^.DBFields[DB^.NumFields].Name);
+    DB^.LongNames[DB^.NumFields] := Nm;
     DB^.DBFields[DB^.NumFields].Addr := 0;
     For i := 18 to 31 Do
       DB^.DBFields[DB^.NumFields].Rsvd[i] := 0;
@@ -1219,14 +1575,14 @@ Procedure DataBase.SetupNullBits;
   For i := 1 to DB^.NumFields Do
     If DB^.DBFields[i].FldType <> '0' Then
       Begin
+      If DB^.DBFields[i].FldType in ['V', 'Q'] Then      {a varchar: the length bit first, then the null bit}
+        Begin
+        DB^.LenBit[i] := Bit;
+        Inc(Bit);
+        End;
       If (DB^.DBFields[i].Rsvd[18] And 2) <> 0 Then
         Begin
         DB^.NullBit[i] := Bit;
-        Inc(Bit);
-        End;
-      If DB^.DBFields[i].FldType in ['V', 'Q'] Then
-        Begin
-        DB^.LenBit[i] := Bit;
         Inc(Bit);
         End;
       End;
@@ -1407,6 +1763,14 @@ Procedure DataBase.PutIntField(Num: Word; Value: LongInt);
       Begin
       Move(Value, DB^.DBRec[DB^.StartPos[Num]], 4);
       PutBit(DB^, DB^.NullBit[Num], False);
+      End;
+    '+':
+      Begin                                     {Level 7: four bytes, most significant first, sign bit turned over}
+      Value := Value Xor LongInt($80000000);
+      DB^.DBRec[DB^.StartPos[Num]] := Chr(Value Shr 24);
+      DB^.DBRec[DB^.StartPos[Num] + 1] := Chr((Value Shr 16) And $FF);
+      DB^.DBRec[DB^.StartPos[Num] + 2] := Chr((Value Shr 8) And $FF);
+      DB^.DBRec[DB^.StartPos[Num] + 3] := Chr(Value And $FF);
       End;
     'N', 'F':
       PutFloatField(Num, Value);
