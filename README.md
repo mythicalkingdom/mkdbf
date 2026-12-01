@@ -1,0 +1,293 @@
+# MKDBF – xBase file access for Free Pascal
+
+MKDBF reads and writes dBase-family data files (DBF) and their index files
+(NDX, MDX, CDX) from Free Pascal. It started as the Borland Pascal unit
+`MKDBF` (Mark May, 1993, kept in `original/`) and has been converted to FPC and
+extended well beyond the original.
+
+Everything is written in the Turbo Pascal dialect (`{$MODE TP}`, `Object` types,
+`ShortString`s) like the other MK units. Tested with FPC 3.2.2 on Linux.
+
+## Contents
+
+| Folder / file | What it is |
+|---|---|
+| `src/` | the units (below) and `MKB.Def`, the common compiler switches |
+| `tests/` | test programs, a dump tool, and Python helpers |
+| `build.sh` | builds everything; `./build.sh test` runs the whole suite |
+| `original/` | the Borland Pascal sources: `MKDBF.PAS` (the newer one, converted here) and `MKDBF1.PAS` (an older version); kept locally, not in the git repository |
+| `private-samples/` | real data files used by the tests (not ours to redistribute, see [Sample files](#sample-files)) |
+| `build/` | compiler output |
+
+**Shared units.** `MKFile`, `MKString`, `MKPlat` and `MKB.Def` are copies of the
+units from the MK-FPC project. They are used here unchanged; if one of them has
+to change, remember the other MK projects that use it.
+
+## Building
+
+```sh
+./build.sh          # compile the test programs (which compiles all the units) into build/
+./build.sh test     # build, then run every test
+./build.sh clean    # empty build/
+```
+
+In your own program:
+
+```sh
+fpc -Fu<path>/src -Fi<path>/src -FUbuild -FEbuild myprog.pas
+```
+
+`-Fi` is needed because every unit includes `MKB.Def` (`{$I MKB.Def}`). Use
+`-B` (rebuild all) if you change a unit, so a stale `.ppu` cannot hide it. File
+names are case sensitive on Linux; the units look for `.DBF`/`.dbf`, `.NDX`/`.ndx`,
+`.MDX`/`.mdx` and `.CDX`/`.cdx`.
+
+## Units
+
+### MKDBF – tables and NDX indexes (`src/MKDBF.pas`)
+
+Two object types: `DataBase` (the table) and `Index` (one `.NDX` file). Errors are
+reported in the object's `DBError` / `IdxError` field (0 = ok). The error is reset
+at the start of each operation, so check it after each call.
+
+**Table formats read**
+
+| Format | Notes |
+|---|---|
+| dBase II | version 2; 521 byte header, 16 byte field descriptors, C/N/L only |
+| dBase III / IV | the classic 32 byte layout, header may end in `$0D` or `$0A` |
+| Visual FoxPro | versions `$30`–`$32`; field types `I`, `Y`, `V`, `0` etc. come back as raw bytes |
+| dBase for Windows (Level 7) | versions `$04` / `$8C`; 48 byte descriptors, 32 character names |
+
+Up to 255 fields (`MaxDBFields`) and records up to 4000 bytes. The field count is found
+by reading descriptors up to the terminator, not by dividing the header length.
+
+**Tables written:** dBase III (`DBCreate`) and dBase II (`DBCreate2`; 1–32 fields of
+type C, N or L, records up to 1000 bytes, names up to 10 characters).
+
+```pascal
+DB.Init('people');                       { file people.DBF }
+DB.AddCharField('NAME', 20);
+DB.AddNumField('AGE', 3, 0);
+DB.DBCreate;                             { or DB.DBCreate2 for dBase II }
+DB.ClearRecord;
+DB.PutCharField(1, 'Smith');
+DB.PutNumField(2, 41);
+DB.AppendRecord;
+DB.Done;                                 { writes the header, closes }
+
+DB.Init('people'); DB.DBOpenRead;        { DBOpen = read/write }
+DB.GetRecord(1);
+WriteLn(DB.GetCharField(1), DB.GetNumField(2));
+DB.Done;
+```
+
+Calls: `Init Done DBOpen DBOpenRead DBCreate DBCreate2 AddField/AddCharField/
+AddNumField/AddDateField/AddLogicField/AddMemoField GetRecord PutRecord AppendRecord
+DeleteRecord UnDeleteRecord IsDeleted IsCurrRecDeleted ClearRecord NumberOfRecords
+RecordSize CurrRecordNum GetField PutField GetCharField PutCharField GetNumField
+PutNumField GetMemoField PutMemoField GetDateField PutDateField GetLogicField
+PutLogicField GetBooleanField GetAutoIncField FieldName IsLevel7 IsDBase2`.
+
+**Read-only mode.** `DBOpenRead` / `IdxOpenRead` open the file read-only: nothing is
+written, not even the header on close, and write calls give error 1090. Plain
+`DBOpen` rewrites the header on `Done`.
+
+**Limits.** `GetNumField` returns whole numbers (a field with decimals gives error
+1060 – read it with `GetField`). Memo fields give only the block number; the
+`.DBT`/`.FPT` file is not read. `DBCreate` writes dBase III only.
+
+**NDX indexes** (dBase III format, 512 byte nodes, one index per file, character or
+numeric/date keys):
+
+```pascal
+Ix.Init('people');  Ix.IdxCreate('NAME', 20, 0);     { key length, type 0 = char, 1 = number }
+Ix.InsertKey('Smith', 1);                            { InsertNumKey for numeric keys }
+Ix.FindKey('Smith', Rec, Exact);                     { FindNumKey for numeric keys }
+Ix.SeekFirst; While Ix.IdxError = 0 Do Begin Write(Ix.GetCurrRecord); Ix.SeekNext; End;
+Ix.Done;
+```
+
+| Call | What it does |
+|---|---|
+| `IdxOpen`, `IdxOpenRead`, `IdxCreate` | open read/write, open read-only, create (empty) |
+| `FindKey`, `FindNumKey` | position on the first key not below the one given |
+| `SeekFirst/Last/Next/Prior` | walk in key order; error 9999 at either end |
+| `GetCurrRecord`, `GetCurrKeyStr`, `GetCurrKeyNum` | the entry we are on |
+| `InsertKey`, `InsertNumKey` | add a key (splits nodes, grows the tree); equal keys go after existing ones |
+| `DeleteKey`, `DeleteNumKey` | remove a key *and* record number; underfull nodes borrow from or merge with a neighbour; the tree shrinks |
+| `Compact` | rewrite the file packed, reclaiming blocks of merged-away nodes |
+| `Reindex(DB)`, `ReindexField(DB, n, upper)` | rebuild from the table; the key expression must be a field name or `UPPER(field)` |
+
+Positions are not preserved across inserts and deletes: seek again afterwards.
+Key sizes are rounded up to a multiple of 4 as dBase does. dBase II tables work with the
+same index code (the index only sees the table through `DataBase`). A native dBase II
+index file format is **not** supported (no specification or sample was found).
+
+### MKMDX – read-only MDX (`src/MKMDX.pas`)
+
+`Mdx` object: open a multi-tag `.MDX` and walk or search one tag at a time.
+
+```pascal
+X.Init('QAID'); X.Open;
+X.SelectTag(X.FindTag('IMPORTANCE'));
+X.SeekFirst; While X.MdxError = 0 Do Begin WriteLn(X.CurrRecord); X.SeekNext; End;
+X.Done;
+```
+
+`NumTags TagName FindTag SelectTag KeyExpr KeyType KeyLength IsUnique KeyFormat TreeHeight
+SeekFirst/Last/Next/Prior FindKey CurrRecord CurrKeyStr CurrKeyLong CurrKeyNum`.
+
+Verified against two real dBase for Windows files: character, `+` (auto-increment) and
+`N` keys (positive, one digit only). **Not verified:** branch pages (the layout comes from the
+DBD::XBase source, and only a made-up test file has them), multi-digit and negative `N` keys
+(error 1060), `D`/`F` keys, descending tags, the FOR condition (not read).
+
+### MKCDX – read-only CDX (`src/MKCDX.pas`)
+
+`Cdx` object, same shape as `Mdx`. Reads FoxPro / Visual FoxPro compound indexes: tag
+directory, tag headers (key and FOR expressions, unique/FOR flags), compressed leaf
+pages, branch pages.
+
+`NumTags TagName FindTag SelectTag SetKeyKind KeyExpr ForExpr KeyLength IsUnique HasFor
+IsDescending TagOptions TreeHeight SeekFirst/Last/Next/Prior FindKey CurrRecord CurrKeyStr
+CurrKeyNum`.
+
+Call `SetKeyKind('N')` after `SelectTag` for numeric tags (it fixes how dropped trailing
+bytes are restored; it is reset by the next `SelectTag`). Verified on 11 real files, the
+largest with 311,314 keys in a 4 level tree; every key of every tag was compared with the key
+expression evaluated on the DBF. **Not verified on a real file:** 8 byte numeric and date keys,
+descending tags.
+
+### MKExpr – expression evaluator (`src/MKExpr.pas`)
+
+Evaluates the expressions found in index headers against the current record of a
+`DataBase`: fields, literals, `+ - * /`, comparisons (`== = <> # != < > <= >=`), `.NOT. .AND.
+.OR.`, and the functions `UPPER LOWER TRIM RTRIM LTRIM ALLTRIM STR LEFT RIGHT SUBSTR LEN VAL
+DTOS DELETED`. `EvalExpr`, `EvalCondition` (FOR conditions), `EvalKey` (the bytes an index
+stores), `ExprKeyLength`. Not re-entrant. Field names longer than 10 characters fall back to
+their first 10 characters (Visual FoxPro tables inside a database keep the long names in the
+`.dbc`).
+
+### MKCDXW – CDX writer (`src/MKCDXW.pas`)
+
+```pascal
+W.Init('ROOMS');
+W.AddTag('ROOMNAME', 'roomname', '', 10, False);
+W.AddTag('AUDIO', 'roomname', 'TRIM(UPPER(facility))=="AUDIO"', 10, False);
+W.Build(DB);                             { writes ROOMS.CDX from the open table }
+W.Done;
+```
+
+Up to 32 tags (names up to 10 characters), FOR conditions, unique tags; leaves packed full,
+laid out as Visual FoxPro does. All 11 real sample files were rebuilt from their DBFs and
+come out with identical keys and record numbers. **Not verified:** that FoxPro itself opens
+the result (the statistics words at bytes 16–31 of a tag header are written as zero).
+Descending tags are not written. Remember a table with a structural CDX has byte 28 of its
+DBF header set to 1 (the library does not set it).
+
+### Format summary
+
+| | Tables | Read index | Write index |
+|---|---|---|---|
+| dBase II | read, create, append | via NDX code on the table | – |
+| dBase III / IV | read, create, edit | NDX | NDX (insert, delete, compact, reindex) |
+| dBase for Windows (Level 7) | read, edit | MDX (read only) | – |
+| FoxPro / Visual FoxPro | read, edit | CDX | CDX (whole file from the DBF) |
+
+## Error codes
+
+Operating system errors (`IoResult`, e.g. 2 file not found, 5 access denied) pass through
+unchanged. The library's own codes:
+
+| Code | Meaning |
+|---|---|
+| 1000 | record / node number beyond the end |
+| 1010 | short read |
+| 1020 | field or key number out of range; not positioned on a record |
+| 1030, 1040 | header too short; header makes no sense |
+| 1050 | wrong field / key type for the call |
+| 1060 | value in a field could not be read as a number, date or logical |
+| 1070 | too many fields |
+| 1080 | write beyond the end |
+| 1090 | file opened read-only |
+| 1100 | tree too deep, or more records than dBase II counts |
+| 1110 | key / record not in the index (delete) |
+| 1120 | too much data to hold in memory |
+| 1130 | index expression is not a field name |
+| 1140 | no tag selected, or tag number out of range |
+| 1150 | a pointer leads outside the file |
+| 1160 | damaged leaf page (CDX) |
+| 1170–1175 | CDX writer: too many tags, bad tag, unusable key length, no tags, duplicate tag name, directory too large |
+| 1180–1183 | dBase II create: field count, field type, record length, name length |
+| 1200 | operation not allowed in this state (e.g. create on an open table) |
+| 1210 | not open |
+| 1300–1303 | expression: syntax error, unknown field, unknown function or wrong type, too long |
+| 9999 | end (or start) of the index reached; the position stays on the last (first) key |
+
+## Tests
+
+`./build.sh test` builds everything and runs these, in scratch folders (nothing is left in
+the project), then checks by checksum that the sample files were not modified.
+
+| Program | Checks |
+|---|---|
+| `tests/dumpdbf.pas` | **tool**: `dumpdbf file[.dbf] [n]` prints the header, fields and first records; the test script runs it on every DBF in `private-samples/` |
+| `tests/testdbf.pas` | all table dialects: field lists, record counts, values, deleted flags; dBase II read, append, and create (rebuilt file matches `dbase_02.dbf` byte for byte), and the creation limits |
+| `tests/testndx.pas` | NDX reading against real dBase files (DBD::XBase, Alpha Four); creating, inserting (ascending, descending, random, duplicates, deep trees), deleting to empty with rebalancing, `Compact`, `Reindex` compared with the real indexes, and indexes over dBase II tables |
+| `tests/ndxcheck.py` | independent NDX structure check: depth, branch keys, ordering, half-full nodes (`--minfill`); run on real and written files |
+| `tests/testmdx.pas` | MDX reader on the two real files (every key compared with its DBF record) and on a made-up file with branch pages |
+| `tests/make_test_mdx.py` | makes that multi-level MDX file |
+| `tests/testcdx.pas` | CDX reader on `rooms.cdx` and 10 real Visual FoxPro files (every key checked against the key expression evaluated on the DBF, lookups through branch pages); the CDX writer rebuilt from the DBFs and compared key by key; error cases; a made-up file with numeric keys |
+| `tests/make_test_cdx.py` | makes that multi-level CDX file and the lists of its keys |
+| `tests/cdxcheck.py` | independent CDX structure check: decodes the compressed leaves itself; `--strict` also demands no unreachable pages (true for files `MKCDXW` writes) |
+| `tests/dumpcdx.pas` | **tool**: `dumpcdx file[.cdx]` lists tags, expressions, tree height and key counts, and checks each tag walks in order |
+
+Current results: `testdbf` 105 checks, `testndx` 518, `testmdx` 137, `testcdx` 427; 78 index
+files and 22 CDX files pass the independent Python checkers. Python 3 is optional – without it the
+made-up-file tests and the structure checks are skipped.
+
+Run one test by hand from an empty scratch folder (they create temporary files in the current
+folder), for example:
+
+```sh
+mkdir /tmp/t && cd /tmp/t
+~/mkdbf/build/testndx ~/mkdbf/private-samples/ndx keep     # keep = leave the index files built, for ndxcheck.py
+~/mkdbf/build/testdbf ~/mkdbf/private-samples
+```
+
+## Sample files
+
+`private-samples/` holds real files from other products and projects. They are used for
+testing only; **check each source's licence before redistributing them.**
+
+| Folder | Files | Source |
+|---|---|---|
+| `dbase_02/03/30/31/32.dbf` | dBase II, dBase III, Visual FoxPro | supplied by the project owner |
+| `Data/` | `engineer`, `qaid` (+ `.MDX`, `.DBT`) – dBase for Windows | supplied |
+| `alpha4v2/` | Alpha Four v2 (`.DBF`, 12 `.NDX`) | supplied |
+| `ndx/` | `ndx-char`, `ndx-num`, `ndx-date` (`.dbf`/`.ndx`), `5_ndx.t` | DBD::XBase test suite (Artistic or GPL-1+) |
+| `cdx/rooms.*` | FoxPro CDX with FOR tags, `5_cdx.t` | DBD::XBase test suite |
+| `cdx/foxprodb/` | `calls`, `contacts`, `setup`, `types` (VFP) | github.com/infused/dbf test fixtures |
+| `cdx/stonefield/` | `coremeta`, `sdtmeta`, `props`, `sdtuser`, `dbcxreg` | Stonefield Database Toolkit (Doug Hennig) |
+| `cdx/prrolls/` | 311,314 records, 3 MB CDX, 21 MB DBF | github.com/pcharbon70/xbase test data |
+
+`./build.sh test` skips a group of tests quietly if its folder is missing (the test programs themselves expect their files to be there).
+
+## Status and known gaps
+
+* Written and tested against real files: dBase II/III/IV/VFP/Level 7 tables, NDX (read, insert, delete,
+  compact, reindex), MDX read, CDX read and write. The unverified items are listed under each
+  unit above; the main ones are MDX branch pages, MDX multi-digit and negative numbers, 8 byte
+  numeric/date keys in CDX, and whether FoxPro accepts files written by `MKCDXW`.
+* Not implemented: MDX writing, CDX insert/delete of single keys (rebuild instead), memo
+  files, DBF types beyond text access (`I`, `Y`, `T`, `@`, `B`, `V`, `O` come back as raw
+  bytes except `+`), `.NTX`/`.NSX`/`.IDX` indexes, native dBase II index files, descending
+  tags, FOR conditions in NDX/MDX.
+* Records are limited to 4000 bytes and 255 fields; indexes hold their entries in memory when
+  rebuilt (`Compact`, `Reindex`, the CDX writer), so very large tables need a lot of RAM.
+
+## Licence
+
+The project is licensed under the GNU General Public License, version 3 or later (see `LICENSE`); the units carry `SPDX-License-Identifier: GPL-3.0-or-later`, as in MK-FPC. The original
+copyright note of the 1993 code (Mark May, MK Software) is kept in the file headers.

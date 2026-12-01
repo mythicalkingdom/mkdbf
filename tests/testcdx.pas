@@ -1,0 +1,719 @@
+{ SPDX-License-Identifier: GPL-3.0-or-later }
+Program TestCDX;
+{$I MKB.Def}
+
+{ TestCDX - check the MKCDX reader.
+
+  Usage: testcdx <samples folder> [folder with synthc.cdx or -] [keep]
+  (the folder holds rooms.cdx, rooms.dbf and the foxprodb / stonefield / prrolls
+  sub folders; 'keep' leaves the CDX files MKCDXW wrote as testcdx_keep_N.CDX)
+
+  rooms.cdx comes from the DBD::XBase tests (FoxPro).  Every key and record
+  number in it is compared with what rooms.dbf holds.  synthc.cdx is made by
+  make_test_cdx.py and has branch pages and numeric keys, which rooms.cdx
+  lacks.
+  Exit code: 0 = all passed, 1 = something failed. }
+
+Uses MKCDX, MKCDXW, MKDBF, MKExpr, MKString, MKFile;
+
+Type
+  KeyArr = Array[0..255] of Byte;
+  SeenArr = Array[1..400000] of Byte;
+  PSeen = ^SeenArr;
+
+Var
+  Passed, Failed: LongInt;
+  TagCounter: LongInt;
+
+Procedure Check(Ok: Boolean; Msg: String);
+  Begin
+  If Ok Then
+    Inc(Passed)
+  Else
+    Begin
+    Inc(Failed);
+    WriteLn('  FAIL: ', Msg);
+    End;
+  End;
+
+Function Trim(S: String): String;
+  Begin
+  Trim := StripBoth(S, ' ');
+  End;
+
+Function Same(A, B: String): Boolean;
+  Var
+    i: Word;
+
+  Begin
+  For i := 1 to Length(A) Do
+    A[i] := UpCase(A[i]);
+  For i := 1 to Length(B) Do
+    B[i] := UpCase(B[i]);
+  Same := (A = B);
+  End;
+
+Procedure TestRooms(Dir: String);
+  Var
+    X: Cdx;
+    DB: DataBase;
+    t, Fld: Word;
+    Cnt, Rn, Bad, i, After: LongInt;
+    Seen: Array[1..42] of Byte;
+    K, Prev, First, Last, Want: String;
+    Sorted, Ex, ForOk: Boolean;
+    TagName, FieldName: String;
+
+  Begin
+  WriteLn('rooms.cdx (FoxPro, 5 tags, FOR conditions, compressed leaf pages)');
+  DB.Init(Dir + '/rooms');
+  DB.DBOpenRead;
+  Check(DB.DBError = 0, 'rooms.dbf: open, error ' + Long2Str(DB.DBError));
+  X.Init(Dir + '/rooms');
+  X.Open;
+  Check(X.CdxError = 0, 'open, error ' + Long2Str(X.CdxError));
+  If (X.CdxError <> 0) or (DB.DBError <> 0) Then
+    Begin
+    X.Done;
+    DB.Done;
+    Exit;
+    End;
+  Check(X.NumTags = 5, 'tags: ' + Long2Str(X.NumTags));
+  Check((X.TagName(1) = 'AUDIO') and (X.TagName(2) = 'FACILITY') and (X.TagName(3) = 'FILM') and
+        (X.TagName(4) = 'MAIN') and (X.TagName(5) = 'ROOMNAME'),
+        'tag names: ' + X.TagName(1) + ' ' + X.TagName(2) + ' ' + X.TagName(3) + ' ' + X.TagName(4) + ' ' +
+        X.TagName(5));
+  Check(X.FindTag('roomname') = 5, 'FindTag ignores case');
+  Check(X.FindTag('NOSUCH') = 0, 'FindTag of an unknown tag');
+
+  For t := 1 to 5 Do
+    Begin
+    TagName := X.TagName(t);
+    X.SelectTag(t);
+    Check(X.CdxError = 0, TagName + ': select, error ' + Long2Str(X.CdxError));
+    Check(X.KeyLength = 10, TagName + ': key length ' + Long2Str(X.KeyLength));
+    Check(Not X.IsUnique and Not X.IsDescending, TagName + ': ascending, not unique');
+    ForOk := (TagName = 'AUDIO') or (TagName = 'FILM') or (TagName = 'MAIN');
+    Check(X.HasFor = ForOk, TagName + ': FOR flag');
+    If ForOk Then
+      Begin
+      Check(X.KeyExpr = 'roomname', TagName + ': key expression [' + X.KeyExpr + ']');
+      Check(X.ForExpr = 'TRIM(UPPER(facility))=="' + TagName + '"', TagName + ': FOR [' + X.ForExpr + ']');
+      FieldName := 'ROOMNAME';
+      End
+    Else
+      Begin
+      Check(X.ForExpr = '', TagName + ': no FOR expression');
+      FieldName := Upper(X.KeyExpr);
+      End;
+    Fld := 1;
+    If FieldName = 'FACILITY' Then
+      Fld := 2;
+
+    FillChar(Seen, SizeOf(Seen), 0);
+    Cnt := 0;
+    Bad := 0;
+    Sorted := True;
+    Prev := '';
+    First := '';
+    Last := '';
+    X.SeekFirst;
+    While ((X.CdxError = 0) and (Cnt < 100)) Do
+      Begin
+      Rn := X.CurrRecord;
+      K := X.CurrKeyStr;
+      DB.GetRecord(Rn);
+      If (Rn >= 1) and (Rn <= 42) Then
+        Inc(Seen[Rn])
+      Else
+        Inc(Bad);
+      If Trim(K) <> Trim(DB.GetField(Fld)) Then
+        Inc(Bad);                              {the key is the field of that record}
+      If ForOk And Not Same(Trim(DB.GetField(2)), TagName) Then
+        Inc(Bad);                              {the FOR condition holds}
+      If (Cnt > 0) and (K < Prev) Then
+        Sorted := False;
+      If (Cnt > 0) and (K = Prev) and (Rn < After) Then
+        Sorted := False;                       {equal keys stay in record order}
+      If Cnt = 0 Then
+        First := Trim(K);
+      Last := Trim(K);
+      Prev := K;
+      After := Rn;
+      Inc(Cnt);
+      X.SeekNext;
+      End;
+    Check(X.CdxError = 9999, TagName + ': walk ended with ' + Long2Str(X.CdxError));
+    If TagName = 'AUDIO' Then Want := '13'
+    Else If TagName = 'FILM' Then Want := '6'
+    Else If TagName = 'MAIN' Then Want := '21'
+    Else Want := '42';
+    Check(Long2Str(Cnt) = Want, TagName + ': ' + Long2Str(Cnt) + ' keys, expected ' + Want);
+    Check(Sorted, TagName + ': keys out of order');
+    Check(Bad = 0, TagName + ': ' + Long2Str(Bad) + ' keys differ from the records');
+    Bad := 0;
+    For i := 1 to 42 Do
+      If Seen[i] > 1 Then
+        Inc(Bad);
+    Check(Bad = 0, TagName + ': a record appears twice');
+    If Not ForOk Then
+      Begin
+      Bad := 0;
+      For i := 1 to 42 Do
+        If Seen[i] <> 1 Then
+          Inc(Bad);
+      Check(Bad = 0, TagName + ': ' + Long2Str(Bad) + ' records missing');
+      End;
+    {backwards}
+    Bad := 0;
+    X.SeekLast;
+    While ((X.CdxError = 0) and (Bad < 100)) Do
+      Begin
+      Inc(Bad);
+      X.SeekPrior;
+      End;
+    Check((Bad = Cnt) and (X.CdxError = 9999), TagName + ': backwards walk saw ' + Long2Str(Bad));
+    End;
+
+  X.SelectTag(X.FindTag('FILM'));
+  X.SeekFirst;
+  Check(Trim(X.CurrKeyStr) = 'BullPen', 'FILM first key [' + Trim(X.CurrKeyStr) + ']');
+  X.SeekLast;
+  Check(Trim(X.CurrKeyStr) = 'SCANNING', 'FILM last key [' + Trim(X.CurrKeyStr) + ']');
+
+  {lookups, as in the DBD::XBase test}
+  X.SelectTag(X.FindTag('ROOMNAME'));
+  X.FindKey('Celco', Rn, Ex);
+  Check(Ex and (Rn > 0), 'FindKey Celco: exact, record ' + Long2Str(Rn));
+  DB.GetRecord(Rn);
+  Check(Trim(DB.GetField(1)) = 'Celco', 'that record is ' + DB.GetField(1));
+  After := 0;
+  While X.CdxError = 0 Do
+    Begin
+    Inc(After);
+    X.SeekNext;
+    End;
+  Check(After = 20, 'Celco and everything after it: ' + Long2Str(After) + ' keys, expected 20');
+  X.FindKey('Celca', Rn, Ex);
+  Check(Not Ex and (Trim(X.CurrKeyStr) = 'Celco'), 'FindKey Celca lands on Celco, not exact');
+  X.FindKey('zzzz', Rn, Ex);
+  Check(Rn = -1, 'FindKey past the last key gives ' + Long2Str(Rn));
+  X.FindKey('A', Rn, Ex);
+  Check(Rn > 0, 'FindKey A finds a record');
+  K := X.CurrKeyStr;
+  Check(K >= 'A         ', 'key at A is [' + K + ']');
+  X.SeekPrior;
+  Check(X.CurrKeyStr < 'A         ', 'the key before it is lower');
+  X.SelectTag(X.FindTag('FILM'));
+  X.FindKey('Celco', Rn, Ex);
+  Check(Ex, 'FILM: FindKey Celco is exact');
+  X.SelectTag(X.FindTag('MAIN'));
+  X.FindKey('Bay 14', Rn, Ex);
+  Check(Ex, 'MAIN: FindKey Bay 14 is exact');
+  X.Done;
+  DB.Done;
+  End;
+
+{synthc.cdx: tags BIG, NAME, NUM with branch pages}
+Procedure TestSynth(Dir: String);
+  Var
+    X: Cdx;
+    ListFile: Text;
+    Names: Array[1..5000] of String[12];
+    Nums: Array[1..3000] of Double;
+    Big: Array[1..2500] of String[30];
+    Line: String;
+    i, Code, Cnt, Rn, Bad, N: LongInt;
+    Seen: Array[1..5000] of Byte;
+    K, Prev: String;
+    Sorted, Ex: Boolean;
+    V, PV: Double;
+    t: Word;
+
+  Procedure LoadList(Name: String; Count: Word; Which: Byte);
+    Var
+      j: Word;
+
+    Begin
+    Assign(ListFile, Dir + '/' + Name);
+    Reset(ListFile);
+    For j := 1 to Count Do
+      Begin
+      ReadLn(ListFile, Line);
+      Case Which of
+        1: Names[j] := Line;
+        2: Val(Line, Nums[j], Code);
+        3: Big[j] := Line;
+        End;
+      End;
+    Close(ListFile);
+    End;
+
+  Begin
+  WriteLn('synthc.cdx (branch pages, numeric keys, made by make_test_cdx.py)');
+  LoadList('synthc.names', 5000, 1);
+  LoadList('synthc.nums', 3000, 2);
+  LoadList('synthc.big', 2500, 3);
+  X.Init(Dir + '/synthc');
+  X.Open;
+  Check(X.CdxError = 0, 'open, error ' + Long2Str(X.CdxError));
+  If X.CdxError <> 0 Then
+    Begin
+    X.Done;
+    Exit;
+    End;
+  Check(X.NumTags = 3, 'tags: ' + Long2Str(X.NumTags));
+  Check((X.TagName(1) = 'BIG') and (X.TagName(2) = 'NAME') and (X.TagName(3) = 'NUM'), 'tag names');
+  For t := 1 to 3 Do
+    Begin
+    X.SelectTag(t);
+    Check(X.CdxError = 0, X.TagName(t) + ': select, error ' + Long2Str(X.CdxError));
+    If t = 3 Then
+      X.SetKeyKind('N');
+    If t = 1 Then N := 2500 Else If t = 2 Then N := 5000 Else N := 3000;
+    FillChar(Seen, SizeOf(Seen), 0);
+    Cnt := 0;
+    Bad := 0;
+    Sorted := True;
+    Prev := '';
+    PV := -1E300;
+    X.SeekFirst;
+    While ((X.CdxError = 0) and (Cnt <= N + 5)) Do
+      Begin
+      Rn := X.CurrRecord;
+      K := X.CurrKeyStr;
+      If (Rn >= 1) and (Rn <= N) Then
+        Inc(Seen[Rn])
+      Else
+        Inc(Bad);
+      If (Rn >= 1) and (Rn <= N) Then
+        Case t of
+          1: If Trim(K) <> Trim(Big[Rn]) Then Inc(Bad);
+          2: If Trim(K) <> Trim(Names[Rn]) Then Inc(Bad);
+          3: Begin
+             V := X.CurrKeyNum;
+             If V <> Nums[Rn] Then
+               Inc(Bad);
+             If V < PV Then
+               Sorted := False;
+             PV := V;
+             End;
+          End;
+      If (t <> 3) and (Cnt > 0) and (K < Prev) Then
+        Sorted := False;
+      Prev := K;
+      Inc(Cnt);
+      X.SeekNext;
+      End;
+    Check(X.CdxError = 9999, X.TagName(t) + ': walk ended with ' + Long2Str(X.CdxError));
+    Check(Cnt = N, X.TagName(t) + ': walked ' + Long2Str(Cnt) + ', expected ' + Long2Str(N));
+    Check(Sorted, X.TagName(t) + ': keys out of order');
+    Check(Bad = 0, X.TagName(t) + ': ' + Long2Str(Bad) + ' entries differ from the source data');
+    Bad := 0;
+    For i := 1 to N Do
+      If Seen[i] <> 1 Then
+        Inc(Bad);
+    Check(Bad = 0, X.TagName(t) + ': ' + Long2Str(Bad) + ' records missing or repeated');
+    Cnt := 0;
+    X.SeekLast;
+    While ((X.CdxError = 0) and (Cnt <= N + 5)) Do
+      Begin
+      Inc(Cnt);
+      X.SeekPrior;
+      End;
+    Check((Cnt = N) and (X.CdxError = 9999), X.TagName(t) + ': backwards walk saw ' + Long2Str(Cnt));
+    End;
+  {lookups spread over the character tags}
+  For t := 1 to 2 Do
+    Begin
+    X.SelectTag(t);
+    Bad := 0;
+    For i := 1 to 60 Do
+      Begin
+      If t = 1 Then
+        K := Big[(i * 37) Mod 2500 + 1]
+      Else
+        K := Names[(i * 83) Mod 5000 + 1];
+      X.FindKey(K, Rn, Ex);
+      If Not (Ex and (Trim(X.CurrKeyStr) = K)) Then
+        Inc(Bad);
+      End;
+    Check(Bad = 0, X.TagName(t) + ': ' + Long2Str(Bad) + ' of 60 lookups missed');
+    End;
+  X.Done;
+  End;
+
+{Real FoxPro / Visual FoxPro files: evaluate each tag's key expression on the
+ DBF records and compare with every key the reader finds}
+Procedure TestRealFile(Dir, Path: String);
+  Const
+    MaxRecs = 400000;
+  Var
+    X: Cdx;
+    DB: DataBase;
+    t: Word;
+    KL: Word;
+    Cnt, Rn, Bad, Want, i, Looked, LBad, Tick: LongInt;
+    Seen: PSeen;
+    Expected: KeyArr;
+    SampleKey: Array[1..400] of String[255];
+    SampleRec: Array[1..400] of LongInt;
+    Err: Word;
+    Sorted, Ok, UseFor, Ex, Numeric: Boolean;
+    Prev, K: String;
+    Kind: Char;
+    Step: LongInt;
+
+  Function KeyStr(Var B): String;
+    Var
+      S: String;
+      j: Word;
+
+    Begin
+    S := '';
+    For j := 0 to KL - 1 Do
+      S := S + Chr(KeyArr(B)[j]);
+    KeyStr := S;
+    End;
+
+  Begin
+  WriteLn(Path);
+  DB.Init(Dir + '/' + Path);
+  DB.DBOpenRead;
+  Check(DB.DBError = 0, Path + ': DBF open, error ' + Long2Str(DB.DBError));
+  X.Init(Dir + '/' + Path);
+  X.Open;
+  Check(X.CdxError = 0, Path + ': CDX open, error ' + Long2Str(X.CdxError));
+  If (DB.DBError <> 0) or (X.CdxError <> 0) Then
+    Begin
+    DB.Done;
+    X.Done;
+    Exit;
+    End;
+  If DB.NumberOfRecords > MaxRecs Then
+    Begin
+    Check(False, Path + ': too many records for this test');
+    DB.Done;
+    X.Done;
+    Exit;
+    End;
+  GetMem(Seen, MaxRecs);
+  For t := 1 to X.NumTags Do
+    Begin
+    X.SelectTag(t);
+    KL := X.KeyLength;
+    UseFor := X.HasFor;
+    DB.GetRecord(1);
+    Numeric := False;
+    If DB.NumberOfRecords > 0 Then
+      Begin
+      DB.GetRecord(1);
+      ExprKeyLength(DB, X.KeyExpr, Kind);
+      Numeric := (Kind = 'N') or (Kind = 'D');
+      End;
+    If Numeric Then
+      X.SetKeyKind('N');
+    FillChar(Seen^, MaxRecs, 0);
+    Cnt := 0;
+    Bad := 0;
+    Sorted := True;
+    Prev := '';
+    X.SeekFirst;
+    While ((X.CdxError = 0) and (Cnt <= DB.NumberOfRecords)) Do
+      Begin
+      Rn := X.CurrRecord;
+      K := X.CurrKeyStr;
+      If (Rn < 1) or (Rn > DB.NumberOfRecords) Then
+        Inc(Bad)
+      Else
+        Begin
+        Inc(Seen^[Rn]);
+        DB.GetRecord(Rn);
+        Err := EvalKey(DB, X.KeyExpr, KL, Expected);
+        If Err <> 0 Then
+          Inc(Bad)
+        Else
+          If KeyStr(Expected) <> K Then
+            Inc(Bad);
+        End;
+      If (Cnt > 0) and (K < Prev) Then
+        Sorted := False;
+      Prev := K;
+      Inc(Cnt);
+      X.SeekNext;
+      End;
+    Ok := (X.CdxError = 9999) or (Cnt = 0);
+    Check(Ok, Path + ' ' + X.TagName(t) + ': walk ended with ' + Long2Str(X.CdxError));
+    Check(Sorted, Path + ' ' + X.TagName(t) + ': keys out of order');
+    Check(Bad = 0, Path + ' ' + X.TagName(t) + ': ' + Long2Str(Bad) + ' keys differ from the key expression [' +
+          X.KeyExpr + ']');
+    {the records in the tag are the ones the FOR condition accepts}
+    Want := 0;
+    LBad := 0;
+    For i := 1 to DB.NumberOfRecords Do
+      Begin
+      If UseFor Then
+        Begin
+        DB.GetRecord(i);
+        Ok := EvalCondition(DB, X.ForExpr, Err);
+        If Err <> 0 Then
+          Inc(LBad);
+        End
+      Else
+        Ok := True;
+      If Ok Then
+        Begin
+        Inc(Want);
+        If Seen^[i] <> 1 Then
+          Inc(LBad);
+        End
+      Else
+        If Seen^[i] <> 0 Then
+          Inc(LBad);
+      End;
+    Check(LBad = 0, Path + ' ' + X.TagName(t) + ': ' + Long2Str(LBad) + ' records wrongly in or out of the tag');
+    Check(Cnt = Want, Path + ' ' + X.TagName(t) + ': ' + Long2Str(Cnt) + ' keys, expected ' + Long2Str(Want));
+    WriteLn('    ', X.TagName(t), ': ', Cnt, ' keys, ', X.TreeHeight, ' levels, key ', X.KeyExpr, ' (', KL, ')');
+
+    {look keys up through the branch pages: sample keys on one pass, then find each}
+    If Cnt > 0 Then
+      Begin
+      Step := Cnt Div 400;
+      If Step < 1 Then
+        Step := 1;
+      Looked := 0;
+      Tick := 0;
+      X.SeekFirst;
+      While (X.CdxError = 0) and (Looked < 400) Do
+        Begin
+        If Tick Mod Step = 0 Then
+          Begin
+          Inc(Looked);
+          SampleKey[Looked] := X.CurrKeyStr;
+          SampleRec[Looked] := X.CurrRecord;
+          End;
+        Inc(Tick);
+        X.SeekNext;
+        End;
+      LBad := 0;
+      For i := 1 to Looked Do
+        Begin
+        X.FindKey(SampleKey[i], Rn, Ex);
+        If Not (Ex and (X.CurrKeyStr = SampleKey[i]) and (Rn <= SampleRec[i]) and (Rn > 0)) Then
+          Inc(LBad);
+        End;
+      Check(LBad = 0, Path + ' ' + X.TagName(t) + ': ' + Long2Str(LBad) + ' of ' + Long2Str(Looked) +
+            ' lookups failed');
+      End;
+    End;
+  FreeMem(Seen, MaxRecs);
+  X.Done;
+  DB.Done;
+  End;
+
+{Write a CDX from the DBF with the same tags as a real one, read it back, and
+ compare every key and record number with the real file}
+Procedure TestWriter(Dir, Path: String; KeepIt: Boolean);
+  Var
+    Orig, Mine: Cdx;
+    W: Cdxw;
+    DB: DataBase;
+    t: Word;
+    Cnt, Bad, Mismatch, Looked, LBad, i, Rn: LongInt;
+    Kind: Char;
+    KO, KM: String;
+    RO, RM: LongInt;
+    Ex: Boolean;
+    SampleKey: Array[1..300] of String[255];
+    Step, Tick: LongInt;
+    F: File;
+    Ok: Boolean;
+
+  Begin
+  WriteLn('writer: ', Path);
+  DB.Init(Dir + '/' + Path);
+  DB.DBOpenRead;
+  Orig.Init(Dir + '/' + Path);
+  Orig.Open;
+  Check((DB.DBError = 0) and (Orig.CdxError = 0), Path + ': open DBF and CDX');
+  If (DB.DBError <> 0) or (Orig.CdxError <> 0) Then
+    Begin
+    DB.Done;
+    Orig.Done;
+    Exit;
+    End;
+  W.Init('TESTCDX_OUT');
+  For t := 1 to Orig.NumTags Do
+    Begin
+    Orig.SelectTag(t);
+    W.AddTag(Orig.TagName(t), Orig.KeyExpr, Orig.ForExpr, Orig.KeyLength, Orig.IsUnique);
+    End;
+  W.Build(DB);
+  Check(W.CwError = 0, Path + ': Build, error ' + Long2Str(W.CwError));
+  W.Done;
+  Mine.Init('TESTCDX_OUT');
+  Mine.Open;
+  Check(Mine.CdxError = 0, Path + ': open what was written, error ' + Long2Str(Mine.CdxError));
+  If Mine.CdxError = 0 Then
+    Begin
+    Check(Mine.NumTags = Orig.NumTags, Path + ': ' + Long2Str(Mine.NumTags) + ' tags written');
+    For t := 1 to Orig.NumTags Do
+      Begin
+      Orig.SelectTag(t);
+      Mine.SelectTag(Mine.FindTag(Orig.TagName(t)));
+      Check(Mine.CdxError = 0, Path + ' ' + Orig.TagName(t) + ': select, error ' + Long2Str(Mine.CdxError));
+      Check((Mine.KeyExpr = Orig.KeyExpr) and (Mine.ForExpr = Orig.ForExpr) and
+            (Mine.KeyLength = Orig.KeyLength) and (Mine.HasFor = Orig.HasFor) and
+            (Mine.IsUnique = Orig.IsUnique),
+            Path + ' ' + Orig.TagName(t) + ': expressions, key length and flags');
+      DB.GetRecord(1);
+      ExprKeyLength(DB, Orig.KeyExpr, Kind);
+      If (Kind = 'N') or (Kind = 'D') Then
+        Begin
+        Orig.SetKeyKind('N');
+        Mine.SetKeyKind('N');
+        End;
+      Cnt := 0;
+      Mismatch := 0;
+      Orig.SeekFirst;
+      Mine.SeekFirst;
+      While (Orig.CdxError = 0) and (Mine.CdxError = 0) Do
+        Begin
+        If (Orig.CurrRecord <> Mine.CurrRecord) or (Orig.CurrKeyStr <> Mine.CurrKeyStr) Then
+          Inc(Mismatch);
+        Inc(Cnt);
+        Orig.SeekNext;
+        Mine.SeekNext;
+        End;
+      Check((Orig.CdxError = 9999) or (Cnt = 0), Path + ' ' + Orig.TagName(t) + ': original walk ended with ' +
+            Long2Str(Orig.CdxError));
+      Check((Mine.CdxError = 9999) or (Cnt = 0), Path + ' ' + Orig.TagName(t) + ': written file ended with ' +
+            Long2Str(Mine.CdxError) + ' after ' + Long2Str(Cnt) + ' keys');
+      Check(Mismatch = 0, Path + ' ' + Orig.TagName(t) + ': ' + Long2Str(Mismatch) + ' of ' + Long2Str(Cnt) +
+            ' keys differ from the real file');
+      {lookups in the new file}
+      If Cnt > 0 Then
+        Begin
+        Step := Cnt Div 250;
+        If Step < 1 Then
+          Step := 1;
+        Looked := 0;
+        Tick := 0;
+        Mine.SeekFirst;
+        While (Mine.CdxError = 0) and (Looked < 250) Do
+          Begin
+          If Tick Mod Step = 0 Then
+            Begin
+            Inc(Looked);
+            SampleKey[Looked] := Mine.CurrKeyStr;
+            End;
+          Inc(Tick);
+          Mine.SeekNext;
+          End;
+        LBad := 0;
+        For i := 1 to Looked Do
+          Begin
+          Mine.FindKey(SampleKey[i], Rn, Ex);
+          If Not (Ex and (Mine.CurrKeyStr = SampleKey[i])) Then
+            Inc(LBad);
+          End;
+        Check(LBad = 0, Path + ' ' + Orig.TagName(t) + ': ' + Long2Str(LBad) + ' lookups failed in the new file');
+        End;
+      End;
+    End;
+  Mine.Done;
+  Orig.Done;
+  DB.Done;
+  If KeepIt Then
+    If CopyFile('TESTCDX_OUT.CDX', 'testcdx_keep_' + Long2Str(TagCounter) + '.CDX') Then;
+  Inc(TagCounter);
+  Assign(F, 'TESTCDX_OUT.CDX');
+  Erase(F);
+  Ok := (IoResult = 0);
+  End;
+
+Procedure TestErrors(Dir: String);
+  Var
+    X: Cdx;
+    F: File;
+    i: Integer;
+
+  Begin
+  WriteLn('error handling');
+  X.Init('testcdx_none');
+  X.Open;
+  Check(X.CdxError = 2, 'missing file gives ' + Long2Str(X.CdxError));
+  X.Done;
+  If CopyFile(Dir + '/rooms.dbf', 'testcdx_junk.cdx') Then
+    Begin
+    X.Init('testcdx_junk');
+    X.Open;
+    Check(X.CdxError <> 0, 'a DBF is not a CDX file: error ' + Long2Str(X.CdxError));
+    X.Done;
+    Assign(F, 'testcdx_junk.cdx');
+    Erase(F);
+    i := IoResult;
+    End;
+  X.Init(Dir + '/rooms');
+  X.Open;
+  X.SeekFirst;
+  Check(X.CdxError = 1140, 'SeekFirst before SelectTag gives ' + Long2Str(X.CdxError));
+  X.SelectTag(0);
+  Check(X.CdxError = 1140, 'SelectTag(0) gives ' + Long2Str(X.CdxError));
+  X.SelectTag(6);
+  Check(X.CdxError = 1140, 'SelectTag(6) of 5 gives ' + Long2Str(X.CdxError));
+  X.SelectTag(5);
+  Check(X.CurrRecord = 0, 'CurrRecord when not positioned');
+  Check(X.CdxError = 1020, 'not positioned gives ' + Long2Str(X.CdxError));
+  X.Done;
+  End;
+
+Var
+  RealDir, SynthDir: String;
+  Keep: Boolean;
+
+Begin
+  RealDir := 'private-samples/cdx';
+  SynthDir := '';
+  If ParamCount > 0 Then
+    RealDir := ParamStr(1);
+  If ParamCount > 1 Then
+    SynthDir := ParamStr(2);
+  Keep := (ParamCount > 2) and (ParamStr(3) = 'keep');
+  TagCounter := 1;
+  Passed := 0;
+  Failed := 0;
+  TestRooms(RealDir);
+  If (SynthDir <> '') and (SynthDir <> '-') Then
+    TestSynth(SynthDir);
+  If FileExist(RealDir + '/foxprodb/calls.CDX') Then
+    Begin
+    WriteLn('real FoxPro / Visual FoxPro files, every key checked against the DBF');
+    TestRealFile(RealDir, 'foxprodb/calls');
+    TestRealFile(RealDir, 'foxprodb/contacts');
+    TestRealFile(RealDir, 'foxprodb/setup');
+    TestRealFile(RealDir, 'foxprodb/types');
+    TestRealFile(RealDir, 'stonefield/coremeta');
+    TestRealFile(RealDir, 'stonefield/sdtmeta');
+    TestRealFile(RealDir, 'stonefield/props');
+    TestRealFile(RealDir, 'stonefield/sdtuser');
+    TestRealFile(RealDir, 'stonefield/dbcxreg');
+    TestRealFile(RealDir, 'prrolls/prrolls');
+    WriteLn('writing CDX files from the DBFs, compared with the real ones');
+    TestWriter(RealDir, 'rooms', Keep);
+    TestWriter(RealDir, 'foxprodb/calls', Keep);
+    TestWriter(RealDir, 'foxprodb/contacts', Keep);
+    TestWriter(RealDir, 'foxprodb/setup', Keep);
+    TestWriter(RealDir, 'foxprodb/types', Keep);
+    TestWriter(RealDir, 'stonefield/coremeta', Keep);
+    TestWriter(RealDir, 'stonefield/sdtmeta', Keep);
+    TestWriter(RealDir, 'stonefield/props', Keep);
+    TestWriter(RealDir, 'stonefield/sdtuser', Keep);
+    TestWriter(RealDir, 'stonefield/dbcxreg', Keep);
+    TestWriter(RealDir, 'prrolls/prrolls', Keep);
+    End;
+  TestErrors(RealDir);
+  WriteLn(Passed, ' passed, ', Failed, ' failed');
+  If Failed > 0 Then
+    Halt(1);
+End.
