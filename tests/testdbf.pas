@@ -414,6 +414,79 @@ Procedure TestProductionFlag;
     End;
   End;
 
+{the layout each sample file is recognised as}
+Procedure TestDialects;
+  Type
+    Entry = Record
+      Nm: String[24];
+      D: DBDialectType;
+      End;
+
+  Const
+    Samples: Array[1..14] of Entry = (
+      (Nm: 'dbase_02'; D: dbDBase2),
+      (Nm: 'dbase_03'; D: dbDBase3),
+      (Nm: 'dbase_30'; D: dbFoxPro),
+      (Nm: 'dbase_31'; D: dbFoxPro),
+      (Nm: 'dbase_32'; D: dbFoxPro),
+      (Nm: 'Data/engineer'; D: dbLevel7),
+      (Nm: 'Data/qaid'; D: dbLevel7),
+      (Nm: 'alpha4v2/SALARY'; D: dbDBase3),
+      (Nm: 'cdx/rooms'; D: dbDBase3),
+      (Nm: 'cdx/foxprodb/calls'; D: dbFoxPro),
+      (Nm: 'cdx/stonefield/coremeta'; D: dbFoxPro),
+      (Nm: 'cdx/prrolls/prrolls'; D: dbFoxPro),
+      (Nm: 'ndx/ndx-char'; D: dbDBase3),
+      (Nm: 'nsx/num_nsx'; D: dbDBase3));
+    Names: Array[dbDBase2..dbLevel7] of String[20] = ('dBase II', 'dBase III / IV', 'Visual FoxPro', 'dBase for Windows');
+
+  Var
+    DB: DataBase;
+    i: Word;
+
+  Begin
+  WriteLn('table layouts (GetDialect)');
+  For i := 1 to 14 Do
+    If FileExist(Dir + '/' + Samples[i].Nm + '.dbf') or FileExist(Dir + '/' + Samples[i].Nm + '.DBF') Then
+      Begin
+      DB.Init(Dir + '/' + Samples[i].Nm);
+      DB.DBOpenRead;
+      Check((DB.DBError = 0) and (DB.GetDialect = Samples[i].D),
+            Samples[i].Nm + ' is ' + DB.DialectName + ', expected ' + Names[Samples[i].D]);
+      Check((DB.DialectName = Names[Samples[i].D]) and
+            (DB.IsLevel7 = (Samples[i].D = dbLevel7)) and (DB.IsDBase2 = (Samples[i].D = dbDBase2)),
+            Samples[i].Nm + ': DialectName, IsLevel7 and IsDBase2 agree');
+      DB.Done;
+      End;
+  {tables made here}
+  DB.Init('tdia_3');
+  DB.AddCharField('A', 5);
+  DB.DBCreate;
+  Check(DB.GetDialect = dbDBase3, 'DBCreate makes a dBase III table');
+  DB.Done;
+  DB.Init('tdia_3');
+  DB.DBOpenRead;
+  Check(DB.GetDialect = dbDBase3, 'and it opens as one');
+  DB.Done;
+  DB.Init('tdia_2');
+  DB.AddCharField('A', 5);
+  DB.DBCreate2;
+  Check(DB.GetDialect = dbDBase2, 'DBCreate2 makes a dBase II table');
+  DB.Done;
+  DB.Init('tdia_2');
+  DB.DBOpenRead;
+  Check(DB.GetDialect = dbDBase2, 'and it opens as one');
+  DB.Done;
+  {one object opened on one layout, then on another: nothing is left over}
+  DB.Init('tdia_2');
+  DB.DBOpenRead;
+  DB.Done;
+  DB.Init(Dir + '/dbase_03');
+  DB.DBOpenRead;
+  Check(DB.GetDialect = dbDBase3, 'a fresh object after a dBase II table is dBase III again');
+  DB.Done;
+  End;
+
 Procedure TestEngineer;
   Const
     Last: Array[1..6] of String[8] = ('Kolosky', 'McGee', 'Kay', 'Smith', 'Smith', 'jones');
@@ -508,6 +581,7 @@ Begin
   TestEngineer;
   TestQaid;
   TestProductionFlag;
+  TestDialects;
   WriteLn(Passed, ' passed, ', Failed, ' failed');
   If Failed > 0 Then
     Halt(1);

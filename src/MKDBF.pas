@@ -50,12 +50,16 @@ Const
   MaxDBFields = 255;                   {dBase IV / FoxPro limit}
 
 
+{The layout of the table file.  dBase III / IV and the other tables of the classic layout are
+ dbDBase3; dbFoxPro is Visual FoxPro (versions $30 to $32); dbLevel7 is dBase for Windows.}
+Type DBDialectType = (dbDBase2, dbDBase3, dbFoxPro, dbLevel7);
+
+
 Type DBType = Record
   DBHdr: DBHdrType;
   DBFields: Array[1..MaxDBFields] of DBFldType;
   LongNames: Array[1..MaxDBFields] of String[32]; {full field names (dBase 7)}
-  Level7: Boolean;                     {dBase for Windows / Level 7 table}
-  Level2: Boolean;                     {dBase II table}
+  Dialect: DBDialectType;              {which layout the file has}
   StartPos: Array[1..MaxDBFields] of Word;
   NumFields: Word;
   Name: String[128];
@@ -119,6 +123,8 @@ Type DataBase = Object
   Function  GetBooleanField(Num: Word): Boolean; {Return .T./.F. value}
   Function  GetAutoIncField(Num: Word): LongInt; {Value of a + (auto increment) field}
   Function  FieldName(Num: Word): String;       {Field name, up to 32 characters for dBase 7}
+  Function  GetDialect: DBDialectType;          {Which layout the table has}
+  Function  DialectName: String;                {'dBase II', 'dBase III / IV', 'Visual FoxPro', 'dBase for Windows'}
   Function  IsLevel7: Boolean;                  {dBase for Windows / Level 7 table}
   Function  IsDBase2: Boolean;                  {dBase II table}
   Procedure PutLogicField(Num: Word; Value: Char); {Put logic char into field}
@@ -199,8 +205,7 @@ Procedure Database.Init(Nm: String);
     DB^.DBHdr.Rsvd[i] := 0;
   DB^.Opened := False;
   DB^.ReadOnly := False;
-  DB^.Level7 := False;               {New does not clear memory}
-  DB^.Level2 := False;
+  DB^.Dialect := dbDBase3;           {New does not clear memory}
   DB^.CreateOk := True;
   DB^.CurrRec := 0;
   DBError := 0;
@@ -220,7 +225,7 @@ Procedure Database.Done;
     Begin
     If Not DB^.ReadOnly Then
       Begin
-      If DB^.Level2 Then
+      If (DB^.Dialect = dbDBase2) Then
         Begin                               {only the 16 bit record count (bytes 1 and 2) changes}
         Seek(DB^.DBFile, 1);
         DBError := IoResult;
@@ -296,7 +301,7 @@ Procedure Database.SetProductionIndex(On: Boolean);
     If DB^.ReadOnly Then
       DBError := 1090
     Else
-      If DB^.Level2 Then
+      If (DB^.Dialect = dbDBase2) Then
         DBError := 1050                      {dBase II headers have no such byte}
       Else
         Begin
@@ -319,13 +324,13 @@ Procedure Database.SetProductionIndex(On: Boolean);
 
 Function Database.HasProductionIndex: Boolean;
   Begin
-  HasProductionIndex := DB^.Opened and Not DB^.Level2 and ((DB^.DBHdr.Rsvd[28] And 1) <> 0);
+  HasProductionIndex := DB^.Opened and (DB^.Dialect <> dbDBase2) and ((DB^.DBHdr.Rsvd[28] And 1) <> 0);
   End;
 
 
 Function Database.TableFlags: Byte;
   Begin
-  If DB^.Opened and Not DB^.Level2 Then
+  If DB^.Opened and (DB^.Dialect <> dbDBase2) Then
     TableFlags := DB^.DBHdr.Rsvd[28]
   Else
     TableFlags := 0;
@@ -363,7 +368,7 @@ Function Database.IsProductionName(IndexName: String): Boolean;
 Function Database.MarkProductionIndex(IndexName: String): Boolean;
   Begin
   MarkProductionIndex := False;
-  If DB^.Opened and Not DB^.ReadOnly and Not DB^.Level2 and IsProductionName(IndexName) Then
+  If DB^.Opened and Not DB^.ReadOnly and (DB^.Dialect <> dbDBase2) and IsProductionName(IndexName) Then
     Begin
     SetProductionIndex(True);
     MarkProductionIndex := (DBError = 0);
@@ -401,14 +406,14 @@ Procedure Database.OpenFile(RO: Boolean);
       DBError := 1030;
     End;
   DB^.CreateOk := False;
-  DB^.Level2 := False;
+  DB^.Dialect := dbDBase3;
   {dBase II: version 2, an 8 byte header (record count and record length as
    16 bit numbers, date as month, day, year), 16 byte field descriptors from
    byte 8, header 521 bytes in all.  Turn it into the usual header.}
   If ((DBError = 0) and (DB^.DBHdr.Version = 2)) Then
     Begin
     Move(DB^.DBHdr, Raw, SizeOf(Raw));
-    DB^.Level2 := True;
+    DB^.Dialect := dbDBase2;
     DB^.DBHdr.NumRecs := Raw[1] + Raw[2] * 256;
     DB^.DBHdr.UpMonth := Raw[3];
     DB^.DBHdr.UpDay := Raw[4];
@@ -431,24 +436,28 @@ Procedure Database.OpenFile(RO: Boolean);
    adds a 263 byte block after it.}
   {dBase for Windows (Level 7) tables, version $04 or $8C, have a 32 byte
    language driver name after the header and 48 byte descriptors from byte 68}
-  DB^.Level7 := ((DB^.DBHdr.Version = $04) or (DB^.DBHdr.Version = $8C)) and Not DB^.Level2;
+  If DB^.Dialect <> dbDBase2 Then
+    Case DB^.DBHdr.Version Of
+      $04, $8C: DB^.Dialect := dbLevel7;
+      $30..$32: DB^.Dialect := dbFoxPro;
+    End;
   If DBError = 0 Then
     Begin
     DB^.NumFields := 0;
     AtEnd := False;
-    If DB^.Level7 Then
+    If (DB^.Dialect = dbLevel7) Then
       Begin
       Seek(DB^.DBFile, 68);
       DBError := IoResult;
       End;
-    If DB^.Level2 Then
+    If (DB^.Dialect = dbDBase2) Then
       Begin
       Seek(DB^.DBFile, 8);
       DBError := IoResult;
       End;
     While ((DBError = 0) and Not AtEnd) Do
       Begin
-      If DB^.Level2 Then
+      If (DB^.Dialect = dbDBase2) Then
         Begin
         If ((8 + DB^.NumFields * 16 >= 521) or (DB^.NumFields >= 32)) Then
           DBError := 1040          {no terminator within the 32 fields dBase II allows}
@@ -486,7 +495,7 @@ Procedure Database.OpenFile(RO: Boolean);
           End;
         End
       Else
-      If DB^.Level7 Then
+      If (DB^.Dialect = dbLevel7) Then
         Begin
         If 68 + DB^.NumFields * 48 >= DB^.DBHdr.HdrLgth Then
           DBError := 1040          {header ended without a terminator}
@@ -627,6 +636,7 @@ Procedure DataBase.DBCreate;
       DB^.DBHdr.Version := $83
     Else
       DB^.DBHdr.Version := 3;
+    DB^.Dialect := dbDBase3;
     GetDate(Year, Month, Day, DOW);
     Dec(Year, 1900);
     While (Year > 99) Do
@@ -767,8 +777,7 @@ Procedure DataBase.DBCreate2;
     DB^.DBHdr.NumRecs := 0;
     DB^.DBHdr.HdrLgth := 521;
     DB^.DBHdr.RecLgth := RecLen;
-    DB^.Level2 := True;
-    DB^.Level7 := False;
+    DB^.Dialect := dbDBase2;
     DB^.Opened := True;
     DB^.ReadOnly := False;
     DB^.CreateOk := False;
@@ -984,7 +993,7 @@ Procedure DataBase.AppendRecord;
   If DB^.ReadOnly Then
     DBError := 1090
   Else
-  If DB^.Level2 and (DB^.DBHdr.NumRecs >= 65535) Then
+  If (DB^.Dialect = dbDBase2) and (DB^.DBHdr.NumRecs >= 65535) Then
     DBError := 1100                         {dBase II counts records in 16 bits}
   Else
     Begin
@@ -1185,15 +1194,32 @@ Function  DataBase.GetLogicField(Num: Word): Char;
   End;
 
 
+Function DataBase.GetDialect: DBDialectType;
+  Begin
+  GetDialect := DB^.Dialect;
+  End;
+
+
+Function DataBase.DialectName: String;
+  Begin
+  Case DB^.Dialect Of
+    dbDBase2: DialectName := 'dBase II';
+    dbDBase3: DialectName := 'dBase III / IV';
+    dbFoxPro: DialectName := 'Visual FoxPro';
+    dbLevel7: DialectName := 'dBase for Windows';
+  End;
+  End;
+
+
 Function DataBase.IsDBase2: Boolean;
   Begin
-  IsDBase2 := DB^.Level2;
+  IsDBase2 := (DB^.Dialect = dbDBase2);
   End;
 
 
 Function DataBase.IsLevel7: Boolean;
   Begin
-  IsLevel7 := DB^.Level7;
+  IsLevel7 := (DB^.Dialect = dbLevel7);
   End;
 
 
@@ -1205,7 +1231,7 @@ Function DataBase.FieldName(Num: Word): String;
   Begin
   S := '';
   If ((Num >= 1) and (Num <= DB^.NumFields)) Then
-    If DB^.Level7 Then
+    If (DB^.Dialect = dbLevel7) Then
       S := DB^.LongNames[Num]
     Else
       Begin

@@ -53,6 +53,7 @@ Begin
     WriteLn('File      : ', Name);
     WriteLn('Version   : $', HexByte(DBHdr.Version),
             '   Updated: ', 1900 + DBHdr.UpYear, '-', DBHdr.UpMonth, '-', DBHdr.UpDay);
+    WriteLn('Layout    : ', DB.DialectName);
     If DB.IsLevel7 Then
       WriteLn('Format    : dBase for Windows / Level 7 (48 byte field descriptors)');
     WriteLn('Records   : ', DBHdr.NumRecs, '   Record length: ', DBHdr.RecLgth,

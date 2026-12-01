@@ -42,6 +42,11 @@ Roughly in the order we mean to do them.
 
 ## Tables
 
+- [x] One table layout value (`GetDialect`: dBase II, dBase III / IV, Visual FoxPro, dBase for Windows) in
+  place of two flags. Next, when the work needs it: an abstract memo file object (`.DBT`, `.FPT`,
+  `.SMT`, built like the index hierarchy) and one header / field descriptor codec per layout, so that
+  creating Visual FoxPro and Level 7 tables does not add more branches to `MKDBF`.
+
 - [ ] Memo files: read and write `.DBT` (dBase) and `.FPT` (FoxPro) memo fields.
 - [ ] Decode the other field types instead of returning raw bytes: `I`, `Y`, `T`, `@`, `B`,
   `V`, `O`; and read numbers with decimals (`GetNumField` still gives whole numbers only).

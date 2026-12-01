@@ -52,6 +52,12 @@ The error is reset at the start of each operation, so check it after each call. 
 formats are separate units, all descendants of one abstract object: see
 [The index objects](#the-index-objects-mkidxabs-and-mkidxopn).
 
+**Table layouts.** The layout is worked out when the table is opened (or set when it is created) and
+kept as one value, `DB.GetDialect`: `dbDBase2`, `dbDBase3` (dBase III / IV and the other tables of
+the classic layout), `dbFoxPro` (Visual FoxPro, versions `$30`–`$32`) or `dbLevel7` (dBase for
+Windows). `DialectName` gives it as text; `IsLevel7` and `IsDBase2` are shorthand. Record reading and
+writing is the same for all of them; what differs is the header and field descriptors.
+
 **Table formats read**
 
 | Format | Notes |
@@ -89,8 +95,8 @@ AddNumField/AddDateField/AddLogicField/AddMemoField GetRecord PutRecord AppendRe
 DeleteRecord UnDeleteRecord IsDeleted IsCurrRecDeleted ClearRecord NumberOfRecords
 RecordSize CurrRecordNum GetField PutField GetCharField PutCharField GetNumField
 PutNumField GetMemoField PutMemoField GetDateField PutDateField GetLogicField
-PutLogicField GetBooleanField GetAutoIncField FieldName IsLevel7 IsDBase2 SetProductionIndex
-HasProductionIndex IsProductionName MarkProductionIndex TableFlags`.
+PutLogicField GetBooleanField GetAutoIncField FieldName GetDialect DialectName IsLevel7 IsDBase2
+SetProductionIndex HasProductionIndex IsProductionName MarkProductionIndex TableFlags`.
 
 **Read-only mode.** `DBOpenRead` / `OpenIdxRead` open the file read-only: nothing is
 written, not even the header on close, and write calls give error 1090. Plain
@@ -560,7 +566,7 @@ the project), then checks by checksum that the sample files were not modified.
 | `tests/cdxcheck.py` | independent CDX structure check: decodes the compressed leaves itself; `--strict` also demands no unreachable pages (true for files `MKIdxCdxW` writes) |
 | `tests/dumpcdx.pas` | **tool**: `dumpcdx file[.cdx]` lists tags, expressions, tree height and key counts, and checks each tag walks in order |
 
-Current results: `testdbf` 130 checks, `testabs` 243, `testndx` 551, `testmdx` 293, `testntx` 315, `testnsx` 442, `testcdx` 596; 78 NDX files, 15 MDX
+Current results: `testdbf` 163 checks, `testabs` 243, `testndx` 551, `testmdx` 293, `testntx` 315, `testnsx` 442, `testcdx` 596; 78 NDX files, 15 MDX
 files, 10 NTX files, 2 real and 17 written or edited NSX files and 22 CDX files pass the independent Python checkers. Python 3 is optional – without it the
 made-up-file tests and the structure checks are skipped.
 
