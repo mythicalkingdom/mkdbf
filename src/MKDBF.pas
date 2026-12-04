@@ -48,6 +48,7 @@ Type DBHdrType = Record
 
 Const
   MaxDBFields = 255;                   {dBase IV / FoxPro limit}
+  MaxRecordBytes = 65500;              {Visual FoxPro's limit; dBase III and IV allow 4000, Level 7 32767: DBCreate and DBCreateFor check}
 
 
 {The layout of the table file.  dBase III / IV and the other tables of the classic layout are
@@ -63,7 +64,7 @@ Type DBType = Record
   StartPos: Array[1..MaxDBFields] of Word;
   NumFields: Word;
   Name: String[128];
-  DBRec: Array[1..4000] of Char;
+  DBRec: Array[1..MaxRecordBytes] of Char;
   DBFile: File;
   Opened: Boolean;
   ReadOnly: Boolean;
@@ -91,6 +92,7 @@ Type DataBase = Object
   Procedure DBOpenRead;                {Open existing database read only}
   Procedure OpenFile(RO: Boolean);     {Internal use}
   Procedure SetupNullBits;             {Internal use}
+  Procedure AssignAutoInc;             {Internal use: AppendRecord gives the automatic number fields their next value}
   Function  IsReadOnly: Boolean;       {Opened with DBOpenRead}
   Procedure SetProductionIndex(On: Boolean);   {Header byte 28, bit 0: a structural CDX / production MDX or NSX with the table's name exists}
   Function  HasProductionIndex: Boolean;
@@ -585,6 +587,11 @@ Procedure Database.OpenFile(RO: Boolean);
                     Decimals := Desc[34];
                     Addr := 0;
                     FillChar(Rsvd, SizeOf(Rsvd), 0);
+                    If FldType = '+' Then
+                      Begin                         {the next number (bytes 42 to 45 of the descriptor); the step is 1}
+                      Move(Desc[42], Rsvd[19], 4);
+                      Rsvd[23] := 1;
+                      End;
                     End;
                   End;
                 End;
@@ -668,6 +675,7 @@ Procedure DataBase.DBCreate;
     Day: Word;
     DOW: Word;
     Memos: Boolean;
+    RecTotal: LongInt;
 
   Begin
   DBError := 0;
@@ -676,13 +684,17 @@ Procedure DataBase.DBCreate;
   If DBError = 0 Then
     Begin
     Memos := False;
+    RecTotal := 1;
     i := 1;
     While i <= DB^.NumFields Do
       Begin
       If DB^.DBFields[i].FldType = 'M' Then
         Memos := True;
+      Inc(RecTotal, DB^.DBFields[i].Lgth);
       Inc(i);
       End;
+    If RecTotal > 4000 Then
+      DBError := 1182;                          {dBase III records are 4000 bytes at most}
     End;
   If DBError = 0 Then
     Begin
@@ -1001,7 +1013,7 @@ Procedure DataBase.DBCreateFor(Layout: DBDialectType);
       DB^.DBFields[i].Addr := RecLen;           {Visual FoxPro keeps where the field is in the record}
       Inc(RecLen, DB^.DBFields[i].Lgth);
       End;
-    If RecLen > SizeOf(DB^.DBRec) Then
+    If (RecLen > MaxRecordBytes) or ((Layout = dbLevel7) and (RecLen > 32767)) Then
       DBError := 1182;
     End;
   If DBError = 0 Then
@@ -1097,6 +1109,8 @@ Procedure DataBase.DBCreateFor(Layout: DBDialectType);
         Begin
         Next := 1;
         Move(Next, Desc[42], 4);                {the next number to give}
+        Move(Next, DB^.DBFields[i].Rsvd[19], 4);
+        DB^.DBFields[i].Rsvd[23] := 1;
         End;
       BlockWrite(DB^.DBFile, Desc, SizeOf(Desc));
       DBError := IoResult;
@@ -1391,6 +1405,63 @@ Function Database.IsCurrRecDeleted: Boolean; {Check if current record is deleted
   End;
 
 
+{ An automatic number field (Visual FoxPro: an I with flag 8; Level 7: a +) holds 0 until a record is appended: AppendRecord
+  then gives it the next number kept in the field descriptor (VFP bytes 19 to 22 with the step in byte 23, Level 7 bytes 42 to 45)
+  and writes the next number back to the file.  A number put in by hand is left alone. }
+Procedure DataBase.AssignAutoInc;
+  Var
+    i, k: Word;
+    Auto, Unset: Boolean;
+    Next: LongInt;
+    Step: Byte;
+    Pos: LongInt;
+
+  Begin
+  If DB^.Dialect in [dbFoxPro, dbLevel7] Then
+    For i := 1 to DB^.NumFields Do
+      If DBError = 0 Then
+        Begin
+        If DB^.Dialect = dbFoxPro Then
+          Auto := (DB^.DBFields[i].FldType = 'I') and ((DB^.DBFields[i].Rsvd[18] And 8) <> 0)
+        Else
+          Auto := DB^.DBFields[i].FldType = '+';
+        If Auto Then
+          Begin
+          Unset := True;                          {nothing but zero bytes: ClearRecord left it so}
+          For k := 0 to 3 Do
+            If DB^.DBRec[DB^.StartPos[i] + k] <> #0 Then
+              Unset := False;
+          If Unset Then
+            Begin
+            Move(DB^.DBFields[i].Rsvd[19], Next, 4);
+            If Next < 1 Then
+              Next := 1;
+            Step := DB^.DBFields[i].Rsvd[23];
+            If Step = 0 Then
+              Step := 1;
+            PutIntField(i, Next);
+            If DBError = 0 Then
+              Begin
+              Inc(Next, Step);
+              Move(Next, DB^.DBFields[i].Rsvd[19], 4);
+              If DB^.Dialect = dbFoxPro Then
+                Pos := 32 + 32 * (i - 1) + 19
+              Else
+                Pos := 68 + 48 * (i - 1) + 42;
+              Seek(DB^.DBFile, Pos);
+              DBError := IoResult;
+              If DBError = 0 Then
+                Begin
+                BlockWrite(DB^.DBFile, Next, 4);
+                DBError := IoResult;
+                End;
+              End;
+            End;
+          End;
+        End;
+  End;
+
+
 Procedure DataBase.AppendRecord;
   Begin
   DBError := 0;
@@ -1405,8 +1476,12 @@ Procedure DataBase.AppendRecord;
   Else
     Begin
     DB^.DBRec[1] := ' ';
-    Inc(DB^.DBHdr.NumRecs);
-    PutRecord(DB^.DBHdr.NumRecs);
+    AssignAutoInc;
+    If DBError = 0 Then
+      Begin
+      Inc(DB^.DBHdr.NumRecs);
+      PutRecord(DB^.DBHdr.NumRecs);
+      End;
     End;
   End;
 
@@ -2482,7 +2557,10 @@ Procedure DataBase.ClearRecord; {Clear record contents to spaces (binary fields 
     i: Word;
 
   Begin
-  FillChar(DB^.DBRec, Sizeof(DB^.DBRec), ' ');
+  If DB^.Opened and (DB^.DBHdr.RecLgth > 0) Then       {only the record: the buffer is large}
+    FillChar(DB^.DBRec, DB^.DBHdr.RecLgth, ' ')
+  Else
+    FillChar(DB^.DBRec, Sizeof(DB^.DBRec), ' ');
   For i := 1 to DB^.NumFields Do                {a four byte memo reference is a number: 0 = none}
     If (IsMemoType(DB^, i) and (DB^.DBFields[i].Lgth = 4)) or
        (DB^.DBFields[i].FldType in ['I', 'Y', 'T', '@', '0', '+']) or

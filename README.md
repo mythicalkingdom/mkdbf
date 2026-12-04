@@ -77,7 +77,7 @@ writing is the same for all of them; what differs is the header and field descri
 | Visual FoxPro | versions `$30`–`$32`; field types `I`, `Y`, `T`, `V` and `_NullFlags` are decoded (see Field types) |
 | dBase for Windows (Level 7) | versions `$04` / `$8C`; 48 byte descriptors, 32 character names |
 
-Up to 255 fields (`MaxDBFields`) and records up to 4000 bytes. The field count is found
+Up to 255 fields (`MaxDBFields`) and records up to 65500 bytes (`MaxRecordBytes`; `DBCreate`/`DBCreateFor` keep to each layout's own limit: dBase III 4000, Level 7 32767, Visual FoxPro 65500). The field count is found
 by reading descriptors up to the terminator, not by dividing the header length.
 
 **Tables written:** dBase III (`DBCreate`), dBase II (`DBCreate2`; 1–32 fields of
@@ -91,7 +91,7 @@ Windows (Level 7): `DBCreateFor(Layout)` with `dbDBase2`, `dbDBase3`, `dbFoxPro`
   number) or `$32` (varchar), and memos go to an `.FPT`.
 * **dBase Level 7** (`dbLevel7`): C, N, F, D, L, `@` (`AddDateTimeField`), I, `+`, O (`AddDoubleField`),
   M, B, G; names up to 31 characters. Version `$04`, or `$8C` with a memo, which goes to a dBase IV `.DBT`.
-* A type the layout does not have gives 1181, a bad name 1183, a record longer than 4000 bytes 1182.
+* A type the layout does not have gives 1181, a bad name 1183, a record longer than the layout allows 1182.
 
 ```pascal
 DB.Init('people');                       { file people.DBF }
@@ -135,8 +135,9 @@ text and zeroes binary fields. `dumpdbf file -t` prints every record as one line
 
 **Limits.** `GetNumField` returns whole numbers (a field with decimals gives error
 1060 – use `GetFloatField`). `DBCreate` writes dBase III only (with a `.DBT` when it has a memo
-field); use `DBCreateFor` for the others. Automatic-number fields are not counted up: put the value in
-yourself (`PutIntField`), the next value kept in the field descriptor is not updated.
+field); use `DBCreateFor` for the others. **Automatic numbers** (VFP `I` with flag 8, Level 7 `+`): `AppendRecord`
+gives a field that is still zero the next number kept in the field descriptor and writes the next one back to the
+file; a number put in by hand is kept and the counter left alone.
 
 **Memo fields.** A table with memo fields opens its memo file with it (`.DBT`, `.FPT` or `.SMT`, see
 [Memo files](#memo-files-mkmemoabs-and-mkmemoopn)); a table whose memo file is missing still opens,
@@ -699,7 +700,7 @@ testing only; **check each source's licence before redistributing them.**
 * Not implemented (see `TODO.md`): MDX numeric keys, a memo free list, creating Visual FoxPro and
   Level 7 tables, `.IDX` indexes, native dBase II index files, descending
   tags, FOR conditions in NDX/MDX.
-* Records are limited to 4000 bytes and 255 fields; indexes hold their entries in memory when
+* Records are limited to 65500 bytes and 255 fields; indexes hold their entries in memory when
   rebuilt (`Compact`, `Reindex`, the CDX and MDX writers), so very large tables need a lot of RAM.
 
 ## Licence

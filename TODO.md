@@ -63,13 +63,16 @@ Roughly in the order we mean to do them.
   the Visual FoxPro table written here. Not checked: Level 7 tables with dBase itself (Harbour 3.0.0
   hangs on them), a nullable varchar (no sample; the bit order is Harbour's), the `.DBC` backlink
   (written as zeros), field properties after the Level 7 terminator (not written).
-- [ ] Automatic number fields: `AppendRecord` could give the next value and step the descriptor's next value
-  (VFP bytes 19 to 23, Level 7 byte 42).
+- [x] Automatic number fields: `AppendRecord` gives a zero field the next value kept in the descriptor (VFP bytes 19
+  to 23, Level 7 byte 42) and writes the next one back; checked on dbase_31 and engineer, and Harbour carries on
+  from the number we leave. Not done: a duplicate or changed number is not refused, and the step of a Level 7 field
+  is taken as 1.
 - [x] Byte 28 of the DBF header (production index flag): `SetProductionIndex`, and set by the CDX,
   MDX and NSX writers when the table is writable and the index has its name. Still open: clearing
   it when a production index is deleted (nothing deletes indexes yet), bit 2 (database container)
   and bit 1 (memo file) are only kept, not set (no memo support yet).
-- [ ] Records larger than 4000 bytes.
+- [x] Records larger than 4000 bytes: up to 65500 (Visual FoxPro), 32767 for Level 7, 4000 for dBase III; a 50001 byte
+  record is read identically by Harbour.
 
 ## Housekeeping
 

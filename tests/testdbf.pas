@@ -1031,21 +1031,46 @@ Procedure TestCreateVFP;
   DB.DBCreateFor(dbFoxPro);
   Check(DB.DBError = 1183, 'a name of 11 characters is refused: ' + Long2Str(DB.DBError));
   DB.Done;
+  {record lengths: dBase III 4000, Level 7 32767, Visual FoxPro 65500}
   DB.Init('tcr_bad');
-  DB.AddCharField('A', 200);
-  DB.AddCharField('B', 200);
-  For n := 1 to 12 Do
-    DB.AddCharField('F' + Long2Str(n), 200);
-  DB.AddCharField('Z', 200);
-  DB.AddCharField('Y', 200);
-  DB.AddCharField('X', 200);
-  DB.AddCharField('W', 200);
-  DB.AddCharField('V', 200);
-  DB.AddCharField('U', 200);
-  DB.AddCharField('T', 200);
-  DB.AddCharField('S', 200);
+  For n := 1 to 17 Do
+    DB.AddCharField('F' + Long2Str(n), 240);
+  DB.DBCreateFor(dbDBase3);
+  Check(DB.DBError = 1182, 'a dBase III record of 4081 bytes is refused: ' + Long2Str(DB.DBError));
+  DB.Done;
+  DB.Init('tcr_bad');
+  For n := 1 to 17 Do
+    DB.AddCharField('F' + Long2Str(n), 240);
   DB.DBCreateFor(dbFoxPro);
-  Check(DB.DBError = 1182, 'a record longer than the buffer is refused: ' + Long2Str(DB.DBError));
+  Check(DB.DBError = 0, 'but Visual FoxPro takes it: ' + Long2Str(DB.DBError));
+  DB.Done;
+  DB.Init('tcr_bad');
+  For n := 1 to 140 Do
+    DB.AddCharField('F' + Long2Str(n), 240);
+  DB.DBCreateFor(dbLevel7);
+  Check(DB.DBError = 1182, 'a Level 7 record of 33601 bytes is refused: ' + Long2Str(DB.DBError));
+  DB.Done;
+  {a record of about 50000 bytes, as Visual FoxPro and dBase 4000 allow only in the one}
+  DB.Init('tcr_big');
+  For n := 1 to 200 Do
+    DB.AddCharField('F' + Long2Str(n), 250);
+  DB.DBCreateFor(dbFoxPro);
+  Check((DB.DBError = 0) and (DB.RecordSize = 50001), 'a record of 50001 bytes: error ' + Long2Str(DB.DBError) + ', size ' + Long2Str(DB.RecordSize));
+  DB.ClearRecord;
+  For n := 1 to 200 Do
+    DB.PutCharField(n, Long2Str(n) + ' ' + Copy('abcdefghijklmnopqrstuvwxyz', 1 + n Mod 20, 5));
+  DB.AppendRecord;
+  DB.ClearRecord;
+  DB.PutCharField(200, 'last field of the second record');
+  DB.AppendRecord;
+  Check(DB.DBError = 0, 'two records appended, error ' + Long2Str(DB.DBError));
+  DB.Done;
+  DB.Init('tcr_big');
+  DB.DBOpenRead;
+  DB.GetRecord(1);
+  Check((DB.DBError = 0) and (DB.GetFieldText(1) = '1 bcdef') and (DB.GetFieldText(200) = '200 abcde') and (DB.GetFieldText(137) = '137 rstuv'), 'the first record reads back: ' + DB.GetFieldText(200));
+  DB.GetRecord(2);
+  Check((DB.GetFieldText(1) = '') and (DB.GetFieldText(200) = 'last field of the second record'), 'and the second');
   DB.Done;
   End;
 
@@ -1132,6 +1157,105 @@ Procedure TestCreateModern;
     End;
   TestCreateVFP;
   TestCreateLevel7;
+  End;
+
+{ ---- automatic numbers ---- }
+
+Function FileLong(FileName: String; Pos: Word): LongInt;
+  Var
+    B: Array[0..4999] of Byte;
+    L: LongInt;
+
+  Begin
+  FileLong := -1;
+  If ReadHead(FileName, B, 4999) > Pos + 3 Then
+    Begin
+    Move(B[Pos], L, 4);
+    FileLong := L;
+    End;
+  End;
+
+Procedure TestAutoInc;
+  Var
+    DB: DataBase;
+
+  Begin
+  WriteLn('automatic numbers on AppendRecord');
+  {Visual FoxPro, made here}
+  DB.Init('tai_vfp');
+  DB.AddAutoIncField('ID');
+  DB.AddCharField('NAME', 10);
+  DB.DBCreateFor(dbFoxPro);
+  DB.ClearRecord;
+  DB.PutCharField(2, 'one');
+  DB.AppendRecord;
+  DB.ClearRecord;
+  DB.AppendRecord;
+  DB.ClearRecord;
+  DB.AppendRecord;
+  Check(DB.DBError = 0, 'three records appended, error ' + Long2Str(DB.DBError));
+  DB.GetRecord(1);
+  Check(DB.GetIntField(1) = 1, 'the first number is 1');
+  DB.GetRecord(3);
+  Check(DB.GetIntField(1) = 3, 'the third is 3');
+  DB.Done;
+  Check(FileLong('tai_vfp.dbf', 32 + 19) = 4, 'the next number in the descriptor is 4: ' + Long2Str(FileLong('tai_vfp.dbf', 32 + 19)));
+  DB.Init('tai_vfp');
+  DB.DBOpen;
+  DB.ClearRecord;
+  DB.AppendRecord;
+  DB.GetRecord(4);
+  Check(DB.GetIntField(1) = 4, 'the file opened again carries on with 4');
+  DB.ClearRecord;
+  DB.PutIntField(1, 100);
+  DB.AppendRecord;
+  DB.GetRecord(5);
+  Check(DB.GetIntField(1) = 100, 'a number put in by hand is kept');
+  DB.ClearRecord;
+  DB.AppendRecord;
+  DB.GetRecord(6);
+  Check(DB.GetIntField(1) = 5, 'and the next number goes on from where it was: ' + Long2Str(DB.GetIntField(1)));
+  DB.Done;
+  Check(FileLong('tai_vfp.dbf', 32 + 19) = 6, 'the next number in the file is 6');
+  {a real table: dbase_31 has 77 records and says the next number is 78}
+  If CopyFile(Dir + '/dbase_31.dbf', 'tai_31.dbf') Then
+    Begin
+    Check(FileLong('tai_31.dbf', 32 + 19) = 78, 'dbase_31 says 78 is next');
+    DB.Init('tai_31');
+    DB.DBOpen;
+    DB.ClearRecord;
+    DB.PutField(2, 'no number given');
+    DB.AppendRecord;
+    DB.GetRecord(78);
+    Check((DB.DBError = 0) and (DB.GetIntField(1) = 78), 'record 78 gets the number 78: ' + Long2Str(DB.GetIntField(1)));
+    DB.Done;
+    Check(FileLong('tai_31.dbf', 32 + 19) = 79, 'and the file says 79');
+    End;
+  {dBase Level 7}
+  DB.Init('tai_l7');
+  DB.AddAutoIncField('No');
+  DB.AddCharField('NAME', 10);
+  DB.DBCreateFor(dbLevel7);
+  DB.ClearRecord;
+  DB.AppendRecord;
+  DB.ClearRecord;
+  DB.AppendRecord;
+  DB.GetRecord(2);
+  Check((DB.DBError = 0) and (DB.GetIntField(1) = 2), 'Level 7: the second record has the number 2');
+  DB.Done;
+  Check(FileLong('tai_l7.dbf', 68 + 42) = 3, 'Level 7: the next number is 3');
+  If CopyFile(Dir + '/Data/engineer.dbf', 'tai_eng.dbf') Then
+    Begin
+    Check(FileLong('tai_eng.dbf', 68 + 42) And $FFFF = 7, 'engineer says 7 is next');
+    DB.Init('tai_eng');
+    DB.DBOpen;
+    DB.ClearRecord;
+    DB.AppendRecord;
+    DB.GetRecord(7);
+    Check((DB.DBError = 0) and (DB.GetIntField(1) = 7), 'engineer record 7 gets the number 7: ' + Long2Str(DB.GetIntField(1)));
+    DB.Done;
+    Check(FileLong('tai_eng.dbf', 68 + 42) And $FFFF = 8, 'and the file says 8');
+    End;
   End;
 
 Procedure TestEngineer;
@@ -1232,6 +1356,7 @@ Begin
   TestFieldTypes;
   TestFieldWrite;
   TestCreateModern;
+  TestAutoInc;
   WriteLn(Passed, ' passed, ', Failed, ' failed');
   If Failed > 0 Then
     Halt(1);
