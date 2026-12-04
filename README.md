@@ -14,7 +14,8 @@ Everything is written in the Turbo Pascal dialect (`{$MODE TP}`, `Object` types,
 |---|---|
 | `src/` | the units (below) and `MKB.Def`, the common compiler switches |
 | `tests/` | test programs, a dump tool, and Python helpers |
-| `build.sh` | builds everything; `./build.sh test` runs the whole suite |
+| `build.bat` | the same on Windows (`build.bat`, `build.bat test`, `build.bat clean`) |
+| `build.sh` | builds everything; `./build.sh test` runs the whole suite, `./build.sh win` the Windows build under wine |
 | `TODO.md` | what is planned: the gaps listed below |
 | `original/` | the Borland Pascal sources: `MKDBF.PAS` (the newer one, converted here) and `MKDBF1.PAS` (an older version); kept locally, not in the git repository |
 | `private-samples/` | real data files used by the tests (not ours to redistribute, see [Sample files](#sample-files)) |
@@ -29,8 +30,17 @@ to change, remember the other MK projects that use it.
 ```sh
 ./build.sh          # compile the test programs (which compiles all the units) into build/
 ./build.sh test     # build, then run every test
+./build.sh win      # cross-compile for 64 bit Windows into build/win64 and run every test under wine
 ./build.sh clean    # empty build/
 ```
+
+**Windows.** The units compile for Linux and for 64 bit Windows. All file access goes through `MKFile`
+(`mfAssign`, `mfReset`, `mfFileExists` ...); on Windows `MKFile` uses `MKFileWin` and `MKPlat` the Windows
+unit, so those four shared units must come along. `./build.sh win` needs the cross compiler `ppcrossx64` with
+the win64 RTL (`FPCUP`, default `~/fpcupdeluxe`), `binutils-mingw-w64-x86-64` and `wine64`. Under wine every
+test gives the same results as the Linux build; it has not been run on Windows itself.
+On Windows, `build.bat` (fpc on the PATH) builds and `build.bat test` runs the same tests, with the Python
+structure checks when python is on the PATH; it was tried under wine's `cmd` with the cross-compiled programs.
 
 In your own program:
 

@@ -236,10 +236,10 @@ Function AsciiZ(Var B; Ofs, Max: Word): String;
 Function MdxFileName(Base: String): String;
   {file names are given without extension; accept either case on disk}
   Begin
-  If FileExist(Base + '.MDX') Then
+  If mfFileExists(Base + '.MDX') Then
     MdxFileName := Base + '.MDX'
   Else
-    If FileExist(Base + '.mdx') Then
+    If mfFileExists(Base + '.mdx') Then
       MdxFileName := Base + '.mdx'
     Else
       MdxFileName := Base + '.MDX';
@@ -292,7 +292,7 @@ Procedure MdxIdxObj.OpenIdxRead;
   Begin
   IdxError := 0;
   M^.FName := MdxFileName(M^.MdxName);
-  Assign(M^.F, M^.FName);
+  mfAssign(M^.F, M^.FName);
   IdxError := IoResult;
   If IdxError = 0 Then
     Begin
@@ -300,7 +300,7 @@ Procedure MdxIdxObj.OpenIdxRead;
       FileMode := fmReadWrite + fmDenyNone
     Else
       FileMode := fmReadOnly + fmDenyNone;
-    Reset(M^.F, 512);
+    mfReset(M^.F, 512);
     IdxError := IoResult;
     End;
   If IdxError <> 0 Then
@@ -1706,7 +1706,7 @@ Function MdxIdxObj.GetFileName: String;
 
 Function MdxIdxObj.IdxFileExists: Boolean;
   Begin
-  IdxFileExists := FileExist(MdxFileName(M^.MdxName));
+  IdxFileExists := mfFileExists(MdxFileName(M^.MdxName));
   End;
 
 

@@ -218,10 +218,10 @@ Function AsciiZ(Var B; Ofs, Max: Word; Var Used: Word): String;
 
 Function CdxFileName(Base: String): String;
   Begin
-  If FileExist(Base + '.CDX') Then
+  If mfFileExists(Base + '.CDX') Then
     CdxFileName := Base + '.CDX'
   Else
-    If FileExist(Base + '.cdx') Then
+    If mfFileExists(Base + '.cdx') Then
       CdxFileName := Base + '.cdx'
     Else
       CdxFileName := Base + '.CDX';
@@ -519,7 +519,7 @@ Procedure CdxIdxObj.OpenIdxRead;
   Begin
   IdxError := 0;
   M^.FName := CdxFileName(M^.CdxName);
-  Assign(M^.F, M^.FName);
+  mfAssign(M^.F, M^.FName);
   IdxError := IoResult;
   If IdxError = 0 Then
     Begin
@@ -527,7 +527,7 @@ Procedure CdxIdxObj.OpenIdxRead;
       FileMode := fmReadWrite + fmDenyNone
     Else
       FileMode := fmReadOnly + fmDenyNone;
-    Reset(M^.F, 512);
+    mfReset(M^.F, 512);
     IdxError := IoResult;
     End;
   If IdxError <> 0 Then
@@ -1642,7 +1642,7 @@ Function CdxIdxObj.GetFileName: String;
 
 Function CdxIdxObj.IdxFileExists: Boolean;
   Begin
-  IdxFileExists := FileExist(CdxFileName(M^.CdxName));
+  IdxFileExists := mfFileExists(CdxFileName(M^.CdxName));
   End;
 
 

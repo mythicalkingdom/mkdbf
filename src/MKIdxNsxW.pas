@@ -621,12 +621,12 @@ Procedure Nsxw.Build(Var DB: DataBase);
   For i := 1 to Length(W^.NsxName) Do
     If W^.NsxName[i] <> UpCase(W^.NsxName[i]) Then
       W^.FName := W^.NsxName + '.nsx';
-  Assign(W^.F, W^.FName);
+  mfAssign(W^.F, W^.FName);
   WError := IoResult;
   If WError = 0 Then
     Begin
     FileMode := fmReadWrite + fmDenyNone;
-    ReWrite(W^.F, PageBytes);
+    mfRewrite(W^.F, PageBytes);
     WError := IoResult;
     End;
   If WError <> 0 Then

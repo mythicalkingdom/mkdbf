@@ -660,12 +660,12 @@ Procedure Cdxw.Build(Var DB: DataBase);
   For i := 1 to Length(W^.CdxName) Do
     If W^.CdxName[i] <> UpCase(W^.CdxName[i]) Then
       W^.FName := W^.CdxName + '.cdx';
-  Assign(W^.F, W^.FName);
+  mfAssign(W^.F, W^.FName);
   CwError := IoResult;
   If CwError = 0 Then
     Begin
     FileMode := fmReadWrite + fmDenyNone;
-    ReWrite(W^.F, 512);
+    mfRewrite(W^.F, 512);
     CwError := IoResult;
     End;
   If CwError <> 0 Then

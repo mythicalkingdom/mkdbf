@@ -87,10 +87,10 @@ Function HasFile(Nm, Ext: String): String;
   L := '';
   For i := 1 to Length(Ext) Do
     L := L + Chr(Ord(Ext[i]) + 32);
-  If FileExist(Nm + '.' + Ext) Then
+  If mfFileExists(Nm + '.' + Ext) Then
     HasFile := Nm + '.' + Ext
   Else
-    If FileExist(Nm + '.' + L) Then
+    If mfFileExists(Nm + '.' + L) Then
       HasFile := Nm + '.' + L
     Else
       HasFile := '';
@@ -108,9 +108,9 @@ Function LooksLikeDbt4(FileName: String): Boolean;
 
   Begin
   LooksLikeDbt4 := False;
-  Assign(F, FileName);
+  mfAssign(F, FileName);
   FileMode := fmReadOnly + fmDenyNone;
-  Reset(F, 1);
+  mfReset(F, 1);
   If IoResult <> 0 Then
     Exit;
   FillChar(H, SizeOf(H), 0);

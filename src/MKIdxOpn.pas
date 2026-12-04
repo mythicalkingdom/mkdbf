@@ -128,7 +128,7 @@ Function IdxFormatOfName(Nm: String): IdxFormatType;
   For i := 1 to 5 Do
     Begin
     f := Order[i];
-    If FileExist(Base + '.' + IdxFormatName(f)) or FileExist(Base + '.' + LowerStr(IdxFormatName(f))) Then
+    If mfFileExists(Base + '.' + IdxFormatName(f)) or mfFileExists(Base + '.' + LowerStr(IdxFormatName(f))) Then
       Begin
       IdxFormatOfName := f;
       Exit;

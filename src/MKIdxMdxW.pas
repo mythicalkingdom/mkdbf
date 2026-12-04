@@ -507,12 +507,12 @@ Procedure Mdxw.Build(Var DB: DataBase);
   For i := 1 to Length(W^.MdxName) Do
     If W^.MdxName[i] <> UpCase(W^.MdxName[i]) Then
       W^.FName := W^.MdxName + '.mdx';
-  Assign(W^.F, W^.FName);
+  mfAssign(W^.F, W^.FName);
   WError := IoResult;
   If WError = 0 Then
     Begin
     FileMode := fmReadWrite + fmDenyNone;
-    ReWrite(W^.F, 512);
+    mfRewrite(W^.F, 512);
     WError := IoResult;
     End;
   If WError <> 0 Then
@@ -568,7 +568,7 @@ Procedure Mdxw.Build(Var DB: DataBase);
     Hdr[3] := Day;
     Base := W^.MdxName;
     n := Length(Base);
-    While (n > 0) and (Base[n] <> '/') Do
+    While (n > 0) and (Base[n] <> '/') and (Base[n] <> '\') and (Base[n] <> ':') Do   {no folder, on either system}
       Dec(n);
     Base := Copy(Base, n + 1, 255);
     For j := 1 to Length(Base) Do

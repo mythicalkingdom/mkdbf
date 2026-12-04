@@ -200,10 +200,10 @@ Function U16(Var B; Ofs: Word): Word;
 
 Function NsxFileName(Base: String): String;
   Begin
-  If FileExist(Base + '.NSX') Then
+  If mfFileExists(Base + '.NSX') Then
     NsxFileName := Base + '.NSX'
   Else
-    If FileExist(Base + '.nsx') Then
+    If mfFileExists(Base + '.nsx') Then
       NsxFileName := Base + '.nsx'
     Else
       NsxFileName := Base + '.NSX';
@@ -280,7 +280,7 @@ Procedure NsxIdxObj.OpenIdxRead;
   Begin
   IdxError := 0;
   M^.FName := NsxFileName(M^.NsxName);
-  Assign(M^.F, M^.FName);
+  mfAssign(M^.F, M^.FName);
   IdxError := IoResult;
   If IdxError = 0 Then
     Begin
@@ -288,7 +288,7 @@ Procedure NsxIdxObj.OpenIdxRead;
       FileMode := fmReadWrite + fmDenyNone
     Else
       FileMode := fmReadOnly + fmDenyNone;
-    Reset(M^.F, NsxPageBytes);
+    mfReset(M^.F, NsxPageBytes);
     IdxError := IoResult;
     End;
   If IdxError <> 0 Then
@@ -2253,7 +2253,7 @@ Function NsxIdxObj.GetFileName: String;
 
 Function NsxIdxObj.IdxFileExists: Boolean;
   Begin
-  IdxFileExists := FileExist(NsxFileName(M^.NsxName));
+  IdxFileExists := mfFileExists(NsxFileName(M^.NsxName));
   End;
 
 

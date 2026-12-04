@@ -433,12 +433,12 @@ Procedure Ntxw.Build(Var DB: DataBase; KeyExpr: String; KeyLen: Word);
   For j := 1 to Length(W^.NtxName) Do
     If W^.NtxName[j] <> UpCase(W^.NtxName[j]) Then
       W^.FName := W^.NtxName + '.ntx';
-  Assign(W^.F, W^.FName);
+  mfAssign(W^.F, W^.FName);
   Err := IoResult;
   If Err = 0 Then
     Begin
     FileMode := fmReadWrite + fmDenyNone;
-    ReWrite(W^.F, PageBytes);
+    mfRewrite(W^.F, PageBytes);
     Err := IoResult;
     End;
   If Err = 0 Then

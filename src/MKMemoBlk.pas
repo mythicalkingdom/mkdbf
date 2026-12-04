@@ -191,10 +191,10 @@ Function MemoFileName(Base, Ext: String): String;
   LExt := '';
   For i := 1 to Length(Ext) Do
     LExt := LExt + Chr(Ord(Ext[i]) + 32);
-  If FileExist(Base + '.' + Ext) Then
+  If mfFileExists(Base + '.' + Ext) Then
     MemoFileName := Base + '.' + Ext
   Else
-    If FileExist(Base + '.' + LExt) Then
+    If mfFileExists(Base + '.' + LExt) Then
       MemoFileName := Base + '.' + LExt
     Else
       Begin
@@ -221,7 +221,7 @@ Function BlockMemoObj.GetFileName: String;
 
 Function BlockMemoObj.MemoFileExists: Boolean;
   Begin
-  MemoFileExists := FileExist(MemoFileName(B^.MemoName, Ext));
+  MemoFileExists := mfFileExists(MemoFileName(B^.MemoName, Ext));
   End;
 
 
@@ -352,12 +352,12 @@ Procedure BlockMemoObj.OpenMemo;
     Exit;
     End;
   B^.FName := MemoFileName(B^.MemoName, Ext);
-  Assign(B^.F, B^.FName);
+  mfAssign(B^.F, B^.FName);
   MemoError := IoResult;
   If MemoError = 0 Then
     Begin
     FileMode := fmReadWrite + fmDenyNone;
-    Reset(B^.F, 1);
+    mfReset(B^.F, 1);
     MemoError := IoResult;
     End;
   If MemoError = 0 Then
@@ -391,12 +391,12 @@ Procedure BlockMemoObj.OpenMemoRead;
     Exit;
     End;
   B^.FName := MemoFileName(B^.MemoName, Ext);
-  Assign(B^.F, B^.FName);
+  mfAssign(B^.F, B^.FName);
   MemoError := IoResult;
   If MemoError = 0 Then
     Begin
     FileMode := fmReadOnly + fmDenyNone;
-    Reset(B^.F, 1);
+    mfReset(B^.F, 1);
     MemoError := IoResult;
     End;
   If MemoError = 0 Then
@@ -431,12 +431,12 @@ Procedure BlockMemoObj.CreateMemo;
     Exit;
     End;
   B^.FName := MemoFileName(B^.MemoName, Ext);
-  Assign(B^.F, B^.FName);
+  mfAssign(B^.F, B^.FName);
   MemoError := IoResult;
   If MemoError = 0 Then
     Begin
     FileMode := fmReadWrite + fmDenyNone;
-    ReWrite(B^.F, 1);
+    mfRewrite(B^.F, 1);
     MemoError := IoResult;
     End;
   If MemoError = 0 Then

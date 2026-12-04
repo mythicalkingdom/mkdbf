@@ -178,10 +178,10 @@ Function U16(Var B; Ofs: Word): Word;
 
 Function NtxFileName(Base: String): String;
   Begin
-  If FileExist(Base + '.NTX') Then
+  If mfFileExists(Base + '.NTX') Then
     NtxFileName := Base + '.NTX'
   Else
-    If FileExist(Base + '.ntx') Then
+    If mfFileExists(Base + '.ntx') Then
       NtxFileName := Base + '.ntx'
     Else
       NtxFileName := Base + '.NTX';
@@ -230,7 +230,7 @@ Procedure NtxIdxObj.OpenIdxRead;
   Begin
   IdxError := 0;
   M^.FName := NtxFileName(M^.NtxName);
-  Assign(M^.F, M^.FName);
+  mfAssign(M^.F, M^.FName);
   IdxError := IoResult;
   If IdxError = 0 Then
     Begin
@@ -238,7 +238,7 @@ Procedure NtxIdxObj.OpenIdxRead;
       FileMode := fmReadWrite + fmDenyNone
     Else
       FileMode := fmReadOnly + fmDenyNone;
-    Reset(M^.F, NtxPageBytes);
+    mfReset(M^.F, NtxPageBytes);
     IdxError := IoResult;
     End;
   If IdxError <> 0 Then
@@ -1393,7 +1393,7 @@ Function NtxIdxObj.GetFileName: String;
 
 Function NtxIdxObj.IdxFileExists: Boolean;
   Begin
-  IdxFileExists := FileExist(NtxFileName(M^.NtxName));
+  IdxFileExists := mfFileExists(NtxFileName(M^.NtxName));
   End;
 
 

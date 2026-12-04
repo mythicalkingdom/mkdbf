@@ -283,7 +283,7 @@ Procedure NdxIdxObj.OpenFile(RO: Boolean);
   Begin
   IdxError := 0;
   Idx^.FName := DataFileName(Idx^.IdxName, 'NDX', False);
-  Assign(Idx^.IdxFile, Idx^.FName);
+  mfAssign(Idx^.IdxFile, Idx^.FName);
   IdxError := IoResult;
   If IdxError = 0 Then
     Begin
@@ -291,7 +291,7 @@ Procedure NdxIdxObj.OpenFile(RO: Boolean);
       FileMode := fmReadOnly + fmDenyNone
     Else
       FileMode := fmReadWrite + fmDenyNone;
-    Reset(Idx^.IdxFile, 512);
+    mfReset(Idx^.IdxFile, 512);
     IdxError := IoResult;
     End;
   If IdxError = 0 Then
@@ -343,12 +343,12 @@ Procedure NdxIdxObj.IdxCreate(Expr: String; KeyL: Word; DType: Word);
     For i := 1 to 508 Do
       Idx^.Node^.Data[i] := 0;
     Idx^.FName := DataFileName(Idx^.IdxName, 'NDX', True);
-    Assign(Idx^.IdxFile, Idx^.FName);
+    mfAssign(Idx^.IdxFile, Idx^.FName);
     IdxError := IoResult;
     End;
   If IdxError = 0 Then
     Begin
-    ReWrite(Idx^.IdxFile,512);
+    mfRewrite(Idx^.IdxFile,512);
     IdxError := IoResult;
     End;
   If IdxError = 0 Then
@@ -1751,8 +1751,8 @@ Procedure NdxIdxObj.BuildFile(Ents, Ord: Pointer; Total: LongInt);
   GetMem(Kids, Sz);
   GetMem(NewKids, Sz);
   TmpName := Idx^.FName + '.$$$';
-  Assign(F, TmpName);
-  ReWrite(F, 512);
+  mfAssign(F, TmpName);
+  mfRewrite(F, 512);
   IdxError := IoResult;
   If IdxError = 0 Then
     Begin
@@ -1846,19 +1846,19 @@ Procedure NdxIdxObj.BuildFile(Ents, Ord: Pointer; Total: LongInt);
     Idx^.Opened := False;
     If IdxError = 0 Then
       Begin
-      Erase(Idx^.IdxFile);
+      mfErase(Idx^.IdxFile);
       IdxError := IoResult;
       End;
     If IdxError = 0 Then
       Begin
-      Rename(F, Idx^.FName);
+      mfRename(F, Idx^.FName);
       IdxError := IoResult;
       End;
     If IdxError = 0 Then
       Begin
-      Assign(Idx^.IdxFile, Idx^.FName);
+      mfAssign(Idx^.IdxFile, Idx^.FName);
       FileMode := fmReadWrite + fmDenyNone;
-      Reset(Idx^.IdxFile, 512);
+      mfReset(Idx^.IdxFile, 512);
       IdxError := IoResult;
       End;
     If IdxError = 0 Then
@@ -1878,7 +1878,7 @@ Procedure NdxIdxObj.BuildFile(Ents, Ord: Pointer; Total: LongInt);
     End
   Else
     Begin
-    Erase(F);                                  {leave the old file alone}
+    mfErase(F);                                  {leave the old file alone}
     i := IoResult;
     End;
   End;
@@ -2269,7 +2269,7 @@ Function NdxIdxObj.GetFileName: String;
 
 Function NdxIdxObj.IdxFileExists: Boolean;
   Begin
-  IdxFileExists := FileExist(DataFileName(Idx^.IdxName, 'NDX', False));
+  IdxFileExists := mfFileExists(DataFileName(Idx^.IdxName, 'NDX', False));
   End;
 
 

@@ -188,12 +188,12 @@ Function DataFileName(Base, Ext: String; ForCreate: Boolean): String;
     LExt := LExt + LoCase(Ext[i]);
   If Not ForCreate Then
     Begin
-    If FileExist(Base + '.' + Ext) Then
+    If mfFileExists(Base + '.' + Ext) Then
       Begin
       DataFileName := Base + '.' + Ext;
       Exit;
       End;
-    If FileExist(Base + '.' + LExt) Then
+    If mfFileExists(Base + '.' + LExt) Then
       Begin
       DataFileName := Base + '.' + LExt;
       Exit;
@@ -435,7 +435,7 @@ Procedure Database.OpenFile(RO: Boolean);
 
   Begin
   DBError := 0;
-  Assign(DB^.DBFile, DataFileName(DB^.Name, 'DBF', False));
+  mfAssign(DB^.DBFile, DataFileName(DB^.Name, 'DBF', False));
   DBError := IoResult;
   If DBError = 0 Then
     Begin
@@ -443,7 +443,7 @@ Procedure Database.OpenFile(RO: Boolean);
       FileMode := fmReadOnly + fmDenyNone
     Else
       FileMode := fmReadWrite + fmDenyNone;
-    Reset(DB^.DBFile,1);
+    mfReset(DB^.DBFile,1);
     DBError := IoResult;
     End;
   If DBError = 0 Then
@@ -698,12 +698,12 @@ Procedure DataBase.DBCreate;
     DB^.DBHdr.UpYear := Year;
     DB^.DBHdr.UpMonth := Lo(Month);
     DB^.DBHDr.UpDay := Lo(Day);
-    Assign(DB^.DBFile, DataFileName(DB^.Name, 'DBF', True));
+    mfAssign(DB^.DBFile, DataFileName(DB^.Name, 'DBF', True));
     DBError := IoResult;
     End;
   If DBError = 0 Then
     Begin
-    ReWrite(DB^.DBFile,1);
+    mfRewrite(DB^.DBFile,1);
     DBError := IoResult;
     End;
   DB^.DBHdr.HdrLgth := SizeOf(DBHdrType) + DB^.NumFields * SizeOF(DBFldType) + 2;
@@ -810,12 +810,12 @@ Procedure DataBase.DBCreate2;
       Inc(Addr, DB^.DBFields[i].Lgth);
       End;
     Hdr[8 + DB^.NumFields * 16] := 13;
-    Assign(DB^.DBFile, DataFileName(DB^.Name, 'DBF', True));
+    mfAssign(DB^.DBFile, DataFileName(DB^.Name, 'DBF', True));
     DBError := IoResult;
     End;
   If DBError = 0 Then
     Begin
-    ReWrite(DB^.DBFile, 1);
+    mfRewrite(DB^.DBFile, 1);
     DBError := IoResult;
     End;
   If DBError = 0 Then
@@ -1039,12 +1039,12 @@ Procedure DataBase.DBCreateFor(Layout: DBDialectType);
     DB^.DBHdr.UpYear := Year;
     DB^.DBHdr.UpMonth := Lo(Month);
     DB^.DBHdr.UpDay := Lo(Day);
-    Assign(DB^.DBFile, DataFileName(DB^.Name, 'DBF', True));
+    mfAssign(DB^.DBFile, DataFileName(DB^.Name, 'DBF', True));
     DBError := IoResult;
     End;
   If DBError = 0 Then
     Begin
-    ReWrite(DB^.DBFile, 1);
+    mfRewrite(DB^.DBFile, 1);
     DBError := IoResult;
     End;
   If DBError = 0 Then
