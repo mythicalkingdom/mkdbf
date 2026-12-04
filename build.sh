@@ -20,7 +20,7 @@ esac
 
 # which compiler and where the programs go: the native ones, or the Windows ones run under wine
 BIN=build; EXE=; RUN=
-FPC="fpc -B -vewn -Fusrc -Fisrc -FUbuild -FEbuild"
+FPC="fpc -B -vewn -Fusrc -Fisrc -Fuxbase -FUbuild -FEbuild"
 if [ "$1" = "win" ]; then
   FPCUP=${FPCUP:-$HOME/fpcupdeluxe}
   PPC=$FPCUP/fpc/bin/x86_64-linux/ppcrossx64
@@ -31,7 +31,7 @@ if [ "$1" = "win" ]; then
   BIN=build/win64; EXE=.exe; RUN=wine64
   export WINEDEBUG=-all
   mkdir -p "$BIN"
-  FPC="$PPC -Twin64 -Px86_64 -XPx86_64-w64-mingw32- -Fu$FPCUP/fpcsrc/rtl/units/x86_64-win64 -B -vewn -Fusrc -Fisrc -FU$BIN -FE$BIN"
+  FPC="$PPC -Twin64 -Px86_64 -XPx86_64-w64-mingw32- -Fu$FPCUP/fpcsrc/rtl/units/x86_64-win64 -B -vewn -Fusrc -Fisrc -Fuxbase -FU$BIN -FE$BIN"
 fi
 
 # -B rebuilds every unit, so a stale .ppu can never hide a source change.
@@ -44,6 +44,7 @@ $FPC tests/testntx.pas
 $FPC tests/testnsx.pas
 $FPC tests/testabs.pas
 $FPC tests/testsort.pas
+$FPC xbase/xb.pas
 $FPC tests/testmemo.pas
 $FPC tests/dumpcdx.pas
 
@@ -65,6 +66,7 @@ if [ "$1" = "test" ] || [ "$1" = "win" ]; then
     # in a scratch folder; 'keep' leaves the indexes it made for ndxcheck.py
     root=$(pwd)
     scratch=$(mktemp -d)
+    cp tests/xbase/*.dbf "$scratch"/
     (cd "$scratch" && $RUN "$root"/$BIN/testndx$EXE "$root"/private-samples/ndx keep) || { rm -rf "$scratch"; exit 1; }
     if command -v python3 >/dev/null 2>&1; then
       # real dBase / Alpha Four files: structure only; ours: also half-full rule
@@ -80,6 +82,20 @@ if [ "$1" = "test" ] || [ "$1" = "win" ]; then
     fi
     rm -rf "$scratch"
   fi
+  # the xBase interpreter: programs in tests/xbase against their expected output
+  root=$(pwd)
+  scratch=$(mktemp -d)
+  cp tests/xbase/*.prg tests/xbase/*.dbf "$scratch"/
+  for t in tests/xbase/*.out; do
+    n=$(basename "$t" .out)
+    cp tests/xbase/*.dbf "$scratch"/
+    (cd "$scratch" && $RUN "$root"/$BIN/xb$EXE $n.prg 2>&1 | tr -d '\r' > $n.got)
+    if ! diff "$t" "$scratch/$n.got" > "$scratch/$n.diff"; then
+      echo "xb $n.prg: output differs from $t"; head -20 "$scratch/$n.diff"; rm -rf "$scratch"; exit 1
+    fi
+    echo "xb $n.prg: ok"
+  done
+  rm -rf "$scratch"
   # the external sorter the index writers share (in memory and through temporary files)
   root=$(pwd)
   scratch=$(mktemp -d)

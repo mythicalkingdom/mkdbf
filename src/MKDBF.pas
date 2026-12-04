@@ -118,6 +118,8 @@ Type DataBase = Object
   Procedure PutRecord(Num: LongInt);   {Write record}
   Procedure AppendRecord;              {Append record to end of database}
   Procedure DeleteRecord(Num: LongInt);{Mark record as deleted}
+  Procedure Pack;                      {Remove the records marked as deleted (memo blocks are left as they are)}
+  Procedure Zap;                       {Remove every record}
   Procedure UnDeleteRecord(Num: LongInt); {Mark record as not deleted}
   Function  IsDeleted(Num: LongInt): Boolean; {Check if record is deleted}
   Function  IsCurrRecDeleted: Boolean; {Check if current record is deleted}
@@ -1343,6 +1345,67 @@ Procedure DataBase.PutRecord(Num: LongInt);
     DBError := IoResult;
     DB^.CurrRec := Num;
     End;
+  End;
+
+
+{Move the records that are not marked as deleted to the front and cut the file after the last}
+Procedure DataBase.Pack;
+  Var
+    i, j: LongInt;
+
+  Begin
+  DBError := 0;
+  If Not DB^.Opened Then
+    DBError := 1210
+  Else
+    If DB^.ReadOnly Then
+      DBError := 1090;
+  If DBError <> 0 Then
+    Exit;
+  j := 0;
+  i := 1;
+  While (i <= DB^.DBHdr.NumRecs) and (DBError = 0) Do
+    Begin
+    GetRecord(i);
+    If (DBError = 0) and (DB^.DBRec[1] <> '*') Then
+      Begin
+      Inc(j);
+      If j <> i Then
+        PutRecord(j);
+      End;
+    Inc(i);
+    End;
+  If DBError <> 0 Then
+    Exit;
+  DB^.DBHdr.NumRecs := j;
+  Seek(DB^.DBFile, DB^.DBHdr.HdrLgth + j * DB^.DBHdr.RecLgth);
+  DBError := IoResult;
+  If DBError = 0 Then
+    Truncate(DB^.DBFile);
+  If DBError = 0 Then
+    DBError := IoResult;
+  DB^.CurrRec := 0;
+  End;
+
+
+Procedure DataBase.Zap;
+  Begin
+  DBError := 0;
+  If Not DB^.Opened Then
+    DBError := 1210
+  Else
+    If DB^.ReadOnly Then
+      DBError := 1090;
+  If DBError <> 0 Then
+    Exit;
+  DB^.DBHdr.NumRecs := 0;
+  Seek(DB^.DBFile, DB^.DBHdr.HdrLgth);
+  DBError := IoResult;
+  If DBError = 0 Then
+    Truncate(DB^.DBFile);
+  If DBError = 0 Then
+    DBError := IoResult;
+  DB^.CurrRec := 0;
   End;
 
 

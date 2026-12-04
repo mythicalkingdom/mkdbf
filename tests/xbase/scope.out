@@ -1,0 +1,30 @@
+
+filter          3 Ixme 3       ENG
+walk         11         41 .T.
+bottom         40 ENG
+back         35
+count         11
+count2         14
+nofilter         40
+next10          7         14
+rest         36
+sum next 3      16234.54
+sum while          0          5
+locate .T.         14 Gtvt14      
+locate none .F. .T.         41
+ 99
+ 99
+ 20
+ 11
+.T.
+.T.
+.T.
+.F.
+skip over deleted         13
+undeleted         37
+all deleted, visible          0
+after pack          0
+pack empty .T.          1
+reopened          0
+zapped          0 .T. .T.          1
+         1          1 One         

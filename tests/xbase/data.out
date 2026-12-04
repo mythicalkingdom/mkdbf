@@ -1,0 +1,42 @@
+
+recs         40 fields          6 alias EMP recno          1 .F. .F.
+Ithz 1       ADM   7316.78  56 07/11/04 .F.
+NAME SALARY  56          4
+        40 Imrm40       .F.
+        41 .T.             |
+         4 Ojun 4      
+         2 Iera 2      
+        10 Ojvh10         4116.04
+count         17
+sum      72921.14
+sum2     222281.68       1436
+avg       5388.33
+locate .F.         41             
+cont .F.         41             
+none .F. .T.
+deleted         12
+visible         28
+walk         28
+recalled          0
+Ithz 1        14633.56  56
+        41         41             |   0 .F.   /  /  
+Zed          ENG   1234.50  77 .T. 12/31/99
+by name Aamj38               38
+seek .T.         38 Aamj38      
+seek none .F. .T.
+        38 Aamj38      
+        20 Aavh20      
+        11 Adlv11      
+        21 Asmb21      
+        35 Cefw35      
+last         41 Zed         
+prev         22 Ydza22      
+by salary   1234.50         41
+top salary  17041.20         21
+seek num .T.         41
+again Aamj38      
+natural          1 Ithz 1      
+two areas          2 SECOND         41
+         1 EMP Ithz 1      
+Ithz 1       Ixme 3        21
+         1 .F.
