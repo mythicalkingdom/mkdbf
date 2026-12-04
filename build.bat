@@ -21,7 +21,7 @@ if errorlevel 1 (
   exit /b 1
 )
 rem -B rebuilds every unit, so a stale .ppu can never hide a source change.
-for %%P in (dumpdbf testndx testmdx testdbf testcdx testntx testnsx testabs testmemo dumpcdx) do (
+for %%P in (dumpdbf testndx testmdx testdbf testcdx testntx testnsx testabs testsort testmemo dumpcdx) do (
   fpc -B -vewn -Fusrc -Fisrc -FUbuild -FEbuild tests\%%P.pas
   if errorlevel 1 exit /b 1
 )
@@ -72,6 +72,7 @@ if exist private-samples\ndx (
 call :scratch
 pushd "!SCR!"
 "%ROOT%build\testabs.exe" || goto :failed
+"%ROOT%build\testsort.exe" || goto :failed
 popd
 call :unscratch
 

@@ -35,7 +35,7 @@ Unit MKIdxNsxW;
 
 Interface
 
-Uses MKDBF;
+Uses MKDBF, MKIdxSort;
 
 Const
   NsxwMaxTags = 50;
@@ -148,8 +148,8 @@ Procedure Nsxw.BuildTag(Var DB: DataBase; N: Word; Var HdrPage: LongInt);
     T: ^NsxwTagRec;
     KL: Word;
     Kind: Char;
-    Ents, Src, Dst, Tmp: Pointer;
-    Total, Kept, r, i, Wd, Lo, Mid, Hi, A, B, K, Sz, OrdSz: LongInt;
+    SS: SortStore;
+    Total, Kept, r, i: LongInt;
     Key: KeyArr;
     Err: Word;
     H, Lf: Page1024;
@@ -165,27 +165,10 @@ Procedure Nsxw.BuildTag(Var DB: DataBase; N: Word; Var HdrPage: LongInt);
     Zero: KeyArr;
     EntBuf: Array[0..300] of Byte;
 
-  Function Less(X, Z: LongInt): Boolean;
-    Var
-      Q1, Q2: PByteP;
-      d: Word;
-
-    Begin
-    Q1 := PByteP(PtrUInt(Ents) + (X - 1) * (KL + 4));
-    Q2 := PByteP(PtrUInt(Ents) + (Z - 1) * (KL + 4));
-    d := 0;
-    While (d < KL) and (PByteP(PtrUInt(Q1) + d)^ = PByteP(PtrUInt(Q2) + d)^) Do
-      Inc(d);
-    If d < KL Then
-      Less := PByteP(PtrUInt(Q1) + d)^ < PByteP(PtrUInt(Q2) + d)^
-    Else
-      Less := X < Z;
-    End;
-
   {the entry of the J-th key in order: key bytes first, then the record number}
   Function EntOf(J: LongInt): PByteP;
     Begin
-    EntOf := PByteP(PtrUInt(Ents) + (PLong(PtrUInt(Src) + (J - 1) * 4)^ - 1) * (KL + 4));
+    EntOf := PByteP(SS.KeyPtr(J));
     End;
 
   Function RecOf(J: LongInt): LongInt;
@@ -419,11 +402,6 @@ Procedure Nsxw.BuildTag(Var DB: DataBase; N: Word; Var HdrPage: LongInt);
     WError := 1172;
     Exit;
     End;
-  If Int64(Total + 1) * (KL + 4) > 512 * 1024 * 1024 Then
-    Begin
-    WError := 1120;
-    Exit;
-    End;
   T^.KeyType := Kind;
   If Kind = 'C' Then
     Trail := 32
@@ -439,9 +417,7 @@ Procedure Nsxw.BuildTag(Var DB: DataBase; N: Word; Var HdrPage: LongInt);
   Cb := (PageBytes - 8) Div (8 + KL);
   If Cb > MaxBranchKeys Then
     Cb := MaxBranchKeys;
-  Sz := (Total + 1) * (KL + 4);
-  GetMem(Ents, Sz);
-  Kept := 0;
+  SS.Init(KL, Nil, Nil, False);
   Err := 0;
   For r := 1 to Total Do
     If Err = 0 Then
@@ -455,61 +431,23 @@ Procedure Nsxw.BuildTag(Var DB: DataBase; N: Word; Var HdrPage: LongInt);
         Err := EvalKey(DB, T^.KeyExpr, KL, Key);
         If Err = 0 Then
           Begin
-          Inc(Kept);
-          Move(Key, PByteP(PtrUInt(Ents) + (Kept - 1) * (KL + 4))^, KL);
-          PLong(PtrUInt(Ents) + (Kept - 1) * (KL + 4) + KL)^ := r;
+          SS.Add(Key, r);
+          Err := SS.Err;
           End;
         End;
       End;
+  If Err = 0 Then
+    Begin
+    SS.Finish(False);
+    Err := SS.Err;
+    End;
   If Err <> 0 Then
     Begin
     WError := Err;
-    FreeMem(Ents, Sz);
+    SS.Done;
     Exit;
     End;
-  {sort entry numbers: merge sort, stable}
-  OrdSz := (Kept + 1) * 4 + 8;
-  GetMem(Src, OrdSz);
-  GetMem(Dst, OrdSz);
-  For i := 1 to Kept Do
-    PLong(PtrUInt(Src) + (i - 1) * 4)^ := i;
-  Wd := 1;
-  While Wd < Kept Do
-    Begin
-    Lo := 1;
-    While Lo <= Kept Do
-      Begin
-      Mid := Lo + Wd;
-      If Mid > Kept + 1 Then
-        Mid := Kept + 1;
-      Hi := Lo + 2 * Wd;
-      If Hi > Kept + 1 Then
-        Hi := Kept + 1;
-      A := Lo;
-      B := Mid;
-      K := Lo;
-      While K < Hi Do
-        Begin
-        If (A < Mid) and ((B >= Hi) or
-           Not Less(PLong(PtrUInt(Src) + (B - 1) * 4)^, PLong(PtrUInt(Src) + (A - 1) * 4)^)) Then
-          Begin
-          PLong(PtrUInt(Dst) + (K - 1) * 4)^ := PLong(PtrUInt(Src) + (A - 1) * 4)^;
-          Inc(A);
-          End
-        Else
-          Begin
-          PLong(PtrUInt(Dst) + (K - 1) * 4)^ := PLong(PtrUInt(Src) + (B - 1) * 4)^;
-          Inc(B);
-          End;
-        Inc(K);
-        End;
-      Lo := Lo + 2 * Wd;
-      End;
-    Tmp := Src;
-    Src := Dst;
-    Dst := Tmp;
-    Wd := Wd * 2;
-    End;
+  Kept := SS.Count;
   HdrPage := NewPage;
   FillChar(H, SizeOf(H), 0);
   WritePage(HdrPage, H);
@@ -571,9 +509,9 @@ Procedure Nsxw.BuildTag(Var DB: DataBase; N: Word; Var HdrPage: LongInt);
         CloseBranch(j, j = Top);
     Root := Lvl[Top].No;
     End;
-  FreeMem(Src, OrdSz);
-  FreeMem(Dst, OrdSz);
-  FreeMem(Ents, Sz);
+  If (Err = 0) and (SS.Err <> 0) Then
+    Err := SS.Err;
+  SS.Done;
   If Err = 0 Then
     Begin
     Case Kind Of

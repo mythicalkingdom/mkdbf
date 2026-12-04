@@ -32,7 +32,7 @@ Unit MKIdxNdx;       {dBase NDX Index Object}
 
 Interface
 
-Uses MKDBF, MKIdxAbs;
+Uses MKDBF, MKIdxAbs, MKIdxSort;
 
 Type IdxHdrType = Record
   Root: LongInt;
@@ -145,7 +145,7 @@ Type NdxIdxObj = Object(AbsIdxObj)
   Procedure PutFrom(Num: LongInt; Var Src; Count, Items: Word); {Internal use}
   Procedure InsertRaw(Var KeyBuf; RecNum: LongInt); {Internal use}
   Procedure DeleteRaw(Var KeyBuf; RecNum: LongInt); {Internal use}
-  Procedure BuildFile(Ents, Ord: Pointer; Total: LongInt); {Internal use}
+  Procedure BuildFile(Var SS: SortStore; Total: LongInt); {Internal use}
   Procedure InsertKey(KeyVal: String; RecNum: LongInt); Virtual; {Add key to character index}
   Procedure InsertNumKey(Num: Double; RecNum: LongInt); Virtual; {Add key to numeric/date index}
   Procedure DeleteKey(KeyVal: String; RecNum: LongInt); Virtual; {Remove key + record from character index}
@@ -1681,7 +1681,7 @@ Function JulianDay(Y, M, D: LongInt): LongInt;
  in key order (array of LongInt from 1); nil means Ents is already in order.
  The new file is built beside the old one, which is only replaced once the
  new one is complete.}
-Procedure NdxIdxObj.BuildFile(Ents, Ord: Pointer; Total: LongInt);
+Procedure NdxIdxObj.BuildFile(Var SS: SortStore; Total: LongInt);
   Type
     PByteArr = ^Byte;
 
@@ -1697,15 +1697,8 @@ Procedure NdxIdxObj.BuildFile(Ents, Ord: Pointer; Total: LongInt);
     Ok: Boolean;
 
   Function EntryPtr(Idx_: LongInt): Pointer;
-    Var
-      E_: LongInt;
-
     Begin
-    If Ord = Nil Then
-      E_ := Idx_
-    Else
-      E_ := PLong(PtrUInt(Ord) + (Idx_ - 1) * 4)^;
-    EntryPtr := Pointer(PtrUInt(Ents) + (E_ - 1) * (KL + 4));
+    EntryPtr := SS.KeyPtr(Idx_);
     End;
 
   Function KidPtr(Buf: Pointer; Num: LongInt): Pointer;
@@ -1888,8 +1881,8 @@ Procedure NdxIdxObj.Compact;
   Var
     KS, KL: Word;
     Total, i: LongInt;
-    Ents: Pointer;
-    Sz: LongInt;
+    SS: SortStore;
+    Key: Array[0..255] of Byte;
     Ctr: Word;
     Empty: Boolean;
 
@@ -1923,14 +1916,7 @@ Procedure NdxIdxObj.Compact;
     End;
   If IdxError <> 0 Then
     Exit;
-  If (Total + 1) * (KL + 4) > 1024 * 1024 * 1024 Then
-    Begin
-    IdxError := 1120;                          {too big to hold in memory}
-    Exit;
-    End;
-  Sz := (Total + 1) * (KL + 4);
-  GetMem(Ents, Sz);
-  {read them all, in order}
+  SS.Init(KL, Nil, Nil, True);                 {read in key order: kept as it comes}
   If Total > 0 Then
     Begin
     SeekFirst;
@@ -1939,17 +1925,42 @@ Procedure NdxIdxObj.Compact;
       Begin
       Inc(i);
       Ctr := GetCurrCtr;
-      Move(Idx^.Node^.Data[(Ctr - 1) * KS + 9],
-           PByte(PtrUInt(Ents) + (i - 1) * (KL + 4))^, KL);
-      PLong(PtrUInt(Ents) + (i - 1) * (KL + 4) + KL)^ := GetCurrRecord;
-      SeekNext;
+      Move(Idx^.Node^.Data[(Ctr - 1) * KS + 9], Key, KL);
+      SS.Add(Key, GetCurrRecord);
+      If SS.Err <> 0 Then
+        IdxError := SS.Err;
+      If IdxError = 0 Then
+        SeekNext;
       End;
     If IdxError = 9999 Then
       IdxError := 0;
     End;
   If IdxError = 0 Then
-    BuildFile(Ents, Nil, Total);
-  FreeMem(Ents, Sz);
+    Begin
+    SS.Finish(False);
+    IdxError := SS.Err;
+    End;
+  If IdxError = 0 Then
+    BuildFile(SS, SS.Count);
+  SS.Done;
+  End;
+
+
+{numbers in NDX keys are doubles: the sorter's comparison}
+Function NdxNumCmp(A, B, Ctx: Pointer): Integer;
+  Var
+    V1, V2: Double;
+
+  Begin
+  Move(A^, V1, SizeOf(Double));
+  Move(B^, V2, SizeOf(Double));
+  If V1 < V2 Then
+    NdxNumCmp := -1
+  Else
+    If V1 > V2 Then
+      NdxNumCmp := 1
+    Else
+      NdxNumCmp := 0;
   End;
 
 
@@ -1959,44 +1970,14 @@ Procedure NdxIdxObj.ReindexCore(Var DB: DataBase; FldNum: Word; Upper: Boolean; 
     EE: Word;
     KL: Word;
     IsNum: Boolean;
-    Total, i, r, Sz, W, Lo, Mid, Hi, A, B, K: LongInt;
-    Ents: Pointer;
-    Src, Dst, Tmp: Pointer;
+    Total, i, r: LongInt;
+    SS: SortStore;
+    Key: Array[0..255] of Byte;
     Ft: Char;
     S: String;
     Dbl: Double;
     Code: Integer;
     Y, M, D: LongInt;
-
-  Function Less(X, Z: LongInt): Boolean;   {entry X sorts before entry Z}
-    Var
-      P1, P2: Pointer;
-      V1, V2: Double;
-      j: Word;
-
-    Begin
-    P1 := Pointer(PtrUInt(Ents) + (X - 1) * (KL + 4));
-    P2 := Pointer(PtrUInt(Ents) + (Z - 1) * (KL + 4));
-    If IsNum Then
-      Begin
-      Move(P1^, V1, SizeOf(Double));
-      Move(P2^, V2, SizeOf(Double));
-      If V1 <> V2 Then
-        Less := V1 < V2
-      Else
-        Less := X < Z;
-      End
-    Else
-      Begin
-      j := 0;
-      While ((j < KL) and (PByte(PtrUInt(P1) + j)^ = PByte(PtrUInt(P2) + j)^)) Do
-        Inc(j);
-      If j < KL Then
-        Less := PByte(PtrUInt(P1) + j)^ < PByte(PtrUInt(P2) + j)^
-      Else
-        Less := X < Z;                        {equal keys stay in record order}
-      End;
-    End;
 
   Begin
   IdxError := 0;
@@ -2028,14 +2009,10 @@ Procedure NdxIdxObj.ReindexCore(Var DB: DataBase; FldNum: Word; Upper: Boolean; 
     Exit;
     End;
   Total := DB.NumberOfRecords;
-  If (Total + 1) * (KL + 4) > 512 * 1024 * 1024 Then
-    Begin
-    IdxError := 1120;
-    Exit;
-    End;
-  Sz := (Total + 1) * (KL + 4);
-  GetMem(Ents, Sz);
-  FillChar(Ents^, Sz, 0);
+  If IsNum Then
+    SS.Init(KL, NdxNumCmp, Nil, False)
+  Else
+    SS.Init(KL, Nil, Nil, False);
   For r := 1 to Total Do
     If IdxError = 0 Then
       Begin
@@ -2074,7 +2051,8 @@ Procedure NdxIdxObj.ReindexCore(Var DB: DataBase; FldNum: Word; Upper: Boolean; 
               S[i] := UpCase(S[i]);
           While Length(S) < KL Do
             S := S + ' ';
-          Move(S[1], PByte(PtrUInt(Ents) + (r - 1) * (KL + 4))^, KL);
+          FillChar(Key, KL, 32);
+          Move(S[1], Key, KL);
           End
         Else
           Begin
@@ -2106,60 +2084,22 @@ Procedure NdxIdxObj.ReindexCore(Var DB: DataBase; FldNum: Word; Upper: Boolean; 
                 Dbl := JulianDay(Y, M, D);
               End;
             End;
-          Move(Dbl, PByte(PtrUInt(Ents) + (r - 1) * (KL + 4))^, SizeOf(Double));
+          FillChar(Key, KL, 0);
+          Move(Dbl, Key, SizeOf(Double));
           End;
-        PLong(PtrUInt(Ents) + (r - 1) * (KL + 4) + KL)^ := r;
+        SS.Add(Key, r);
+        If SS.Err <> 0 Then
+          IdxError := SS.Err;
         End;
       End;
   If IdxError = 0 Then
     Begin
-    {merge sort a list of entry numbers}
-    GetMem(Src, Sz Div (KL + 4) * 4 + 8);
-    GetMem(Dst, Sz Div (KL + 4) * 4 + 8);
-    For i := 1 to Total Do
-      PLong(PtrUInt(Src) + (i - 1) * 4)^ := i;
-    W := 1;
-    While W < Total Do
-      Begin
-      Lo := 1;
-      While Lo <= Total Do
-        Begin
-        Mid := Lo + W;
-        If Mid > Total + 1 Then
-          Mid := Total + 1;
-        Hi := Lo + 2 * W;
-        If Hi > Total + 1 Then
-          Hi := Total + 1;
-        A := Lo;
-        B := Mid;
-        K := Lo;
-        While K < Hi Do
-          Begin
-          If (A < Mid) and ((B >= Hi) or
-             Not Less(PLong(PtrUInt(Src) + (B - 1) * 4)^, PLong(PtrUInt(Src) + (A - 1) * 4)^)) Then
-            Begin
-            PLong(PtrUInt(Dst) + (K - 1) * 4)^ := PLong(PtrUInt(Src) + (A - 1) * 4)^;
-            Inc(A);
-            End
-          Else
-            Begin
-            PLong(PtrUInt(Dst) + (K - 1) * 4)^ := PLong(PtrUInt(Src) + (B - 1) * 4)^;
-            Inc(B);
-            End;
-          Inc(K);
-          End;
-        Lo := Lo + 2 * W;
-        End;
-      Tmp := Src;
-      Src := Dst;
-      Dst := Tmp;
-      W := W * 2;
-      End;
-    BuildFile(Ents, Src, Total);
-    FreeMem(Src, Sz Div (KL + 4) * 4 + 8);
-    FreeMem(Dst, Sz Div (KL + 4) * 4 + 8);
+    SS.Finish(False);
+    IdxError := SS.Err;
     End;
-  FreeMem(Ents, Sz);
+  If IdxError = 0 Then
+    BuildFile(SS, SS.Count);
+  SS.Done;
   End;
 
 

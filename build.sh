@@ -43,6 +43,7 @@ $FPC tests/testcdx.pas
 $FPC tests/testntx.pas
 $FPC tests/testnsx.pas
 $FPC tests/testabs.pas
+$FPC tests/testsort.pas
 $FPC tests/testmemo.pas
 $FPC tests/dumpcdx.pas
 
@@ -79,6 +80,11 @@ if [ "$1" = "test" ] || [ "$1" = "win" ]; then
     fi
     rm -rf "$scratch"
   fi
+  # the external sorter the index writers share (in memory and through temporary files)
+  root=$(pwd)
+  scratch=$(mktemp -d)
+  (cd "$scratch" && $RUN "$root"/$BIN/testsort$EXE) || { rm -rf "$scratch"; exit 1; }
+  rm -rf "$scratch"
   # the abstract index object: the same checks through AbsIdxPtr on every format
   root=$(pwd)
   scratch=$(mktemp -d)

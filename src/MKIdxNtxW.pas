@@ -31,7 +31,7 @@ Unit MKIdxNtxW;
 
 Interface
 
-Uses MKDBF;
+Uses MKDBF, MKIdxSort;
 
 {Clipper's key text for a number: the absolute value, zero filled to Width characters
  with Dec decimals; for a negative number every digit d is replaced by chr(92 - d), so
@@ -152,8 +152,8 @@ Procedure Ntxw.Build(Var DB: DataBase; KeyExpr: String; KeyLen: Word);
   Var
     KL, MK: Word;
     Kind: Char;
-    Ents, Src, Dst, Tmp: Pointer;
-    Total, Kept, r, i, Wd, Lo, Mid, Hi, A, B, K, Sz, OrdSz, Root: LongInt;
+    SS: SortStore;
+    Total, Kept, r, Root: LongInt;
     Key: KeyArr;
     Err: Word;
     H: Page1024;
@@ -166,29 +166,6 @@ Procedure Ntxw.Build(Var DB: DataBase; KeyExpr: String; KeyLen: Word);
     Decs, FldNo: Word;
     Upr, FName: String;
     NS: String;
-
-  Function Less(X, Z: LongInt): Boolean;
-    Var
-      Q1, Q2: PByteP;
-      d: Word;
-
-    Begin
-    Q1 := PByteP(PtrUInt(Ents) + (X - 1) * (KL + 4));
-    Q2 := PByteP(PtrUInt(Ents) + (Z - 1) * (KL + 4));
-    d := 0;
-    While (d < KL) and (PByteP(PtrUInt(Q1) + d)^ = PByteP(PtrUInt(Q2) + d)^) Do
-      Inc(d);
-    If d < KL Then
-      Less := PByteP(PtrUInt(Q1) + d)^ < PByteP(PtrUInt(Q2) + d)^
-    Else
-      Less := X < Z;
-    End;
-
-  {entry number of the J-th key in order}
-  Function EntNo(J: LongInt): LongInt;
-    Begin
-    EntNo := PLong(PtrUInt(Src) + (J - 1) * 4)^;
-    End;
 
   {write one page, return its page number}
   Function Emit(Var Pg: Page1024): LongInt;
@@ -213,7 +190,7 @@ Procedure Ntxw.Build(Var DB: DataBase; KeyExpr: String; KeyLen: Word);
     PutL(Pg, O, Child * PageBytes);
     If Ent > 0 Then
       Begin
-      E := PByteP(PtrUInt(Ents) + (Ent - 1) * (KL + 4));
+      E := PByteP(SS.KeyPtr(Ent));
       PutL(Pg, O + 4, PLong(PtrUInt(E) + KL)^);
       Move(E^, Pg[O + 8], KL);
       End;
@@ -248,7 +225,7 @@ Procedure Ntxw.Build(Var DB: DataBase; KeyExpr: String; KeyLen: Word);
       Begin
       InitPage(Pg, Count);
       For s := 0 to Count - 1 Do
-        PutItem(Pg, s, 0, EntNo(First + s));
+        PutItem(Pg, s, 0, First + s);
       BuildRange := Emit(Pg);
       Exit;
       End;
@@ -278,7 +255,7 @@ Procedure Ntxw.Build(Var DB: DataBase; KeyExpr: String; KeyLen: Word);
         Sz2 := Bs;
       Pos := Pos + Sz2;
       If s < c - 1 Then
-        PutItem(Pg, s, Kids[s], EntNo(Pos))
+        PutItem(Pg, s, Kids[s], Pos)
       Else
         PutItem(Pg, s, Kids[s], 0);
       Inc(Pos);
@@ -328,17 +305,10 @@ Procedure Ntxw.Build(Var DB: DataBase; KeyExpr: String; KeyLen: Word);
     WError := 1172;
     Exit;
     End;
-  If Int64(Total + 1) * (KL + 4) > 512 * 1024 * 1024 Then
-    Begin
-    WError := 1120;
-    Exit;
-    End;
   ItemSize := KL + 8;
   MK := ((PageBytes - 2) Div (KL + 10) - 1) And $FFFE;     {even, as Clipper and Harbour have it}
   Base := 2 + 2 * (MK + 1);
-  Sz := (Total + 1) * (KL + 4);
-  GetMem(Ents, Sz);
-  Kept := 0;
+  SS.Init(KL, Nil, Nil, False);
   Err := 0;
   For r := 1 to Total Do
     If Err = 0 Then
@@ -367,61 +337,23 @@ Procedure Ntxw.Build(Var DB: DataBase; KeyExpr: String; KeyLen: Word);
           End;
         If Err = 0 Then
           Begin
-          Inc(Kept);
-          Move(Key, PByteP(PtrUInt(Ents) + (Kept - 1) * (KL + 4))^, KL);
-          PLong(PtrUInt(Ents) + (Kept - 1) * (KL + 4) + KL)^ := r;
+          SS.Add(Key, r);
+          Err := SS.Err;
           End;
         End;
       End;
+  If Err = 0 Then
+    Begin
+    SS.Finish(False);
+    Err := SS.Err;
+    End;
   If Err <> 0 Then
     Begin
     WError := Err;
-    FreeMem(Ents, Sz);
+    SS.Done;
     Exit;
     End;
-  {sort entry numbers: merge sort, stable}
-  OrdSz := (Kept + 1) * 4 + 8;
-  GetMem(Src, OrdSz);
-  GetMem(Dst, OrdSz);
-  For i := 1 to Kept Do
-    PLong(PtrUInt(Src) + (i - 1) * 4)^ := i;
-  Wd := 1;
-  While Wd < Kept Do
-    Begin
-    Lo := 1;
-    While Lo <= Kept Do
-      Begin
-      Mid := Lo + Wd;
-      If Mid > Kept + 1 Then
-        Mid := Kept + 1;
-      Hi := Lo + 2 * Wd;
-      If Hi > Kept + 1 Then
-        Hi := Kept + 1;
-      A := Lo;
-      B := Mid;
-      K := Lo;
-      While K < Hi Do
-        Begin
-        If (A < Mid) and ((B >= Hi) or
-           Not Less(PLong(PtrUInt(Src) + (B - 1) * 4)^, PLong(PtrUInt(Src) + (A - 1) * 4)^)) Then
-          Begin
-          PLong(PtrUInt(Dst) + (K - 1) * 4)^ := PLong(PtrUInt(Src) + (A - 1) * 4)^;
-          Inc(A);
-          End
-        Else
-          Begin
-          PLong(PtrUInt(Dst) + (K - 1) * 4)^ := PLong(PtrUInt(Src) + (B - 1) * 4)^;
-          Inc(B);
-          End;
-        Inc(K);
-        End;
-      Lo := Lo + 2 * Wd;
-      End;
-    Tmp := Src;
-    Src := Dst;
-    Dst := Tmp;
-    Wd := Wd * 2;
-    End;
+  Kept := SS.Count;
   {capacity of a tree of height h}
   Cap[1] := MK;
   For j := 2 to 40 Do
@@ -451,9 +383,9 @@ Procedure Ntxw.Build(Var DB: DataBase; KeyExpr: String; KeyLen: Word);
   Root := 0;
   If Err = 0 Then
     Root := BuildRange(1, Kept, Height);
-  FreeMem(Src, OrdSz);
-  FreeMem(Dst, OrdSz);
-  FreeMem(Ents, Sz);
+  If (Err = 0) and (SS.Err <> 0) Then
+    Err := SS.Err;
+  SS.Done;
   If Err = 0 Then
     Begin
     FillChar(H, SizeOf(H), 0);

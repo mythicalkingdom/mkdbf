@@ -35,7 +35,7 @@ Unit MKIdxMdxW;
 
 Interface
 
-Uses MKDBF;
+Uses MKDBF, MKIdxSort;
 
 Const
   MdxwMaxTags = 48;
@@ -68,7 +68,7 @@ Type
     Procedure AddTag(Nm, KeyExpr: String; KeyLen: Word);
     Procedure Build(Var DB: DataBase);
     Procedure BuildTag(Var DB: DataBase; N: Word; Var HdrBlock: LongInt);   {internal}
-    Function  WriteTree(Ents, Ord: Pointer; Count: LongInt; KL: Word;
+    Function  WriteTree(Var SS: SortStore; Ents, Ord: Pointer; Count: LongInt; KL: Word;
                         Var RootBlock: LongInt): Word;                      {internal}
     End;
 
@@ -97,11 +97,16 @@ Procedure PutW(Var B; Ofs: Word; V: Word);
   PByteP(PtrUInt(@B) + Ofs + 1)^ := V Shr 8;
   End;
 
-Function EntryKey(Ents, Ord: Pointer; KL: Word; J: LongInt): PByteP;
+Function EntryKey(S: PSortStore; Ents, Ord: Pointer; KL: Word; J: LongInt): PByteP;
   Var
     E: LongInt;
 
   Begin
+  If S <> Nil Then
+    Begin
+    EntryKey := PByteP(S^.KeyPtr(J));
+    Exit;
+    End;
   If Ord = Nil Then
     E := J
   Else
@@ -151,7 +156,7 @@ Procedure Mdxw.AddTag(Nm, KeyExpr: String; KeyLen: Word);
 
 {Write the leaf and branch pages of one tag from Count sorted entries; give
  back the block of the root page.  Pages go at W^.NextBlock.}
-Function Mdxw.WriteTree(Ents, Ord: Pointer; Count: LongInt; KL: Word;
+Function Mdxw.WriteTree(Var SS: SortStore; Ents, Ord: Pointer; Count: LongInt; KL: Word;
                         Var RootBlock: LongInt): Word;
   Var
     Pg: Page1024;
@@ -219,12 +224,12 @@ Function Mdxw.WriteTree(Ents, Ord: Pointer; Count: LongInt; KL: Word;
     PutL(Pg, 0, Take);
     For j := 0 to Take - 1 Do
       Begin
-      PutL(Pg, 8 + j * ES, PLong(PtrUInt(EntryKey(Ents, Ord, KL, First + j)) + KL)^);
-      Move(EntryKey(Ents, Ord, KL, First + j)^, Pg[8 + j * ES + 4], KL);
+      PutL(Pg, 8 + j * ES, PLong(PtrUInt(EntryKey(@SS, Ents, Ord, KL, First + j)) + KL)^);
+      Move(EntryKey(@SS, Ents, Ord, KL, First + j)^, Pg[8 + j * ES + 4], KL);
       End;
     Blk := W^.NextBlock;
     WritePage(Blk);
-    AddKid(Blk, EntryKey(Ents, Ord, KL, First + Take - 1));
+    AddKid(Blk, EntryKey(@SS, Ents, Ord, KL, First + Take - 1));
     Inc(W^.NextBlock, PageBlocks);
     Inc(First, Take);
     End;
@@ -274,8 +279,8 @@ Procedure Mdxw.BuildTag(Var DB: DataBase; N: Word; Var HdrBlock: LongInt);
     T: ^MdxwTagRec;
     KL: Word;
     Kind: Char;
-    Ents, Src, Dst, Tmp: Pointer;
-    Total, Kept, r, i, Wd, Lo, Mid, Hi, A, B, K, Sz, OrdSz, Root: LongInt;
+    SS: SortStore;
+    Total, Kept, r, Root: LongInt;
     Key: KeyArr;
     Err: Word;
     H: Page1024;
@@ -284,23 +289,6 @@ Procedure Mdxw.BuildTag(Var DB: DataBase; N: Word; Var HdrBlock: LongInt);
     IsAuto: Boolean;
     Upr, FName: String;
     V: ExprVal;
-
-  Function Less(X, Z: LongInt): Boolean;
-    Var
-      Q1, Q2: PByteP;
-      d: Word;
-
-    Begin
-    Q1 := PByteP(PtrUInt(Ents) + (X - 1) * (KL + 4));
-    Q2 := PByteP(PtrUInt(Ents) + (Z - 1) * (KL + 4));
-    d := 0;
-    While (d < KL) and (PByteP(PtrUInt(Q1) + d)^ = PByteP(PtrUInt(Q2) + d)^) Do
-      Inc(d);
-    If d < KL Then
-      Less := PByteP(PtrUInt(Q1) + d)^ < PByteP(PtrUInt(Q2) + d)^
-    Else
-      Less := X < Z;
-    End;
 
   Begin
   T := @W^.Tags[N];
@@ -357,14 +345,7 @@ Procedure Mdxw.BuildTag(Var DB: DataBase; N: Word; Var HdrBlock: LongInt);
     WError := 1172;
     Exit;
     End;
-  If (Total + 1) * (KL + 4) > 512 * 1024 * 1024 Then
-    Begin
-    WError := 1120;
-    Exit;
-    End;
-  Sz := (Total + 1) * (KL + 4);
-  GetMem(Ents, Sz);
-  Kept := 0;
+  SS.Init(KL, Nil, Nil, False);
   Err := 0;
   For r := 1 to Total Do
     If Err = 0 Then
@@ -377,61 +358,23 @@ Procedure Mdxw.BuildTag(Var DB: DataBase; N: Word; Var HdrBlock: LongInt);
         Err := EvalKey(DB, T^.KeyExpr, KL, Key);
         If Err = 0 Then
           Begin
-          Inc(Kept);
-          Move(Key, PByteP(PtrUInt(Ents) + (Kept - 1) * (KL + 4))^, KL);
-          PLong(PtrUInt(Ents) + (Kept - 1) * (KL + 4) + KL)^ := r;
+          SS.Add(Key, r);
+          Err := SS.Err;
           End;
         End;
       End;
+  If Err = 0 Then
+    Begin
+    SS.Finish(False);
+    Err := SS.Err;
+    End;
   If Err <> 0 Then
     Begin
     WError := Err;
-    FreeMem(Ents, Sz);
+    SS.Done;
     Exit;
     End;
-  {sort entry numbers: merge sort, stable}
-  OrdSz := (Kept + 1) * 4 + 8;
-  GetMem(Src, OrdSz);
-  GetMem(Dst, OrdSz);
-  For i := 1 to Kept Do
-    PLong(PtrUInt(Src) + (i - 1) * 4)^ := i;
-  Wd := 1;
-  While Wd < Kept Do
-    Begin
-    Lo := 1;
-    While Lo <= Kept Do
-      Begin
-      Mid := Lo + Wd;
-      If Mid > Kept + 1 Then
-        Mid := Kept + 1;
-      Hi := Lo + 2 * Wd;
-      If Hi > Kept + 1 Then
-        Hi := Kept + 1;
-      A := Lo;
-      B := Mid;
-      K := Lo;
-      While K < Hi Do
-        Begin
-        If (A < Mid) and ((B >= Hi) or
-           Not Less(PLong(PtrUInt(Src) + (B - 1) * 4)^, PLong(PtrUInt(Src) + (A - 1) * 4)^)) Then
-          Begin
-          PLong(PtrUInt(Dst) + (K - 1) * 4)^ := PLong(PtrUInt(Src) + (A - 1) * 4)^;
-          Inc(A);
-          End
-        Else
-          Begin
-          PLong(PtrUInt(Dst) + (K - 1) * 4)^ := PLong(PtrUInt(Src) + (B - 1) * 4)^;
-          Inc(B);
-          End;
-        Inc(K);
-        End;
-      Lo := Lo + 2 * Wd;
-      End;
-    Tmp := Src;
-    Src := Dst;
-    Dst := Tmp;
-    Wd := Wd * 2;
-    End;
+  Kept := SS.Count;
   {tag header first (two blocks), then the pages}
   HdrBlock := W^.NextBlock;
   FillChar(H, SizeOf(H), 0);
@@ -440,10 +383,10 @@ Procedure Mdxw.BuildTag(Var DB: DataBase; N: Word; Var HdrBlock: LongInt);
   Err := IoResult;
   Inc(W^.NextBlock, PageBlocks);
   If Err = 0 Then
-    Err := WriteTree(Ents, Src, Kept, KL, Root);
-  FreeMem(Src, OrdSz);
-  FreeMem(Dst, OrdSz);
-  FreeMem(Ents, Sz);
+    Err := WriteTree(SS, Nil, Nil, Kept, KL, Root);
+  If (Err = 0) and (SS.Err <> 0) Then
+    Err := SS.Err;
+  SS.Done;
   If Err = 0 Then
     Begin
     GetDate(Year, Month, Day, DOW);

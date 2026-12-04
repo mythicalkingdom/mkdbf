@@ -81,5 +81,7 @@ Roughly in the order we mean to do them.
   the file header, not only the extension, so a differently named file is recognised; an `IdxCopy`/
   convert between formats (read every key of one, write another) would now be short to write.
 
-- [ ] Rebuilds hold every entry in memory (`Compact`, `Reindex`, the CDX and MDX writers);
-  fine for the samples, a problem for tables with tens of millions of records.
+- [x] Rebuilds no longer hold every entry in memory: `MKIdxSort` (an external merge sort with temporary files)
+  serves the CDX, MDX, NTX, NSX and NDX writers, `Reindex` and `Compact`; the files written are byte for byte
+  the same as before, in memory and with the sort forced through temporary files (README, Limits).
+  The CDX and MDX writers still keep one small entry per page while building the branch levels.

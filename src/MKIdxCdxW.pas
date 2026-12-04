@@ -32,7 +32,7 @@ Unit MKIdxCdxW;
 
 Interface
 
-Uses MKDBF;
+Uses MKDBF, MKIdxSort;
 
 Const
   CdxwMaxTags = 32;
@@ -66,7 +66,7 @@ Type
     Procedure AddTag(Nm, KeyExpr, ForExpr: String; KeyLen: Word; Unique: Boolean);
     Procedure Build(Var DB: DataBase);
     Procedure BuildTag(Var DB: DataBase; N: Word; Var HdrOfs: LongInt);   {internal}
-    Function  WriteTree(Ents, Ord: Pointer; Count: LongInt; KL: Word; Fill: Byte;
+    Function  WriteTree(Var SS: SortStore; Ents, Ord: Pointer; Count: LongInt; KL: Word; Fill: Byte;
                         Var RootOfs: LongInt): Word;                      {internal}
     End;
 
@@ -112,11 +112,16 @@ Function BitsFor(V: LongInt): Byte;
   BitsFor := n;
   End;
 
-Function EntryKey(Ents, Ord: Pointer; KL: Word; J: LongInt): PByteP;
+Function EntryKey(S: PSortStore; Ents, Ord: Pointer; KL: Word; J: LongInt): PByteP;
   Var
     E: LongInt;
 
   Begin
+  If S <> Nil Then
+    Begin
+    EntryKey := PByteP(S^.KeyPtr(J));
+    Exit;
+    End;
   If Ord = Nil Then
     E := J
   Else
@@ -124,16 +129,16 @@ Function EntryKey(Ents, Ord: Pointer; KL: Word; J: LongInt): PByteP;
   EntryKey := PByteP(PtrUInt(Ents) + (E - 1) * (KL + 4));
   End;
 
-Function EntryRec(Ents, Ord: Pointer; KL: Word; J: LongInt): LongInt;
+Function EntryRec(S: PSortStore; Ents, Ord: Pointer; KL: Word; J: LongInt): LongInt;
   Begin
-  EntryRec := PLong(PtrUInt(EntryKey(Ents, Ord, KL, J)) + KL)^;
+  EntryRec := PLong(PtrUInt(EntryKey(S, Ents, Ord, KL, J)) + KL)^;
   End;
 
 
 {Pack leaf entries First, First+1, ... into one 512 byte page, as many as
  fit.  Returns how many went in.  Left and Right are the neighbouring leaf
  offsets (-1 none); Right is only used when entries remain.}
-Function PackLeaf(Var Pg: Page512; Ents, Ord: Pointer; First, Count: LongInt;
+Function PackLeaf(Var Pg: Page512; S: PSortStore; Ents, Ord: Pointer; First, Count: LongInt;
                   KL: Word; Fill: Byte; Left, Right: LongInt; Attr: Word): Word;
   Var
     DupB, TrlB, RecB, Hold: Byte;
@@ -157,8 +162,8 @@ Function PackLeaf(Var Pg: Page512; Ents, Ord: Pointer; First, Count: LongInt;
   Hold := 1;
   While First + n <= Count Do
     Begin
-    P := EntryKey(Ents, Ord, KL, First + n);
-    Rec := EntryRec(Ents, Ord, KL, First + n);
+    P := EntryKey(S, Ents, Ord, KL, First + n);
+    Rec := EntryRec(S, Ents, Ord, KL, First + n);
     Dup := 0;
     If Prev <> Nil Then
       While (Dup < KL) and (PByteP(PtrUInt(P) + Dup)^ = PByteP(PtrUInt(Prev) + Dup)^) Do
@@ -190,8 +195,8 @@ Function PackLeaf(Var Pg: Page512; Ents, Ord: Pointer; First, Count: LongInt;
   EntEnd := 24 + n * Hold;
   For i := 1 to n Do
     Begin
-    P := EntryKey(Ents, Ord, KL, First + i - 1);
-    Rec := EntryRec(Ents, Ord, KL, First + i - 1);
+    P := EntryKey(S, Ents, Ord, KL, First + i - 1);
+    Rec := EntryRec(S, Ents, Ord, KL, First + i - 1);
     Dup := Dups[i];
     Trl := Trls[i];
     Take := KL - Dup - Trl;
@@ -298,7 +303,7 @@ Procedure Cdxw.AddTag(Nm, KeyExpr, ForExpr: String; KeyLen: Word; Unique: Boolea
 {Write the leaves and branch pages of one tree from Count sorted entries and
  return the offset of its root page.  Pages are appended to the file at
  W^.NextBlock.}
-Function Cdxw.WriteTree(Ents, Ord: Pointer; Count: LongInt; KL: Word; Fill: Byte;
+Function Cdxw.WriteTree(Var SS: SortStore; Ents, Ord: Pointer; Count: LongInt; KL: Word; Fill: Byte;
                         Var RootOfs: LongInt): Word;
   Var
     Pg: Page512;
@@ -306,6 +311,7 @@ Function Cdxw.WriteTree(Ents, Ord: Pointer; Count: LongInt; KL: Word; Fill: Byte
     Kids, NewKids: Pointer;
     KidSize, Cap, NKids, NNew, First, Used, j, Fan, Take: LongInt;
     Ofs: LongInt;
+    PSS: PSortStore;
 
   Function KidPtr(Buf: Pointer; Num: LongInt): PByteP;
     Begin
@@ -338,6 +344,10 @@ Function Cdxw.WriteTree(Ents, Ord: Pointer; Count: LongInt; KL: Word; Fill: Byte
 
   Begin
   Err := 0;
+  If Ents = Nil Then
+    PSS := @SS
+  Else
+    PSS := Nil;
   KidSize := 8 + KL;
   Cap := 256;
   NKids := 0;
@@ -358,15 +368,15 @@ Function Cdxw.WriteTree(Ents, Ord: Pointer; Count: LongInt; KL: Word; Fill: Byte
   While ((First <= Count) and (Err = 0)) Do
     Begin
     Ofs := W^.NextBlock * 512;
-    Used := PackLeaf(Pg, Ents, Ord, First, Count, KL, Fill,
+    Used := PackLeaf(Pg, PSS, Ents, Ord, First, Count, KL, Fill,
                      Ofs - 512, Ofs + 512, 2);
     If First = 1 Then
       PutL(Pg, 4, -1);                       {no left neighbour}
     If (First = 1) and (First + Used > Count) Then
       PutW(Pg, 0, 3);                        {the only page: root and leaf}
     WritePage(W^.NextBlock);
-    AddKid(Ofs, EntryRec(Ents, Ord, KL, First + Used - 1),
-           EntryKey(Ents, Ord, KL, First + Used - 1));
+    AddKid(Ofs, EntryRec(PSS, Ents, Ord, KL, First + Used - 1),
+           EntryKey(PSS, Ents, Ord, KL, First + Used - 1));
     Inc(W^.NextBlock);
     Inc(First, Used);
     End;
@@ -428,34 +438,15 @@ Procedure Cdxw.BuildTag(Var DB: DataBase; N: Word; Var HdrOfs: LongInt);
     T: ^CdxwTagRec;
     KL, Rec: Word;
     Kind: Char;
-    Ents, Src, Dst, Tmp: Pointer;
-    Total, Kept, r, i, Wd, Lo, Mid, Hi, A, B, K, Sz, OrdSz, Root: LongInt;
+    SS: SortStore;
+    Total, Kept, r, Root: LongInt;
     Key: KeyArr;
     Err: Word;
     Ok: Boolean;
     H: Hdr1024;
     Fill: Byte;
     Opt: Byte;
-    Dup: Boolean;
     j: Word;
-    P1, P2: PByteP;
-
-  Function Less(X, Z: LongInt): Boolean;        {entry X sorts before entry Z}
-    Var
-      Q1, Q2: PByteP;
-      d: Word;
-
-    Begin
-    Q1 := PByteP(PtrUInt(Ents) + (X - 1) * (KL + 4));
-    Q2 := PByteP(PtrUInt(Ents) + (Z - 1) * (KL + 4));
-    d := 0;
-    While (d < KL) and (PByteP(PtrUInt(Q1) + d)^ = PByteP(PtrUInt(Q2) + d)^) Do
-      Inc(d);
-    If d < KL Then
-      Less := PByteP(PtrUInt(Q1) + d)^ < PByteP(PtrUInt(Q2) + d)^
-    Else
-      Less := X < Z;                            {equal keys stay in record order}
-    End;
 
   Begin
   T := @W^.Tags[N];
@@ -486,14 +477,7 @@ Procedure Cdxw.BuildTag(Var DB: DataBase; N: Word; Var HdrOfs: LongInt);
     Fill := 0                                  {numbers: trailing zero bytes}
   Else
     Fill := 32;                                {text and logical: blanks}
-  If (Total + 1) * (KL + 4) > 512 * 1024 * 1024 Then
-    Begin
-    CwError := 1120;
-    Exit;
-    End;
-  Sz := (Total + 1) * (KL + 4);
-  GetMem(Ents, Sz);
-  Kept := 0;
+  SS.Init(KL, Nil, Nil, False);
   Err := 0;
   For r := 1 to Total Do
     If Err = 0 Then
@@ -515,82 +499,25 @@ Procedure Cdxw.BuildTag(Var DB: DataBase; N: Word; Var HdrOfs: LongInt);
           Err := EvalKey(DB, T^.KeyExpr, KL, Key);
           If Err = 0 Then
             Begin
-            Inc(Kept);
-            Move(Key, PByteP(PtrUInt(Ents) + (Kept - 1) * (KL + 4))^, KL);
-            PLong(PtrUInt(Ents) + (Kept - 1) * (KL + 4) + KL)^ := r;
+            SS.Add(Key, r);
+            If SS.Err <> 0 Then
+              Err := SS.Err;
             End;
           End;
         End;
       End;
+  If Err = 0 Then
+    Begin
+    SS.Finish(T^.Unique);                       {a unique tag keeps the first record of each key}
+    Err := SS.Err;
+    End;
   If Err <> 0 Then
     Begin
     CwError := Err;
-    FreeMem(Ents, Sz);
+    SS.Done;
     Exit;
     End;
-  {sort entry numbers: merge sort, stable}
-  OrdSz := (Kept + 1) * 4 + 8;
-  GetMem(Src, OrdSz);
-  GetMem(Dst, OrdSz);
-  For i := 1 to Kept Do
-    PLong(PtrUInt(Src) + (i - 1) * 4)^ := i;
-  Wd := 1;
-  While Wd < Kept Do
-    Begin
-    Lo := 1;
-    While Lo <= Kept Do
-      Begin
-      Mid := Lo + Wd;
-      If Mid > Kept + 1 Then
-        Mid := Kept + 1;
-      Hi := Lo + 2 * Wd;
-      If Hi > Kept + 1 Then
-        Hi := Kept + 1;
-      A := Lo;
-      B := Mid;
-      K := Lo;
-      While K < Hi Do
-        Begin
-        If (A < Mid) and ((B >= Hi) or
-           Not Less(PLong(PtrUInt(Src) + (B - 1) * 4)^, PLong(PtrUInt(Src) + (A - 1) * 4)^)) Then
-          Begin
-          PLong(PtrUInt(Dst) + (K - 1) * 4)^ := PLong(PtrUInt(Src) + (A - 1) * 4)^;
-          Inc(A);
-          End
-        Else
-          Begin
-          PLong(PtrUInt(Dst) + (K - 1) * 4)^ := PLong(PtrUInt(Src) + (B - 1) * 4)^;
-          Inc(B);
-          End;
-        Inc(K);
-        End;
-      Lo := Lo + 2 * Wd;
-      End;
-    Tmp := Src;
-    Src := Dst;
-    Dst := Tmp;
-    Wd := Wd * 2;
-    End;
-  {a unique tag keeps the first record of each key}
-  If T^.Unique And (Kept > 1) Then
-    Begin
-    K := 1;
-    For i := 2 to Kept Do
-      Begin
-      P1 := PByteP(PtrUInt(Ents) + (PLong(PtrUInt(Src) + (K - 1) * 4)^ - 1) * (KL + 4));
-      P2 := PByteP(PtrUInt(Ents) + (PLong(PtrUInt(Src) + (i - 1) * 4)^ - 1) * (KL + 4));
-      Dup := True;
-      For j := 0 to KL - 1 Do
-        If PByteP(PtrUInt(P1) + j)^ <> PByteP(PtrUInt(P2) + j)^ Then
-          Dup := False;
-      If Not Dup Then
-        Begin
-        Inc(K);
-        PLong(PtrUInt(Src) + (K - 1) * 4)^ := PLong(PtrUInt(Src) + (i - 1) * 4)^;
-        End;
-      End;
-    Kept := K;
-    End;
+  Kept := SS.Count;
   {header first (two blocks), then the pages}
   HdrOfs := W^.NextBlock * 512;
   FillChar(H, SizeOf(H), 0);
@@ -599,10 +526,10 @@ Procedure Cdxw.BuildTag(Var DB: DataBase; N: Word; Var HdrOfs: LongInt);
   Err := IoResult;
   Inc(W^.NextBlock, 2);
   If Err = 0 Then
-    Err := WriteTree(Ents, Src, Kept, KL, Fill, Root);
-  FreeMem(Src, OrdSz);
-  FreeMem(Dst, OrdSz);
-  FreeMem(Ents, Sz);
+    Err := WriteTree(SS, Nil, Nil, Kept, KL, Fill, Root);
+  If (Err = 0) and (SS.Err <> 0) Then
+    Err := SS.Err;
+  SS.Done;
   If Err = 0 Then
     Begin
     FillChar(H, SizeOf(H), 0);
@@ -706,7 +633,7 @@ Procedure Cdxw.Build(Var DB: DataBase);
         DirEnts[(i - 1) * 14 + j - 1] := Ord(S[j]);
       PLong(@DirEnts[(i - 1) * 14 + 10])^ := HdrOfs[i];
       End;
-    Used := PackLeaf(Pg, @DirEnts, Nil, 1, W^.NumTags, 10, 32, -1, -1, 3);
+    Used := PackLeaf(Pg, Nil, @DirEnts, Nil, 1, W^.NumTags, 10, 32, -1, -1, 3);
     If Used <> W^.NumTags Then
       CwError := 1175;
     Seek(W^.F, 2);

@@ -614,7 +614,7 @@ unchanged. The library's own codes:
 | 1090 | file opened read-only |
 | 1100 | tree too deep, or more records than dBase II counts |
 | 1110 | key / record not in the index (delete) |
-| 1120 | too much data to hold in memory |
+| 1120 | a temporary file of the index sort could not be made, written or read |
 | 1112 | key and record number already in the index (insert) |
 | 1130 | index expression is not a field name (obsolete: `Reindex` now evaluates any expression) |
 | 1140 | no tag selected, or tag number out of range |
@@ -700,8 +700,13 @@ testing only; **check each source's licence before redistributing them.**
 * Not implemented (see `TODO.md`): MDX numeric keys, a memo free list, creating Visual FoxPro and
   Level 7 tables, `.IDX` indexes, native dBase II index files, descending
   tags, FOR conditions in NDX/MDX.
-* Records are limited to 65500 bytes and 255 fields; indexes hold their entries in memory when
-  rebuilt (`Compact`, `Reindex`, the CDX and MDX writers), so very large tables need a lot of RAM.
+* Records are limited to 65500 bytes and 255 fields.
+* Rebuilding an index (`Build`, `Reindex`, `Compact`, every format) sorts through `MKIdxSort`: the keys are sorted
+  in memory up to `IdxSortMemory` bytes (64 MB at the start), then in runs written to temporary files
+  (in `MKTempDir`) that are merged 16 at a time, so memory use does not grow with the number of records;
+  only disk space does (about the size of the keys plus four bytes a record, twice while merging). A table of 3 million records
+  rebuilds in about 6 MB with `IdxSortMemory := 4000000`. The environment variable `MKDBF_SORTMEM` sets the
+  limit without changing the program (the tests use it to force the temporary files).
 
 ## Licence
 
