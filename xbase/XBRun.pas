@@ -15,7 +15,8 @@ Uses SysUtils, Classes, XBVal, XBLex, XBExpr, XBFunc, XBData, XBScr, XBPre;
 Type
   TXStmtKind = (skNop, skAssign, skStore, skPrint, skIf, skElseIf, skElse, skEndIf, skWhile, skEndDo,
                 skLoop, skExit, skFor, skNext, skDoCase, skCase, skOtherwise, skEndCase, skReturn,
-                skParams, skDecl, skCallExpr, skDoProc, skCmd, skBegin, skRecover, skEndSeq, skBreak);
+                skParams, skDecl, skCallExpr, skDoProc, skCmd, skBegin, skRecover, skEndSeq, skBreak,
+                skSwitch, skSwCase, skSwOther, skEndSwitch);
 
   TXScope = (scNone, scAll, scNext, scRest, scRecord);
 

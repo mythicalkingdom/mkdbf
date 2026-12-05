@@ -107,6 +107,7 @@ Roughly in the order we mean to do them.
 - [x] Function library (phase 4, Harbour-checked): `DbAppend` `DbDelete` `DbRecall` `DbSeek` `DbUseArea` `DbCloseArea` `DbSelectArea` `DbSetOrder` `DbSetFilter` `DbFilter` `DbEval` `DbCreateIndex` `OrdCreate` `OrdName` `OrdKey` `OrdSetFocus` `OrdKeyCount`
   `AFields` and friends, `FOpen` `FCreate` `FRead` `FWrite` `FSeek` `FClose` `FError`, `Directory` `ADir`, `Secs` `TString` `AmPm` `ElapTime`, `Soundex`, `Descend`, `Bin2I` ..., `MLCount` / `MemoLine`,
   `{|| a, b}` blocks, `INDEX ON ... TO` closing the other index files; `SetKey` and `Alert` (screen, not Harbour-checked).
-- [ ] Method calls, `Error():New()`, `Eval(ErrorBlock(), oErr)` as a default handler, macros (`&x`) and locals. (Harbour 3.0 has no `TRY/CATCH` either.)
+- [x] `SWITCH` / `CASE` / `OTHERWISE` / `ENDSWITCH` (falls through, `EXIT` leaves), `FOR EACH x IN array|string [DESCEND]`, `TEXT` / `ENDTEXT`, `FIND`, `EJECT`.
+- [ ] Method calls (`x:__enumIndex()`), `Error():New()`, `Eval(ErrorBlock(), oErr)` as a default handler, macros (`&x`) and locals. (Harbour 3.0 has no `TRY/CATCH` either.)
 - [ ] Clipper parts: more of its functions (`DBF*` family, `AFIELDS`, `HB_*`), `#command` / `#translate`, `SET KEY`.
 - [ ] Check `LIST` / `DISPLAY` layout and number display in `?` against dBase itself (Harbour's differ in places).

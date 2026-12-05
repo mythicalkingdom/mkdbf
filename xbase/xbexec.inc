@@ -691,6 +691,20 @@ Procedure LinkProc(P: TXProc);
         End;
     End;
 
+  Function ExitTop: Integer;                        { EXIT also leaves a SWITCH }
+    Var
+      k: Integer;
+
+    Begin
+    Result := -1;
+    For k := Sp - 1 downto 0 Do
+      If St[k].Kind in ['W', 'F', 'K'] Then
+        Begin
+        Result := k;
+        Exit;
+        End;
+    End;
+
   Procedure Fail(L: Integer; Const Msg: String);
     Begin
     XError(Msg + ' (line ' + IntToStr(L) + ')', 1);
@@ -713,6 +727,7 @@ Procedure LinkProc(P: TXProc);
         'F': S.Kind := skNext;
         'C': S.Kind := skEndCase;
         'S': S.Kind := skEndSeq;
+        'K': S.Kind := skEndSwitch;
       End;
       End;
     Case S.Kind Of
@@ -736,6 +751,32 @@ Procedure LinkProc(P: TXProc);
           P.Stmts[St[Sp - 1].Branches[0]].Jump := i;
         Dec(Sp);
         End;
+      skSwitch: Push('K', i);
+      skCase, skOtherwise:
+        If (Sp > 0) and (St[Sp - 1].Kind = 'K') Then
+          Begin
+          If S.Kind = skCase Then S.Kind := skSwCase Else S.Kind := skSwOther;
+          P.Stmts[St[Sp - 1].Branches[High(St[Sp - 1].Branches)]].Jump := i;     { the chain of cases }
+          SetLength(St[Sp - 1].Branches, Length(St[Sp - 1].Branches) + 1);
+          St[Sp - 1].Branches[High(St[Sp - 1].Branches)] := i;
+          End
+        Else
+          Begin
+          If (Sp = 0) or (St[Sp - 1].Kind <> 'C') Then
+            Fail(S.Line, 'CASE without DO CASE');
+          P.Stmts[St[Sp - 1].Branches[High(St[Sp - 1].Branches)]].Jump := i;
+          SetLength(St[Sp - 1].Branches, Length(St[Sp - 1].Branches) + 1);
+          St[Sp - 1].Branches[High(St[Sp - 1].Branches)] := i;
+          End;
+      skEndSwitch:
+        Begin
+        If (Sp = 0) or (St[Sp - 1].Kind <> 'K') Then
+          Fail(S.Line, 'ENDSWITCH without SWITCH');
+        P.Stmts[St[Sp - 1].Branches[High(St[Sp - 1].Branches)]].Jump := i;
+        For b := 0 to High(St[Sp - 1].Loops) Do
+          P.Stmts[St[Sp - 1].Loops[b]].Jump := i + 1;
+        Dec(Sp);
+        End;
       skIf: Push('I', i);
       skDoCase: Push('C', i);
       skWhile: Push('W', i);
@@ -744,14 +785,6 @@ Procedure LinkProc(P: TXProc);
         Begin
         If (Sp = 0) or (St[Sp - 1].Kind <> 'I') Then
           Fail(S.Line, 'ELSE without IF');
-        P.Stmts[St[Sp - 1].Branches[High(St[Sp - 1].Branches)]].Jump := i;
-        SetLength(St[Sp - 1].Branches, Length(St[Sp - 1].Branches) + 1);
-        St[Sp - 1].Branches[High(St[Sp - 1].Branches)] := i;
-        End;
-      skCase, skOtherwise:
-        Begin
-        If (Sp = 0) or (St[Sp - 1].Kind <> 'C') Then
-          Fail(S.Line, 'CASE without DO CASE');
         P.Stmts[St[Sp - 1].Branches[High(St[Sp - 1].Branches)]].Jump := i;
         SetLength(St[Sp - 1].Branches, Length(St[Sp - 1].Branches) + 1);
         St[Sp - 1].Branches[High(St[Sp - 1].Branches)] := i;
@@ -769,7 +802,7 @@ Procedure LinkProc(P: TXProc);
         End;
       skLoop, skExit:
         Begin
-        j := LoopTop;
+        If S.Kind = skExit Then j := ExitTop Else j := LoopTop;
         If j < 0 Then
           Fail(S.Line, 'LOOP / EXIT outside a loop');
         SetLength(St[j].Loops, Length(St[j].Loops) + 1);
@@ -819,6 +852,7 @@ Function TXInterp.LoadText(Const Text, Name: String): TXProc;
     HasMain: Boolean;
     FileSt: TXStatics;
     k: Integer;
+    Body: String;
 
   Procedure Finish;
     Begin
@@ -885,6 +919,32 @@ Function TXInterp.LoadText(Const Text, Name: String): TXProc;
       If Length(Toks) = 0 Then
         Continue;
       T := Toks[0];
+      If (T.Kind = tkIdent) and (T.Text = 'TEXT') and ((Length(Toks) = 1) or IsKw(Toks[1], 'TO', 2)) Then
+        Begin
+        { TEXT ... ENDTEXT: the lines are printed as they are }
+        Body := '';
+        While i < Lines.Count Do
+          Begin
+          If UpperCase(Trim(Lines[i])) = 'ENDTEXT' Then
+            Begin
+            Inc(i);
+            Break;
+            End;
+          Body := Body + #10 + Lines[i];                 { each line as ? would print it }
+          Inc(i);
+          End;
+        St := TXStmt.Create;
+        St.Line := StartLine;
+        St.Kind := skPrint;
+        St.Opts := 'NONL';
+        St.E := Nil;
+        SetLength(St.E, 1);
+        St.E[0] := MakeLit(Body);
+        If Cur_ = Nil Then
+          StartProc('$' + IntToStr(Procs.Count), False);
+        AddStmt(St);
+        Continue;
+        End;
       If IsOp(T, '#') Then
         Continue;                                  { preprocessor lines: not yet }
       { STATIC FUNCTION / PROCEDURE }
@@ -1012,6 +1072,8 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
     Ok: Boolean;
     Nm: String;
     EArgs: Array of TXVal;
+    EachVal: Array of TXVal;
+    k: Integer;
 
   Begin
   Result := VNil;
@@ -1040,6 +1102,7 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
       Else
         Declare(P.Params[i], VNil, False);
       End;
+    SetLength(EachVal, Length(P.Stmts));
     SetLength(ForEnd, Length(P.Stmts));
     SetLength(ForStep, Length(P.Stmts));
     pc := 0;
@@ -1104,7 +1167,74 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
           End;
         skEndDo: pc := S.Jump;
         skLoop, skExit: pc := S.Jump;
+        skSwitch:
+          Begin
+          V := EvalN(S.E[0]);
+          i := S.Jump;                                 { the chain of CASE / OTHERWISE }
+          k := -1;
+          While (i >= 0) and (i < Length(P.Stmts)) and (P.Stmts[i].Kind in [skSwCase, skSwOther]) Do
+            Begin
+            If (P.Stmts[i].Kind = skSwCase) and ValEqual(V, EvalN(P.Stmts[i].E[0]), True) Then
+              Begin
+              k := i;
+              Break;
+              End;
+            i := P.Stmts[i].Jump;
+            End;
+          If k < 0 Then
+            Begin
+            i := S.Jump;
+            While (i >= 0) and (i < Length(P.Stmts)) and (P.Stmts[i].Kind in [skSwCase, skSwOther]) Do
+              Begin
+              If P.Stmts[i].Kind = skSwOther Then
+                Begin
+                k := i;
+                Break;
+                End;
+              i := P.Stmts[i].Jump;
+              End;
+            End;
+          If k >= 0 Then
+            pc := k + 1
+          Else
+            Begin
+            i := S.Jump;                               { to the ENDSWITCH: follow the chain }
+            While (i >= 0) and (i < Length(P.Stmts)) and (P.Stmts[i].Kind in [skSwCase, skSwOther]) Do
+              i := P.Stmts[i].Jump;
+            pc := i + 1;
+            End;
+          End;
+        skSwCase, skSwOther, skEndSwitch: Inc(pc);
         skFor:
+          If Pos('EACH', S.Opts) = 1 Then
+            Begin
+            V := EvalN(S.E[0]);
+            If V.Kind = xkArray Then
+              Begin
+              EachVal[pc] := V;
+              ForEnd[pc] := Length(VArrayOf(V).Items);
+              End
+            Else
+              If V.Kind = xkChar Then
+                Begin
+                EachVal[pc] := V;
+                ForEnd[pc] := Length(V.S);
+                End
+              Else
+                XError('FOR EACH needs an array or a string', 1066);
+            If ForEnd[pc] = 0 Then
+              pc := S.Jump
+            Else
+              Begin
+              If Pos('DESC', S.Opts) > 0 Then ForStep[pc] := ForEnd[pc] Else ForStep[pc] := 1;
+              If EachVal[pc].Kind = xkArray Then
+                SetVar(S.TargetName, VArrayOf(EachVal[pc]).Items[Round(ForStep[pc]) - 1])
+              Else
+                SetVar(S.TargetName, VChar(EachVal[pc].S[Round(ForStep[pc])]));
+              Inc(pc);
+              End;
+            End
+          Else
           Begin
           V := EvalN(S.E[0]);
           W := EvalN(S.E[1]);
@@ -1126,6 +1256,22 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
             pc := S.Jump;
           End;
         skNext:
+          If Pos('EACH', P.Stmts[S.Jump].Opts) = 1 Then
+            Begin
+            i := S.Jump;
+            If Pos('DESC', P.Stmts[i].Opts) > 0 Then ForStep[i] := ForStep[i] - 1 Else ForStep[i] := ForStep[i] + 1;
+            If (ForStep[i] >= 1) and (ForStep[i] <= ForEnd[i]) Then
+              Begin
+              If EachVal[i].Kind = xkArray Then
+                SetVar(P.Stmts[i].TargetName, VArrayOf(EachVal[i]).Items[Round(ForStep[i]) - 1])
+              Else
+                SetVar(P.Stmts[i].TargetName, VChar(EachVal[i].S[Round(ForStep[i])]));
+              pc := i + 1;
+              End
+            Else
+              Inc(pc);
+            End
+          Else
           Begin
           i := S.Jump;                              { the FOR }
           If Not GetVar(P.Stmts[i].TargetName, V) or (V.Kind <> xkNum) Then

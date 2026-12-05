@@ -60,7 +60,7 @@ Type
     End;
 
 Const
-  CmdTable: Array[1..53] of TCmdDef = (
+  CmdTable: Array[1..55] of TCmdDef = (
     (Nm: 'USE'; Min: 3), (Nm: 'SELECT'; Min: 4), (Nm: 'GOTO'; Min: 4), (Nm: 'GO'; Min: 2),
     (Nm: 'SKIP'; Min: 4), (Nm: 'APPEND'; Min: 4), (Nm: 'REPLACE'; Min: 4), (Nm: 'DELETE'; Min: 4),
     (Nm: 'RECALL'; Min: 4), (Nm: 'LIST'; Min: 4), (Nm: 'DISPLAY'; Min: 4), (Nm: 'LOCATE'; Min: 4),
@@ -73,7 +73,8 @@ Const
     (Nm: 'CREATE'; Min: 4), (Nm: 'BROWSE'; Min: 4), (Nm: 'ON'; Min: 2), (Nm: 'SORT'; Min: 4), (Nm: 'RELEASE'; Min: 4),
     (Nm: 'TOTAL'; Min: 4), (Nm: 'CLS'; Min: 3), (Nm: 'READ'; Min: 4), (Nm: 'MENU'; Min: 4), (Nm: 'KEYBOARD'; Min: 4),
     (Nm: 'SCREENDUMP'; Min: 10), (Nm: 'EDIT'; Min: 4), (Nm: 'CHANGE'; Min: 4),
-    (Nm: 'SAVE'; Min: 4), (Nm: 'RESTORE'; Min: 4), (Nm: 'JOIN'; Min: 4), (Nm: 'UPDATE'; Min: 4));
+    (Nm: 'SAVE'; Min: 4), (Nm: 'RESTORE'; Min: 4), (Nm: 'JOIN'; Min: 4), (Nm: 'UPDATE'; Min: 4),
+    (Nm: 'FIND'; Min: 4), (Nm: 'EJECT'; Min: 4));
 
   { words that end a list of expressions in a command }
   ClauseWords: Array[1..22] of String = ('FOR', 'WHILE', 'ALL', 'NEXT', 'REST', 'RECORD', 'TO', 'OFF', 'FIELDS',
@@ -677,6 +678,18 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
       S.Kind := skEndDo;
       Exit;
       End;
+    If T.Text = 'SWITCH' Then
+      Begin
+      S.Kind := skSwitch;
+      Inc(Ps.P);
+      AddE(S, PExpr(Ps));
+      Exit;
+      End;
+    If T.Text = 'ENDSWITCH' Then
+      Begin
+      S.Kind := skEndSwitch;
+      Exit;
+      End;
     If (T.Text = 'ENDCASE') Then
       Begin
       S.Kind := skEndCase;
@@ -770,6 +783,21 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
     If T.Text = 'NEXT' Then
       Begin
       S.Kind := skNext;
+      Exit;
+      End;
+    If (T.Text = 'FOR') and IsKw(PNext(Ps, 1), 'EACH', 4) and (PNext(Ps, 2).Kind = tkIdent) and IsKw(PNext(Ps, 3), 'IN', 2) Then
+      Begin
+      { FOR EACH v IN collection [DESCEND] }
+      S.Kind := skFor;
+      S.Opts := 'EACH';
+      S.TargetName := PNext(Ps, 2).Text;
+      Inc(Ps.P, 4);
+      AddE(S, PExpr(Ps));
+      If PKw(Ps, 'DESCEND', 4) Then
+        Begin
+        S.Opts := 'EACH DESC';
+        Inc(Ps.P);
+        End;
       Exit;
       End;
     If T.Text = 'FOR' Then
@@ -1069,6 +1097,20 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
       Begin
       ExprList(S, False);
       PClauses(Ps, S, True);
+      Exit;
+      End;
+    If Cmd = 'EJECT' Then
+      Exit;
+    If Cmd = 'FIND' Then
+      Begin
+      { FIND text  /  FIND "text"  /  FIND &macro : bare text is the key }
+      If (PTok(Ps).Kind = tkStr) or (PTok(Ps).Kind = tkMacro) Then
+        AddE(S, PExpr(Ps))
+      Else
+        Begin
+        AddE(S, MakeLit(Trim(Copy(Ps.Line, PTok(Ps).Pos, Length(Ps.Line)))));
+        Ps.P := Length(Ps.Toks);
+        End;
       Exit;
       End;
     If Cmd = 'SEEK' Then
