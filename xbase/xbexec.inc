@@ -27,6 +27,9 @@ Constructor TXInterp.Create;
   PubNames := TStringList.Create;
   PubNames.Sorted := True;
   HaltOnError := True;
+  Gets := TList.Create;
+  Prompts := TList.Create;
+  MessageRow := -1;
   DefaultDir := '';
   SearchPath := '';
   End;
@@ -46,6 +49,10 @@ Destructor TXInterp.Destroy;
     If Procs.Objects[i] <> Nil Then
       If MainProcs.IndexOf(Procs.Objects[i]) < 0 Then
         Procs.Objects[i].Free;
+  ClearGets;
+  Gets.Free;
+  Prompts.Free;
+  FreeAndNil(Scr);
   Procs.Free;
   MainProcs.Free;
   VTop.Free;
@@ -64,7 +71,11 @@ Function TXInterp.FindVar(Const Nm: String): Integer;
   If k < 0 Then
     Result := -1
   Else
+    Begin
     Result := PtrInt(VTop.Objects[k]);
+    If VDead[Result] Then
+      Result := -1;
+    End;
   End;
 
 Procedure TXInterp.Declare(Const Nm: String; Const V: TXVal; Pub: Boolean);
@@ -92,7 +103,9 @@ Procedure TXInterp.Declare(Const Nm: String; Const V: TXVal; Pub: Boolean);
     SetLength(VVal, i * 2 + 64);
     SetLength(VPrev, i * 2 + 64);
     SetLength(VLevel, i * 2 + 64);
+    SetLength(VDead, i * 2 + 64);
     End;
+  VDead[i] := False;
   VName[i] := Nm;
   VVal[i] := V;
   VLevel[i] := Level;
@@ -110,6 +123,67 @@ Procedure TXInterp.Declare(Const Nm: String; Const V: TXVal; Pub: Boolean);
   Inc(VCount);
   End;
 
+{ DOS style masks: * any run, ? any one character }
+Function MaskMatch(Const Mask, Nm: String; i: Integer = 1; j: Integer = 1): Boolean;
+  Begin
+  While i <= Length(Mask) Do
+    Begin
+    If Mask[i] = '*' Then
+      Begin
+      Result := True;
+      For j := j to Length(Nm) + 1 Do
+        If MaskMatch(Mask, Nm, i + 1, j) Then
+          Exit;
+      Result := False;
+      Exit;
+      End;
+    If (j > Length(Nm)) or ((Mask[i] <> '?') and (Mask[i] <> Nm[j])) Then
+      Begin
+      Result := False;
+      Exit;
+      End;
+    Inc(i);
+    Inc(j);
+    End;
+  Result := j > Length(Nm);
+  End;
+
+{ RELEASE name: the variable that is visible is gone; one it hid comes back }
+Procedure TXInterp.ReleaseVar(Const Nm: String);
+  Var
+    k: Integer;
+
+  Begin
+  k := VTop.IndexOf(Nm);
+  If (k >= 0) and Not VDead[PtrInt(VTop.Objects[k])] Then
+    VDead[PtrInt(VTop.Objects[k])] := True              { gone until the procedure that made it returns }
+  Else
+    Begin
+    k := PubNames.IndexOf(Nm);
+    If k >= 0 Then
+      PubNames.Delete(k);
+    End;
+  End;
+
+Procedure TXInterp.ReleaseAll(Const Mask: String; Except_: Boolean; All: Boolean);
+  Var
+    i: Integer;
+    Names: TStringList;
+
+  Begin
+  Names := TStringList.Create;
+  Try
+    For i := 0 to VTop.Count - 1 Do
+      Names.Add(VTop[i]);
+    { PUBLIC variables stay, as in Harbour (dBase releases them too) }
+    For i := 0 to Names.Count - 1 Do
+      If All or (MaskMatch(Mask, Names[i]) <> Except_) Then
+        ReleaseVar(Names[i]);
+  Finally
+    Names.Free;
+  End;
+  End;
+
 Procedure TXInterp.ReleaseLevel(L: Integer);
   Var
     k, i: Integer;
@@ -119,7 +193,7 @@ Procedure TXInterp.ReleaseLevel(L: Integer);
     Begin
     i := VCount - 1;
     k := VTop.IndexOf(VName[i]);
-    If k >= 0 Then
+    If (k >= 0) and (PtrInt(VTop.Objects[k]) = i) Then      { not one RELEASE already took away }
       Begin
       If VPrev[i] >= 0 Then
         VTop.Objects[k] := TObject(PtrInt(VPrev[i]))
@@ -184,6 +258,12 @@ Procedure TXInterp.PutText(Const S: AnsiString);
   Begin
   If S = '' Then
     Exit;
+  If Scr <> Nil Then
+    Begin
+    Scr.Write(S);
+    OutCol := Scr.Col;
+    Exit;
+    End;
   Write(S);
   p := 0;
   For i := Length(S) downto 1 Do
@@ -200,6 +280,13 @@ Procedure TXInterp.PutText(Const S: AnsiString);
 
 Procedure TXInterp.NewLine;
   Begin
+  If Scr <> Nil Then
+    Begin
+    Scr.NewLine;
+    Scr.Flush;
+    OutCol := 0;
+    Exit;
+    End;
   WriteLn;
   OutCol := 0;
   End;
@@ -394,9 +481,30 @@ Procedure LinkProc(P: TXProc);
         'W': S.Kind := skEndDo;
         'F': S.Kind := skNext;
         'C': S.Kind := skEndCase;
+        'S': S.Kind := skEndSeq;
       End;
       End;
     Case S.Kind Of
+      skBegin: Push('S', i);
+      skRecover:
+        Begin
+        If (Sp = 0) or (St[Sp - 1].Kind <> 'S') Then
+          Fail(S.Line, 'RECOVER without BEGIN SEQUENCE');
+        P.Stmts[St[Sp - 1].Start].Jump := i;
+        St[Sp - 1].Branches[0] := i;
+        End;
+      skEndSeq:
+        Begin
+        If (Sp = 0) or (St[Sp - 1].Kind <> 'S') Then
+          Fail(S.Line, 'END SEQUENCE without BEGIN SEQUENCE');
+        j := St[Sp - 1].Start;
+        P.Stmts[j].Jump2 := i;
+        If St[Sp - 1].Branches[0] = j Then
+          P.Stmts[j].Jump := i                         { no RECOVER }
+        Else
+          P.Stmts[St[Sp - 1].Branches[0]].Jump := i;
+        Dec(Sp);
+        End;
       skIf: Push('I', i);
       skDoCase: Push('C', i);
       skWhile: Push('W', i);
@@ -628,6 +736,11 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
     SavedLine, SavedPC: Integer;
     SavedArgs: Array of TXVal;
     KeepVars: Boolean;
+    Cnt: Integer;
+    SeqBeg: Array of Integer;
+    SeqTop: Integer;
+    Redo: Boolean;
+    EB: EXBreak;
     ForEnd, ForStep: Array of Double;
     ForVar: Double;
     i: Integer;
@@ -661,8 +774,14 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
     SetLength(ForStep, Length(P.Stmts));
     pc := 0;
     Arrive := False;
+    SeqTop := 0;
+    Repeat
+    Redo := False;
+    Try
     While pc < Length(P.Stmts) Do
       Begin
+      While (SeqTop > 0) and ((pc < SeqBeg[SeqTop - 1]) or (pc > P.Stmts[SeqBeg[SeqTop - 1]].Jump2)) Do
+        Dec(SeqTop);                                { a jump left the sequence }
       S := P.Stmts[pc];
       CurLine := S.Line;
       A := Arrive;
@@ -754,6 +873,30 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
             Result := EvalN(S.E[0]);
           Break;
           End;
+        skBegin:
+          Begin
+          If SeqTop >= Length(SeqBeg) Then
+            SetLength(SeqBeg, SeqTop + 8);
+          SeqBeg[SeqTop] := pc;
+          Inc(SeqTop);
+          Inc(pc);
+          End;
+        skRecover: pc := S.Jump;                     { reached by falling through: skip the recover code }
+        skEndSeq:
+          Begin
+          If (SeqTop > 0) and (P.Stmts[SeqBeg[SeqTop - 1]].Jump2 = pc) Then
+            Dec(SeqTop);
+          Inc(pc);
+          End;
+        skBreak:
+          Begin
+          EB := EXBreak.Create('BREAK');
+          If Length(S.E) > 0 Then
+            EB.Val := EvalN(S.E[0])
+          Else
+            EB.Val := VNil;
+          Raise EB;
+          End;
       Else
         Begin
         ExecStmt(S);
@@ -761,7 +904,61 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
         End;
       End;
       End;
+    Except
+      On EE: EXError Do
+        Begin
+        { ON ERROR: run the command, then go on with the statement after the one that failed }
+        If (ErrorCmd = '') or InErrorCmd Then
+          Raise;
+        ErrCode := EE.Code;
+        LastErr := EE.Message;
+        ErrLine := CurLine;
+        If CurProc <> Nil Then ErrProc := CurProc.Name;
+        InErrorCmd := True;
+        Try
+          ExecLine(ErrorCmd);
+        Finally
+          InErrorCmd := False;
+        End;
+        Inc(pc);
+        Redo := True;
+        End;
+      On EBr: EXBreak Do
+        Begin
+        If SeqTop = 0 Then
+          Raise;
+        Dec(SeqTop);
+        pc := P.Stmts[SeqBeg[SeqTop]].Jump;
+        If P.Stmts[pc].Kind = skRecover Then
+          Begin
+          If Length(P.Stmts[pc].Names) > 0 Then
+            SetVar(P.Stmts[pc].Names[0], EBr.Val);
+          End;
+        Inc(pc);
+        Redo := True;
+        End;
+    End;
+    Until Not Redo;
   Finally
+    { the parameters as they are now, for arguments passed with @ }
+    SetLength(RefOut, 0);
+    If Length(P.Params) > 0 Then
+      Begin
+      SetLength(RefOut, Length(P.Params));
+      For i := 0 to High(P.Params) Do
+        If Not GetVar(P.Params[i], RefOut[i]) Then
+          RefOut[i] := VNil;
+      End
+    Else
+      For i := 0 to High(P.Stmts) Do
+        If P.Stmts[i].Kind = skParams Then
+          Begin
+          SetLength(RefOut, Length(P.Stmts[i].Names));
+          For Cnt := 0 to High(RefOut) Do
+            If Not GetVar(P.Stmts[i].Names[Cnt], RefOut[Cnt]) Then
+              RefOut[Cnt] := VNil;
+          Break;
+          End;
     If Not KeepVars Then
       ReleaseLevel(Level);
     Dec(Level);
@@ -807,6 +1004,7 @@ Function TXInterp.RunFile(Const FileName: String): Integer;
         End;
     End;
   Finally
+    CloseScreen;
     Result := ExitCode;
   End;
   End;
@@ -841,6 +1039,66 @@ Procedure TXInterp.ExecLine(Const Line: String);
   End;
   End;
 
+{ LOCAL a[3, 4]: an array of 3 arrays of 4 }
+Function TXInterp.DimArray(N: TXNode): TXVal;
+  Var
+    Dims: Array of TXVal;
+    i: Integer;
+
+  Begin
+  SetLength(Dims, Length(N.Args));
+  For i := 0 to High(N.Args) Do
+    Dims[i] := EvalN(N.Args[i]);
+  Result := MakeDims(Dims, 0, 'ARRAY');
+  End;
+
+{ a[i][j] := V }
+Procedure TXInterp.SetElement(Target: TXNode; Const V: TXVal);
+  Var
+    Arr, Idx: TXVal;
+    i, n: Integer;
+
+  Begin
+  Arr := EvalN(Target.L);
+  For i := 0 to High(Target.Args) Do
+    Begin
+    Idx := EvalN(Target.Args[i]);
+    If (Arr.Kind <> xkArray) or (Idx.Kind <> xkNum) Then
+      XError('Bound error: array access', 1068);
+    n := Round(Idx.N);
+    If (n < 1) or (n > Length(VArrayOf(Arr).Items)) Then
+      XError('Bound error: array access', 1133);
+    If i = High(Target.Args) Then
+      VArrayOf(Arr).Items[n - 1] := V
+    Else
+      Arr := VArrayOf(Arr).Items[n - 1];
+    End;
+  End;
+
+Function TXInterp.RunBlock(B: TXBlock; Var Args: Array of TXVal): TXVal;
+  Var
+    i: Integer;
+
+  Begin
+  Inc(Level);
+  Try
+    For i := 0 to High(B.Params) Do
+      If i <= High(Args) Then
+        Declare(B.Params[i], Args[i], False)
+      Else
+        Declare(B.Params[i], VNil, False);
+    Result := EvalN(B.Body);
+  Finally
+    ReleaseLevel(Level);
+    Dec(Level);
+  End;
+  End;
+
+Procedure TXInterp.SetName(Const Nm: String; Const V: TXVal);
+  Begin
+  SetVar(Nm, V);
+  End;
+
 Procedure TXInterp.DoAssign(S: TXStmt);
   Var
     V, Old, R: TXVal;
@@ -854,6 +1112,19 @@ Procedure TXInterp.DoAssign(S: TXStmt);
   Else
     R := EvalN(S.E[0]);
   Op := S.Op;
+  If S.ExtraE <> Nil Then
+    Begin
+    { an array element }
+    If (Op = ':=') or (Op = '=') Then
+      V := R
+    Else
+      Begin
+      Old := EvalN(S.ExtraE);
+      V := ApplyBinary(String(Op[1]), Old, R);
+      End;
+    SetElement(S.ExtraE, V);
+    Exit;
+    End;
   { work out the new value }
   If (Op = ':=') or (Op = '=') Then
     V := R

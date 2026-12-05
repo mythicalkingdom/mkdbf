@@ -85,3 +85,16 @@ Roughly in the order we mean to do them.
   serves the CDX, MDX, NTX, NSX and NDX writers, `Reindex` and `Compact`; the files written are byte for byte
   the same as before, in memory and with the sort forced through temporary files (README, Limits).
   The CDX and MDX writers still keep one small entry per page while building the branch levels.
+
+## xBase interpreter (`xbase/`)
+
+- [x] Phase 1: `.PRG` runner and dot prompt; expressions, control flow, procedures, tables, indexes, arrays, code blocks, `@` parameters,
+  `BEGIN SEQUENCE`, `ON ERROR`, `TRANSFORM`, `COPY` / `APPEND FROM` / `SORT` / `TOTAL`; checked against Harbour 3.0.0 (`tests/xbase/`).
+- [x] The screen layer: `@ SAY/GET/PROMPT/TO`, `READ`, `MENU TO`, `ACHOICE`, `BROWSE`, `EDIT`, colours, `INKEY` / `KEYBOARD` (see the README); checked
+  with scripted keys and the printed grid, not against Harbour. Open: tested only in a pty by hand on Unix and not at all on a real
+  Windows console; `BROWSE` needs scrolling by column / field type tuning, `EDIT` is limited to one screen of fields, memo fields cannot be
+  edited, `SET FORMAT`, `@ GET` colours per state, `SET KEY`, mouse. The text-mode browser (DOS Alpha Four style) would build on this.
+- [ ] `JOIN`, `UPDATE`, `CREATE` / `MODIFY STRUCTURE`, `COPY STRUCTURE EXTENDED`, `SET RELATION`, `SET SKIP`, report and label forms.
+- [ ] Lexical `LOCAL`, blocks that keep their variables, `ErrorBlock`, `TRY/CATCH`, `STATIC` that lives between calls, `DO ... WITH` by reference.
+- [ ] Clipper parts: more of its functions (`DBF*` family, `AFIELDS`, `HB_*`), `#include` / `#define`, `SET KEY`, `MEMOREAD/MEMOWRITE`, `SAVE/RESTORE`.
+- [ ] Check `LIST` / `DISPLAY` layout and number display in `?` against dBase itself (Harbour's differ in places).

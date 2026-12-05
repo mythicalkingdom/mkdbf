@@ -43,7 +43,7 @@ Type
     End;
 
 Const
-  CmdTable: Array[1..40] of TCmdDef = (
+  CmdTable: Array[1..49] of TCmdDef = (
     (Nm: 'USE'; Min: 3), (Nm: 'SELECT'; Min: 4), (Nm: 'GOTO'; Min: 4), (Nm: 'GO'; Min: 2),
     (Nm: 'SKIP'; Min: 4), (Nm: 'APPEND'; Min: 4), (Nm: 'REPLACE'; Min: 4), (Nm: 'DELETE'; Min: 4),
     (Nm: 'RECALL'; Min: 4), (Nm: 'LIST'; Min: 4), (Nm: 'DISPLAY'; Min: 4), (Nm: 'LOCATE'; Min: 4),
@@ -53,7 +53,9 @@ Const
     (Nm: 'QUIT'; Min: 4), (Nm: 'CANCEL'; Min: 4), (Nm: 'WAIT'; Min: 4), (Nm: 'ACCEPT'; Min: 4),
     (Nm: 'INPUT'; Min: 4), (Nm: 'ERASE'; Min: 4), (Nm: 'COPY'; Min: 4), (Nm: 'TYPE'; Min: 4),
     (Nm: 'RUN'; Min: 3), (Nm: 'RENAME'; Min: 4), (Nm: 'COMMIT'; Min: 4), (Nm: 'UNLOCK'; Min: 4),
-    (Nm: 'CREATE'; Min: 4), (Nm: 'BROWSE'; Min: 4), (Nm: 'ON'; Min: 2), (Nm: 'SORT'; Min: 4));
+    (Nm: 'CREATE'; Min: 4), (Nm: 'BROWSE'; Min: 4), (Nm: 'ON'; Min: 2), (Nm: 'SORT'; Min: 4), (Nm: 'RELEASE'; Min: 4),
+    (Nm: 'TOTAL'; Min: 4), (Nm: 'CLS'; Min: 3), (Nm: 'READ'; Min: 4), (Nm: 'MENU'; Min: 4), (Nm: 'KEYBOARD'; Min: 4),
+    (Nm: 'SCREENDUMP'; Min: 10), (Nm: 'EDIT'; Min: 4), (Nm: 'CHANGE'; Min: 4));
 
   { words that end a list of expressions in a command }
   ClauseWords: Array[1..22] of String = ('FOR', 'WHILE', 'ALL', 'NEXT', 'REST', 'RECORD', 'TO', 'OFF', 'FIELDS',
@@ -319,11 +321,19 @@ Procedure PClauses(Var Ps: TParse; S: TXStmt; ToVars: Boolean);
                       Until False;
                       End
                     Else
-                      Begin
-                      { a flag word: OFF, UNIQUE, DESCENDING, EXCLUSIVE ... }
-                      S.Opts := S.Opts + T.Text + ' ';
-                      Inc(Ps.P);
-                      End;
+                      If (T.Text = 'WITH') and (Ps.P + 1 < Length(Ps.Toks)) Then
+                        Begin                          { DELIMITED WITH "'" / BLANK / TAB }
+                        Inc(Ps.P);
+                        S.TargetName := PTok(Ps).Text;
+                        S.Opts := S.Opts + 'WITH ';
+                        Inc(Ps.P);
+                        End
+                      Else
+                        Begin
+                        { a flag word: OFF, UNIQUE, DESCENDING, EXCLUSIVE ... }
+                        S.Opts := S.Opts + T.Text + ' ';
+                        Inc(Ps.P);
+                        End;
     End;
   S.Opts := ' ' + S.Opts;
   End;
@@ -334,7 +344,7 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
     S: TXStmt;
     T, T2: TToken;
     Cmd: String;
-    N: TXNode;
+    N, DimN: TXNode;
     A, B: Integer;
 
   Procedure ExprList(Dest: TXStmt; Stop2: Boolean);
@@ -396,29 +406,122 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
         XError('syntax error at ' + PTok(Ps).Text, 1);
       Exit;
       End;
-    { @ row, col SAY expr [GET ...] }
+    { @ row, col [, row2, col2] [SAY expr] [GET var] [PICTURE p] [VALID e] [WHEN e] [RANGE a, b] [COLOR c] [MESSAGE m]
+      @ row, col CLEAR [TO row2, col2]      @ row, col TO row2, col2 [DOUBLE]      @ row, col PROMPT text [MESSAGE m]
+      E[0..1] row and column, E[2..3] the second corner; E2: 0 SAY picture, 1 colour, 2 GET picture, 3 VALID,
+      4 WHEN, 5 RANGE low, 6 RANGE high, 7 GET colour, 8 MESSAGE; ExtraE the SAY expression, ToE the GET variable }
     If IsOp(T, '@') Then
       Begin
       S.Kind := skCmd;
       S.Cmd := '@';
+      S.Opts := ' ';
       Inc(Ps.P);
       AddE(S, PExpr(Ps));
       If Not PIsOp(Ps, ',') Then
         XError('syntax error: , expected', 1);
       Inc(Ps.P);
       AddE(S, PExpr(Ps));
+      For A := 0 to 9 Do
+        AddE2(S, Nil);
+      B := 0;                                       { 0 SAY, 1 GET: which a PICTURE or COLOR belongs to }
+      If PIsOp(Ps, ',') Then
+        Begin
+        Inc(Ps.P);
+        AddE(S, PExpr(Ps));
+        If Not PIsOp(Ps, ',') Then
+          XError('syntax error: , expected', 1);
+        Inc(Ps.P);
+        AddE(S, PExpr(Ps));
+        End;
       While PMore(Ps) Do
         Begin
         If PKw(Ps, 'SAY', 3) Then
           Begin
           Inc(Ps.P);
           S.ExtraE := PExpr(Ps);
+          S.Opts := S.Opts + 'SAY ';
+          B := 0;
           End
         Else
+        If PKw(Ps, 'GET', 3) Then
           Begin
-          { GET, PICTURE, CLEAR, ... are for the screen phase: read and ignore up to the end }
-          Break;
-          End;
+          Inc(Ps.P);
+          S.ToE := ParseTargetAt(Ps.Toks, Ps.P);
+          S.Opts := S.Opts + 'GET ';
+          B := 1;
+          End
+        Else
+        If PKw(Ps, 'PICTURE', 4) Then
+          Begin
+          Inc(Ps.P);
+          S.E2[B * 2] := PExpr(Ps);
+          End
+        Else
+        If PKw(Ps, 'COLOR', 4) Then
+          Begin
+          Inc(Ps.P);
+          If B = 1 Then S.E2[7] := PExpr(Ps) Else S.E2[1] := PExpr(Ps);
+          End
+        Else
+        If PKw(Ps, 'VALID', 4) Then
+          Begin
+          Inc(Ps.P);
+          S.E2[3] := PExpr(Ps);
+          End
+        Else
+        If PKw(Ps, 'WHEN', 4) Then
+          Begin
+          Inc(Ps.P);
+          S.E2[4] := PExpr(Ps);
+          End
+        Else
+        If PKw(Ps, 'RANGE', 4) Then
+          Begin
+          Inc(Ps.P);
+          S.E2[5] := PExpr(Ps);
+          If Not PIsOp(Ps, ',') Then
+            XError('syntax error: , expected', 1);
+          Inc(Ps.P);
+          S.E2[6] := PExpr(Ps);
+          End
+        Else
+        If PKw(Ps, 'MESSAGE', 4) Then
+          Begin
+          Inc(Ps.P);
+          S.E2[8] := PExpr(Ps);
+          End
+        Else
+        If PKw(Ps, 'CLEAR', 4) Then
+          Begin
+          Inc(Ps.P);
+          S.Opts := S.Opts + 'CLEAR ';
+          End
+        Else
+        If PKw(Ps, 'TO', 2) Then
+          Begin
+          Inc(Ps.P);
+          AddE(S, PExpr(Ps));
+          If Not PIsOp(Ps, ',') Then
+            XError('syntax error: , expected', 1);
+          Inc(Ps.P);
+          AddE(S, PExpr(Ps));
+          S.Opts := S.Opts + 'TO ';
+          End
+        Else
+        If PKw(Ps, 'DOUBLE', 4) Then
+          Begin
+          Inc(Ps.P);
+          S.Opts := S.Opts + 'DOUBLE ';
+          End
+        Else
+        If PKw(Ps, 'PROMPT', 4) Then
+          Begin
+          Inc(Ps.P);
+          S.ExtraE := PExpr(Ps);
+          S.Opts := S.Opts + 'PROMPT ';
+          End
+        Else
+          XError('syntax error at ' + PTok(Ps).Text, 1);
         End;
       Exit;
       End;
@@ -432,6 +535,34 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
     If T.Kind <> tkIdent Then
       XError('syntax error at ' + T.Text, 1);
     T2 := PNext(Ps, 1);
+    { an array element:  a[i] := expr, a[i][j] += expr, a[i]++ }
+    If IsOp(T2, '[') Then
+      Begin
+      S.ExtraE := ParseTargetAt(Ps.Toks, Ps.P);
+      If (S.ExtraE.Kind = nkIncr) and Not PMore(Ps) Then
+        Begin                                          { a[i]++ was read as an expression }
+        N := S.ExtraE;
+        S.ExtraE := N.L;
+        N.L := Nil;
+        S.Kind := skAssign;
+        S.Op := N.Name;
+        N.Free;
+        Exit;
+        End;
+      If (S.ExtraE.Kind <> nkIndex) or (PTok(Ps).Kind <> tkOp) Then
+        XError('syntax error at ' + PTok(Ps).Text, 1);
+      S.Kind := skAssign;
+      S.Op := PTok(Ps).Text;
+      If Not ((S.Op = ':=') or (S.Op = '=') or (S.Op = '+=') or (S.Op = '-=') or (S.Op = '*=') or (S.Op = '/=') or
+              (S.Op = '%=') or (S.Op = '^=') or (S.Op = '++') or (S.Op = '--')) Then
+        XError('syntax error at ' + S.Op, 1);
+      Inc(Ps.P);
+      If (S.Op <> '++') and (S.Op <> '--') Then
+        AddE(S, PExpr(Ps));
+      If PMore(Ps) Then
+        XError('syntax error at ' + PTok(Ps).Text, 1);
+      Exit;
+      End;
     { assignment:  name = expr, name := expr, name += expr, alias->name = expr, name++ }
     If (T2.Kind = tkOp) and ((T2.Text = ':=') or (T2.Text = '+=') or (T2.Text = '-=') or (T2.Text = '*=') or
        (T2.Text = '/=') or (T2.Text = '%=') or (T2.Text = '^=') or (T2.Text = '++') or (T2.Text = '--') or
@@ -493,10 +624,34 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
         If IsKw(T2, 'IF', 2) Then S.Kind := skEndIf
         Else If IsKw(T2, 'DO', 2) Then S.Kind := skEndDo
         Else If IsKw(T2, 'CASE', 4) Then S.Kind := skEndCase
-        Else If IsKw(T2, 'SEQUENCE', 4) Then S.Kind := skNop
+        Else If IsKw(T2, 'SEQUENCE', 4) Then S.Kind := skEndSeq
         Else XError('syntax error after END', 1);
       If S.Kind = skNop Then
         S.Opts := 'END';
+      Exit;
+      End;
+    If (T.Text = 'BEGIN') and IsKw(PNext(Ps, 1), 'SEQUENCE', 4) Then
+      Begin
+      S.Kind := skBegin;
+      Exit;
+      End;
+    If (T.Text = 'RECOVER') Then
+      Begin
+      S.Kind := skRecover;
+      Inc(Ps.P);
+      If PKw(Ps, 'USING', 4) Then
+        Begin
+        Inc(Ps.P);
+        PNameList(Ps, S);
+        End;
+      Exit;
+      End;
+    If (T.Text = 'BREAK') Then
+      Begin
+      S.Kind := skBreak;
+      Inc(Ps.P);
+      If PMore(Ps) Then
+        AddE(S, PExpr(Ps));
       Exit;
       End;
     If (T.Text = 'ENDDO') Then
@@ -633,22 +788,40 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
       Exit;
       End;
     If (T.Text = 'PUBLIC') or (T.Text = 'PRIVATE') or (T.Text = 'LOCAL') or (T.Text = 'STATIC') or
-       (T.Text = 'MEMVAR') or (T.Text = 'FIELD') Then
+       (T.Text = 'MEMVAR') or (T.Text = 'FIELD') or (T.Text = 'DECLARE') or (T.Text = 'DIMENSION') Then
       Begin
       S.Kind := skDecl;
       S.Cmd := T.Text;
+      If (T.Text = 'DECLARE') or (T.Text = 'DIMENSION') Then
+        S.Cmd := 'PRIVATE';
       Inc(Ps.P);
       Repeat
         If PTok(Ps).Kind <> tkIdent Then
           XError('syntax error: name expected', 1);
         AddName(S, PTok(Ps).Text);
         Inc(Ps.P);
-        If PIsOp(Ps, '[') Then
+        DimN := Nil;
+        While PIsOp(Ps, '[') Do                        { name[n] or name[n, m] }
           Begin
-          S.Opts := 'ARRAY';
-          While PMore(Ps) and Not PIsOp(Ps, ']') Do Inc(Ps.P);
+          Inc(Ps.P);
+          If DimN = Nil Then
+            DimN := TXNode.Create;
+          DimN.Kind := nkArr;
+          Repeat
+            SetLength(DimN.Args, Length(DimN.Args) + 1);
+            DimN.Args[High(DimN.Args)] := PExpr(Ps);
+            If PIsOp(Ps, ',') Then
+              Begin
+              Inc(Ps.P);
+              Continue;
+              End;
+            Break;
+          Until False;
+          If Not PIsOp(Ps, ']') Then
+            XError('syntax error: ] expected', 1);
           Inc(Ps.P);
           End;
+        AddE2(S, DimN);
         If PIsOp(Ps, ':=') Then
           Begin
           Inc(Ps.P);
@@ -663,12 +836,6 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
           End;
         Break;
       Until False;
-      Exit;
-      End;
-    If (T.Text = 'DECLARE') or (T.Text = 'DIMENSION') Then
-      Begin
-      S.Kind := skCmd;
-      S.Cmd := 'DIMENSION';
       Exit;
       End;
     If T.Text = 'STORE' Then
@@ -792,6 +959,14 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
       End;
     If Cmd = 'APPEND' Then
       Begin
+      If PKw(Ps, 'FROM', 4) Then
+        Begin
+        Inc(Ps.P);
+        S.ToE := PFileSpec(Ps);
+        S.Opts := 'FROM ';
+        PClauses(Ps, S, False);
+        Exit;
+        End;
       If PKw(Ps, 'BLANK', 4) Then
         Begin
         S.Opts := ' BLANK ';
@@ -942,6 +1117,15 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
         Begin
         Inc(Ps.P);
         S.Opts := ' TO ';
+        If PMore(Ps) and ((S.Names[0] = 'COLOR') or (S.Names[0] = 'COLOUR')) Then
+          Begin
+          If PTok(Ps).Kind = tkStr Then
+            AddE(S, PExpr(Ps))
+          Else
+            S.ToName := Trim(Copy(Ps.Line, PTok(Ps).Pos, Length(Ps.Line)));       { W+/B,N/W }
+          Ps.P := Length(Ps.Toks);
+          End
+        Else
         If PMore(Ps) Then
           Begin
           { SET INDEX TO a, b  /  SET DEFAULT TO dir: file names; the rest: expressions }
@@ -1007,6 +1191,52 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
         End;
       Exit;
       End;
+    If (Cmd = 'CLS') or (Cmd = 'SCREENDUMP') Then
+      Exit;
+    If Cmd = 'READ' Then
+      Begin
+      While PMore(Ps) Do
+        Begin
+        S.Opts := S.Opts + PTok(Ps).Text + ' ';
+        Inc(Ps.P);
+        End;
+      S.Opts := ' ' + S.Opts;
+      Exit;
+      End;
+    If Cmd = 'MENU' Then
+      Begin
+      If Not PKw(Ps, 'TO', 2) Then
+        XError('syntax error: TO expected', 1);
+      Inc(Ps.P);
+      PNameList(Ps, S);
+      Exit;
+      End;
+    If Cmd = 'KEYBOARD' Then
+      Begin
+      AddE(S, PExpr(Ps));
+      Exit;
+      End;
+    If Cmd = 'RELEASE' Then
+      Begin
+      If PKw(Ps, 'ALL', 3) Then
+        Begin
+        S.Opts := ' ALL ';
+        Inc(Ps.P);
+        If PKw(Ps, 'LIKE', 4) or PKw(Ps, 'EXCEPT', 6) Then
+          Begin
+          S.Opts := S.Opts + UpperCase(PTok(Ps).Text) + ' ';
+          Inc(Ps.P);
+          S.ToName := UpperCase(Trim(Copy(Ps.Line, PTok(Ps).Pos, Length(Ps.Line))));
+          Ps.P := Length(Ps.Toks);
+          End;
+        End
+      Else
+        If PKw(Ps, 'MODULE', 4) Then
+          Ps.P := Length(Ps.Toks)
+        Else
+          PNameList(Ps, S);
+      Exit;
+      End;
     If (Cmd = 'CLEAR') or (Cmd = 'CLOSE') Then
       Begin
       While PMore(Ps) Do
@@ -1044,7 +1274,89 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
       AddE(S, PFileSpec(Ps));
       Exit;
       End;
-    If (Cmd = 'COPY') or (Cmd = 'CREATE') or (Cmd = 'BROWSE') or (Cmd = 'ON') or (Cmd = 'SORT') Then
+    If Cmd = 'ON' Then
+      Begin
+      S.Opts := ' ON ';
+      If PKw(Ps, 'ERROR', 4) Then
+        Begin
+        S.Opts := ' ON ERROR ';
+        Inc(Ps.P);
+        If PMore(Ps) Then
+          S.ToName := Trim(Copy(Ps.Line, PTok(Ps).Pos, Length(Ps.Line)));
+        End;
+      Ps.P := Length(Ps.Toks);
+      Exit;
+      End;
+    If Cmd = 'COPY' Then
+      Begin
+      If PKw(Ps, 'FILE', 4) Then
+        Begin
+        Inc(Ps.P);
+        S.Opts := ' FILE ';
+        AddE(S, PFileSpec(Ps));
+        If Not PKw(Ps, 'TO', 2) Then
+          XError('syntax error: TO expected', 1);
+        Inc(Ps.P);
+        S.ToE := PFileSpec(Ps);
+        Exit;
+        End;
+      PClauses(Ps, S, False);
+      Exit;
+      End;
+    If Cmd = 'TOTAL' Then
+      Begin
+      If Not PKw(Ps, 'ON', 2) Then
+        XError('syntax error: ON expected', 1);
+      Inc(Ps.P);
+      S.ExtraE := PExpr(Ps);
+      PClauses(Ps, S, False);
+      Exit;
+      End;
+    If Cmd = 'SORT' Then
+      Begin
+      { SORT TO file ON field [/AD C] [, ...] [scope] [FOR] [WHILE]   (ON first is accepted too) }
+      While PKw(Ps, 'TO', 2) or PKw(Ps, 'ON', 2) Do
+        Begin
+        If PKw(Ps, 'TO', 2) Then
+          Begin
+          Inc(Ps.P);
+          S.ToE := PFileSpec(Ps);
+          End
+        Else
+          Begin
+          Inc(Ps.P);
+          Repeat
+            If PTok(Ps).Kind <> tkIdent Then
+              XError('syntax error: field name expected', 1);
+            AddName(S, PTok(Ps).Text);
+            SetLength(S.Texts, Length(S.Texts) + 1);
+            Inc(Ps.P);
+            If PIsOp(Ps, '/') Then
+              Begin
+              Inc(Ps.P);
+              S.Texts[High(S.Texts)] := PTok(Ps).Text;
+              Inc(Ps.P);
+              End;
+            If PIsOp(Ps, ',') Then
+              Begin
+              Inc(Ps.P);
+              Continue;
+              End;
+            Break;
+          Until False;
+          End;
+        End;
+      PClauses(Ps, S, False);
+      Exit;
+      End;
+    If (Cmd = 'BROWSE') or (Cmd = 'EDIT') or (Cmd = 'CHANGE') Then
+      Begin
+      PClauses(Ps, S, False);
+      If Cmd = 'CHANGE' Then
+        S.Cmd := 'EDIT';
+      Exit;
+      End;
+    If (Cmd = 'CREATE') Then
       Begin
       S.Opts := ' ' + Cmd + ' ';
       While PMore(Ps) Do

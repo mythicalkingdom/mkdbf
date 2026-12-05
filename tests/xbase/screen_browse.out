@@ -1,0 +1,55 @@
+  NAME         DEPT SALARY    AGE
+  Ithz 1       ADM    7316.78  56
+  Iera 2       OPS    8865.02  20
+  Ixme 3       ZZZ    5784.62  20
+* Ojun 4       ENG    1234.50  52
+  Sgwc 5       OPS    7015.38  20
+  Mjjg 6       ADM    3589.48  36
+  Muvj 7       ADM    5629.68  36
+  Qrim 8       ENG    4762.19  36
+  Qrsg 9       HR     5593.35  52
+  Ojvh10       ENG    4116.04  36
+  Adlv11       ENG    7632.16  36
+  Scqb12       HR     9455.58  20
+  Kubw13       OPS    7087.05  28
+  Gtvt14       OPS    5907.30  44
+  Eeng15       ENG    4012.91  20
+  Eiqr16       HR     3612.91  20
+  Qglr17       HR     4681.79  36
+  Qniv18       HR     2609.43  20
+  Snmk19       OPS    8760.10  52
+  Aavh20       ADM    5168.84  44
+  Asmb21       ADM    8520.60  20
+  Ydza22       HR     4810.13  28
+ BROWSE   EMP   Record : 4 of 40   (deleted)
+ Arrows move  Enter/type = change  Ins = add  Del = delete/recall  Esc = leave
+----
+ NAME   :  Qrim 8
+ DEPT   :  ENG
+ SALARY :    4762.19
+ AGE    :   66
+ HIRED  :  02/09/01
+ ACTIVE :  T
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ EDIT   EMP   Record : 8 of 41
+ Enter/Down = next  Up = previous  PgDn/PgUp = other record  Esc = leave
+----
+
+3: ZZZ kept; 4: 1234.50 deleted; recs 40 Ithz 1      ; recs 41 Newcomer; 7: Edit
+ed 55 8: 66; after record 3 comes 5

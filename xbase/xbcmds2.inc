@@ -56,12 +56,13 @@ Procedure TXInterp.ExecStmt(S: TXStmt);
       End;
     skDecl:
       Begin
-      If S.Opts = 'ARRAY' Then
-        XError('Arrays are not supported yet', 1);
       If (S.Cmd = 'MEMVAR') or (S.Cmd = 'FIELD') Then
         Exit;
       For i := 0 to High(S.Names) Do
         Begin
+        If (i <= High(S.E2)) and (S.E2[i] <> Nil) Then
+          V := DimArray(S.E2[i])
+        Else
         If S.E[i] <> Nil Then
           V := EvalN(S.E[i])
         Else
@@ -277,6 +278,26 @@ Procedure TXInterp.ExecCmd(S: TXStmt);
       n := Round(V.N);
       End;
     SkipF(Self, A, n);
+    Exit;
+    End;
+  If S.Cmd = 'COPY' Then
+    Begin
+    If Pos(' FILE ', S.Opts) > 0 Then CopyFile_(S) Else CopyTo(S);
+    Exit;
+    End;
+  If S.Cmd = 'SORT' Then
+    Begin
+    SortTo(S);
+    Exit;
+    End;
+  If S.Cmd = 'TOTAL' Then
+    Begin
+    TotalTo(S);
+    Exit;
+    End;
+  If (S.Cmd = 'APPEND') and (Pos(' FROM ', S.Opts) > 0) Then
+    Begin
+    AppendFromFile(S);
     Exit;
     End;
   If S.Cmd = 'APPEND' Then
@@ -649,10 +670,37 @@ Procedure TXInterp.ExecCmd(S: TXStmt);
     ExecSet(S);
     Exit;
     End;
+  If S.Cmd = 'ON' Then
+    Begin
+    If Pos(' ERROR ', S.Opts) > 0 Then
+      ErrorCmd := S.ToName;
+    Exit;
+    End;
+  If S.Cmd = 'RELEASE' Then
+    Begin
+    If S.Opts <> '' Then
+      ReleaseAll(S.ToName, Pos(' EXCEPT ', S.Opts) > 0, Pos(' LIKE ', S.Opts) + Pos(' EXCEPT ', S.Opts) = 0)
+    Else
+      For i := 0 to High(S.Names) Do
+        ReleaseVar(S.Names[i]);
+    Exit;
+    End;
   If S.Cmd = 'CLEAR' Then
     Begin
+    If Pos(' GETS ', S.Opts) > 0 Then
+      ClearGets;
+    If (S.Opts = '  ') or (Pos(' SCREEN ', S.Opts) > 0) Then
+      Begin
+      Screen.Clear(Scr.Standard);
+      ClearGets;
+      Scr.Flush;
+      OutCol := 0;
+      End;
+    If Pos(' MEMORY ', S.Opts) > 0 Then
+      ReleaseAll('', False, True);
     If Pos(' ALL ', S.Opts) > 0 Then
       Begin
+      ReleaseAll('', False, True);
       For i := 1 to 250 Do
         If Areas[i].Used Then
           Begin
@@ -693,9 +741,23 @@ Procedure TXInterp.ExecCmd(S: TXStmt);
       If S.Cmd = 'WAIT' Then
         PutText('Press any key to continue...');
     Line := '';
-    If Not Eof(Input) Then
-      ReadLn(Line);
-    OutCol := 0;
+    If Scr <> Nil Then
+      Begin
+      If S.Cmd = 'WAIT' Then
+        Begin
+        i := Scr.Key(-1);
+        If (i >= 32) and (i < 256) Then Line := Chr(i);
+        End
+      Else
+        Line := ScrReadLine('');
+      NewLine;
+      End
+    Else
+      Begin
+      If Not Eof(Input) Then
+        ReadLn(Line);
+      OutCol := 0;
+      End;
     If Length(S.Names) > 0 Then
       Begin
       If S.Cmd = 'INPUT' Then
@@ -741,21 +803,47 @@ Procedure TXInterp.ExecCmd(S: TXStmt);
     End;
   If S.Cmd = '@' Then
     Begin
-    V := EvalN(S.E[0]);
-    V2 := EvalN(S.E[1]);
-    If S.ExtraE <> Nil Then
-      Begin
-      Sv := EvalN(S.ExtraE);
-      If (OutCol > 0) and (LastRow <> Round(V.N)) Then
-        NewLine
-      Else
-        If LastRow <> Round(V.N) Then
-          NewLine;
-      LastRow := Round(V.N);
-      If OutCol < Round(V2.N) Then
-        PutText(StringOfChar(' ', Round(V2.N) - OutCol));
-      PutText(ValToText(Sv));
-      End;
+    ExecAt(S);
+    Exit;
+    End;
+  If S.Cmd = 'BROWSE' Then
+    Begin
+    BrowseCmd(S);
+    Exit;
+    End;
+  If S.Cmd = 'EDIT' Then
+    Begin
+    EditCmd(S);
+    Exit;
+    End;
+  If S.Cmd = 'CLS' Then
+    Begin
+    Screen.Clear(Scr.Standard);
+    ClearGets;
+    Scr.Flush;
+    OutCol := 0;
+    Exit;
+    End;
+  If S.Cmd = 'READ' Then
+    Begin
+    DoRead(Pos(' SAVE ', S.Opts) > 0);
+    Exit;
+    End;
+  If S.Cmd = 'MENU' Then
+    Begin
+    DoMenu(S.Names[0]);
+    Exit;
+    End;
+  If S.Cmd = 'KEYBOARD' Then
+    Begin
+    Screen.PutKeys(EvalStr(S.E[0]));
+    Exit;
+    End;
+  If S.Cmd = 'SCREENDUMP' Then
+    Begin
+    Screen;
+    System.Write(Scr.Dump);
+    System.WriteLn('----');
     Exit;
     End;
   If S.Cmd = '&' Then
@@ -771,8 +859,6 @@ Procedure TXInterp.ExecCmd(S: TXStmt);
     XError('Unrecognized command verb: ' + S.TargetName, 1);
   If S.Cmd = '?SYNTAX' Then
     XError(S.TargetName, 1);
-  If S.Cmd = 'DIMENSION' Then
-    XError('Arrays are not supported yet', 1);
   XError('Command not available: ' + S.Cmd, 1);
   End;
 
@@ -813,6 +899,33 @@ Procedure TXInterp.ExecSet(S: TXStmt);
     Begin
     If IsOnOff Then
       XSet.Century := On_;
+    End
+  Else If (W = 'COLOR') or (W = 'COLOUR') Then
+    Begin
+    If Length(S.E) > 0 Then
+      Screen.SetColor(EvalStr(S.E[0]))
+    Else
+      If S.ToName <> '' Then
+        Screen.SetColor(S.ToName)
+      Else
+        Screen.SetColor('W/N,N/W,N,N,N/W');
+    End
+  Else If W = 'CURSOR' Then
+    Begin
+    If IsOnOff Then
+      Screen.CursorOn := On_;
+    End
+  Else If W = 'MESSAGE' Then
+    Begin
+    If Length(S.E) > 0 Then
+      MessageRow := Round(EvalN(S.E[0]).N)
+    Else
+      MessageRow := -1;
+    End
+  Else If W = 'CONFIRM' Then
+    Begin
+    If IsOnOff Then
+      Confirm := On_;
     End
   Else If W = 'EXACT' Then
     Begin

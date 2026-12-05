@@ -13,7 +13,8 @@ Everything is written in the Turbo Pascal dialect (`{$MODE TP}`, `Object` types,
 | Folder / file | What it is |
 |---|---|
 | `src/` | the units (below) and `MKB.Def`, the common compiler switches |
-| `tests/` | test programs, a dump tool, and Python helpers |
+| `xbase/` | **`xb`, a text-mode xBase interpreter** built on the units here: runs `.PRG` programs and has a dot prompt (see [The xBase interpreter](#the-xbase-interpreter)) |
+| `tests/` | test programs, a dump tool, and Python helpers; `tests/xbase/` holds the interpreter's programs and expected output |
 | `build.bat` | the same on Windows (`build.bat`, `build.bat test`, `build.bat clean`) |
 | `build.sh` | builds everything; `./build.sh test` runs the whole suite, `./build.sh win` the Windows build under wine |
 | `TODO.md` | what is planned: the gaps listed below |
@@ -595,6 +596,36 @@ a memo MKDBF wrote, the `.DBT` header bytes dBase for Windows keeps at 16 to 19 
 | FoxPro / Visual FoxPro | read, edit | CDX | CDX (whole file from the DBF; insert and delete single keys) |
 | Clipper | read, edit (as dBase III) | NTX | NTX (whole file from the DBF; character, numeric and date keys; insert and delete single keys) |
 | Six / Apollo (Harbour DBFNSX) | read, edit (as dBase III) | NSX | NSX (whole file from the DBF; character, numeric and date keys; insert and delete single keys) |
+
+## The xBase interpreter
+
+`xbase/` holds `xb`, a text-mode interpreter for the dBase / Clipper language over these units: tables of every layout
+MKDBF reads, NDX / MDX / CDX / NTX / NSX indexes (kept up to date by APPEND and REPLACE) and memo fields.
+`xb prog.prg` runs a program (a file without top level statements starts at `MAIN` or its first procedure, Clipper style);
+`xb` alone gives a dot prompt, where a command typed is run at once. Build: `./build.sh` (`build\xb.exe` on Windows).
+
+It leans towards dBase; Harbour 3.0.0 is the yardstick for what an expression or command gives, and every script in
+`tests/xbase/` was run under Harbour first (`hbmk2 -gtcgi`): `./build.sh test` checks that `xb` prints the same.
+
+| Area | What is there |
+|---|---|
+| Language | `IF/ELSEIF`, `DO WHILE`, `FOR/NEXT`, `DO CASE`, `LOOP`, `EXIT`, `DO proc WITH`, `PROCEDURE` / `FUNCTION` (also in separate `NAME.PRG` files, loaded when called), `PARAMETERS`, `PRIVATE` / `PUBLIC` / `LOCAL` / `STATIC` (all dynamically scoped, as in dBase), `RELEASE`, `STORE`, `:=` `+=` `++` ..., `&macro`, `BEGIN SEQUENCE / BREAK / RECOVER USING`, `ON ERROR DO` |
+| Values | character, numeric (with the width and decimals Harbour shows), date, logical, `NIL`, arrays (`{1,2}`, `a[i,j]`, `LOCAL a[3,4]`, `AADD ASIZE AINS ADEL ACLONE ASCAN AEVAL ASORT AFILL ACOPY ATAIL`), code blocks (`{\|x\| x+1}`, `EVAL`); arrays are shared by reference, `@var` passes a variable by reference |
+| Functions | strings, numbers, dates, `TRANSFORM` (picture strings, unit `XBPict`), `IIF`, `TYPE`, `VALTYPE`, `EMPTY`, and the database ones (`EOF FOUND RECNO RECCOUNT DELETED FIELD FIELDGET ALIAS SELECT INDEXORD INDEXKEY FILE ...`) |
+| Tables | `USE` (`SHARED`, `ALIAS`, `INDEX`, `IN`), `SELECT`, `GO`, `SKIP`, `APPEND BLANK`, `REPLACE`, `DELETE`, `RECALL`, `PACK`, `ZAP`, `LOCATE` / `CONTINUE`, `SEEK`, `COUNT` / `SUM` / `AVERAGE` (`FOR`, `WHILE`, `ALL`, `NEXT`, `REST`, `RECORD`), `LIST` / `DISPLAY`, `INDEX ON ... TO` / `REINDEX`, `SET INDEX`, `SET ORDER`, `SET FILTER`, `SET DELETED`, `SET SOFTSEEK`, `SET EXACT`, `SET DECIMALS`, `SET DATE`, `SET CENTURY` |
+| Screen | `CLS`, `@ r,c SAY [PICTURE]`, `@ r,c GET` (`PICTURE` with `@!` `@R` `@E` and templates, `VALID`, `WHEN`, `RANGE`, `COLOR`), `READ`, `@ ... TO` boxes, `@ ... CLEAR`, `@ r,c PROMPT` / `MENU TO`, `ACHOICE`, `BROWSE`, `EDIT` / `CHANGE`, `SET COLOR`, `SET CURSOR`, `SET MESSAGE`, `SET CONFIRM`, `INKEY`, `KEYBOARD`, `LASTKEY`, `UPDATED`, `ROW` `COL` `MAXROW` `MAXCOL`, `SETPOS`, `DEVOUT`, `DISPBOX`, `SCROLL`, `SAVESCREEN` / `RESTSCREEN`; `?` and `WAIT` / `ACCEPT` / `INPUT` use the screen once it is in use |
+| Files | `COPY TO` (table, `SDF`, `DELIMITED [WITH]`), `COPY STRUCTURE`, `COPY FILE`, `APPEND FROM` (table, `SDF`, `DELIMITED`), `SORT TO ... ON f/D/C`, `TOTAL ON ... TO` |
+
+**The screen.** `XBScr` keeps a grid of character cells with colours (Clipper colour strings) and `XBTerm` draws it on a real
+terminal (ANSI sequences; raw keyboard through termios on Unix, the console API on Windows), keys arriving as Clipper `INKEY()`
+codes. Without a terminal (a pipe, the test scripts) the grid stays in memory, `KEYBOARD` stuffs the keys, and the grid is printed
+when the program ends (`SCREENDUMP` prints it at once); `INKEY(0)` with nothing typed ahead then answers Esc, so a program does not
+hang. `XB_VIRTUAL=1` forces that mode on a terminal. The cells hold PC (CP437) line characters; they are drawn as UTF-8 boxes on a
+terminal and as `+-|=` in the printed grid. Not yet: `READ` with `SET FORMAT`, `@ GET` of memo fields, full windows (`WINDOW`, `DEFINE`).
+
+Not there yet: `JOIN` / `UPDATE`, report and label forms, `CREATE`, lexical
+`LOCAL` scope (a code block does not keep the variables of the procedure that made it), `ErrorBlock` and error objects,
+object syntax, `LIST` is dBase III style (a `Record#` heading) and not checked against dBase.
 
 ## Error codes
 

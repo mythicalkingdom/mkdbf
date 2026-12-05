@@ -1,9 +1,18 @@
-xBase interpreter tests (run by ./build.sh test and ./build.sh win).
+xBase interpreter tests (run by ./build.sh test, ./build.sh win and build.bat test).
 
-  expr.prg   expressions and functions        flow.prg   IF / DO WHILE / FOR / DO CASE / procedures / macros
-  data.prg   tables: USE, GO, SKIP, LOCATE, COUNT, SUM, REPLACE, DELETE, INDEX ON, SEEK, work areas
-  *.out      the expected output.  These three were made by Harbour 3.0.0 (hbmk2 -gtcgi) from the same .prg and
-             are identical to what xb prints.  emp.dbf is made by make_emp.prg (Harbour).
+  expr       expressions and functions         flow      IF / DO WHILE / FOR / DO CASE / procedures / macros
+  data       USE, GO, SKIP, LOCATE, COUNT, SUM, REPLACE, DELETE, INDEX ON, SEEK, work areas
+  scope      ALL / NEXT / REST / RECORD / WHILE / FOR, SET FILTER, SET DELETED, PACK, ZAP
+  transform  TRANSFORM and its pictures        array     arrays, code blocks, @ parameters
+  release    RELEASE and its effect on PRIVATE variables   sequence  BEGIN SEQUENCE / BREAK / RECOVER USING
+  copyto     COPY TO (table, SDF, DELIMITED), COPY STRUCTURE, APPEND FROM, SORT, TOTAL
+  onerror    ON ERROR DO - NOT from Harbour (it has no ON ERROR); the expected output was checked by hand
+  screen_get / screen_menu / screen_browse   the screen layer (@ SAY / GET, READ, MENU TO, ACHOICE, BROWSE, EDIT) with keys
+             fed by KEYBOARD; without a terminal the screen is a grid in memory and is printed when the program ends
+             (or at SCREENDUMP).  NOT from Harbour: the expected output was read through by hand.
+
+  *.out      the expected output.  Except onerror and the screen_* ones, these were made by Harbour 3.0.0 (hbmk2 -gtcgi) from the same
+             .prg and are identical to what xb prints.  emp.dbf is made by make_emp.prg (under Harbour).
 
 To check a new script against Harbour:  hbmk2 -static -gtcgi file.prg ; ./file > file.out ; xb file.prg | diff - file.out
-Programs that write to the table must be run in a scratch folder (the runner copies emp.dbf there).
+Programs that write to the table must be run in a scratch folder (the runners copy emp.dbf there afresh for each).

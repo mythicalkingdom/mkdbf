@@ -50,6 +50,7 @@ Begin
       Until False;
       End;
   Finally
+    I.CloseScreen;
     I.Free;
   End;
   Halt(Code);

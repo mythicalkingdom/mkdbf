@@ -33,7 +33,22 @@ Function IsOp(Const T: TToken; Const Op: String): Boolean;
 
 Implementation
 
-Uses SysUtils, StrUtils;
+Uses SysUtils;
+
+{ StrUtils is not part of the plain RTL, so the cross builds do without it }
+Function PosEx(Const Sub, S: String; From: Integer): Integer;
+  Var
+    i: Integer;
+
+  Begin
+  Result := 0;
+  For i := From to Length(S) - Length(Sub) + 1 Do
+    If Copy(S, i, Length(Sub)) = Sub Then
+      Begin
+      Result := i;
+      Exit;
+      End;
+  End;
 
 Function IsOp(Const T: TToken; Const Op: String): Boolean;
   Begin

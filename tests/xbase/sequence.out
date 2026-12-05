@@ -1,0 +1,16 @@
+
+a
+throwing          1
+recovered
+b
+got boom
+no break
+iter          1
+recovered at          2
+iter          3
+iter          4
+iter          5
+inner          7
+outer          8
+no recover clause
+end

@@ -1,0 +1,20 @@
+  Name  : Bob
+  Age   :  42
+  Date  : 03/15/24
+  OK?   : T
+  Amount:   7.00
+  Phone : (555) 123-4567
+  Code  : XYc
+  Max   :          9
+  Skip  :          1
+
+  +---------------------------+
+  | 1,234.50                  |
+  +---------------------------+
+
+  [Bob][42][03/15/24][T][7.00][5551234567    ][XYc][9]
+  LastKey 13 Updated yes
+
+  Again : Bob
+  Again2:         42
+  [Bob][42] key 27

@@ -357,7 +357,8 @@ Function TXInterp.DbFunc(Const Nm: String; Var A: Array of TXVal; Out R: TXVal):
     Ar: TArea;
     Saved: Integer;
     k: Integer;
-    S: String;
+    S, Txt: String;
+    i: Integer;
 
   Function AreaArg(i: Integer): TArea;
     Begin
@@ -496,6 +497,38 @@ Function TXInterp.DbFunc(Const Nm: String; Var A: Array of TXVal; Out R: TXVal):
     End
   Else If Nm = 'FILE' Then
     R := VLogic(mfFileExists(A[0].S))
+  Else If (Nm = 'QOUT') or (Nm = 'QQOUT') Then
+    Begin
+    If Nm = 'QOUT' Then
+      NewLine;
+    Txt := '';
+    For i := 0 to High(A) Do
+      Begin
+      If i > 0 Then
+        Txt := Txt + ' ';
+      Txt := Txt + ValToText(A[i]);
+      End;
+    PutText(Txt);
+    R := VNil;
+    End
+  Else If Nm = 'ERROR' Then
+    R := VInt(ErrCode)
+  Else If Nm = 'MESSAGE' Then
+    R := VChar(LastErr)
+  Else If (Nm = 'PROGRAM') or (Nm = 'PROCNAME') Then
+    Begin
+    If (Nm = 'PROGRAM') and (ErrProc <> '') Then
+      R := VChar(ErrProc)
+    Else
+      If CurProc <> Nil Then R := VChar(CurProc.Name) Else R := VChar('')
+    End
+  Else If (Nm = 'LINENO') or (Nm = 'PROCLINE') Then
+    Begin
+    If (Nm = 'LINENO') and (ErrLine > 0) Then
+      R := VInt(ErrLine)
+    Else
+      R := VInt(CurLine);
+    End
   Else If Nm = 'PCOUNT' Then
     R := VInt(PCount)
   Else If (Nm = 'DBGOTOP') or (Nm = 'GOTOP') Then
@@ -530,10 +563,6 @@ Function TXInterp.DbFunc(Const Nm: String; Var A: Array of TXVal; Out R: TXVal):
     R := VChar('MKDBF xBase interpreter 0.1')
   Else If (Nm = 'CURDIR') Then
     R := VChar(GetCurrentDir)
-  Else If (Nm = 'SETCOLOR') or (Nm = 'INKEY') or (Nm = 'SETCURSOR') or (Nm = 'SETPOS') Then
-    R := VChar('')
-  Else If Nm = 'READVAR' Then
-    R := VChar('')
   Else If Nm = 'MEMVARGET' Then
     Begin
     If Not GetVar(UpperS(A[0].S), R) Then R := VNil;
@@ -556,11 +585,19 @@ Function TXInterp.CallFunction(Const Nm: String; Var Args: Array of TXVal; Out R
   Begin
   If BuiltinCall(Self, Nm, Args, R) Then
     Begin
+    SetLength(RefOut, 0);                { a block run by AEVAL may have left its own }
     Result := True;
     Exit;
     End;
   If DbFunc(Nm, Args, R) Then
     Begin
+    SetLength(RefOut, 0);
+    Result := True;
+    Exit;
+    End;
+  If ScrFunc(Nm, Args, R) Then
+    Begin
+    SetLength(RefOut, 0);
     Result := True;
     Exit;
     End;

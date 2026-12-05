@@ -17,7 +17,7 @@ Type
     Code: Integer;
     End;
 
-  TXNodeKind = (nkLit, nkName, nkAlias, nkCall, nkBin, nkUn, nkMacro, nkRef);
+  TXNodeKind = (nkLit, nkName, nkAlias, nkCall, nkBin, nkUn, nkMacro, nkRef, nkArr, nkBlock, nkIndex, nkAssign, nkIncr);
 
   TXNode = Class
     Kind: TXNodeKind;
@@ -27,13 +27,24 @@ Type
     AliasExpr: TXNode;               { nkAlias with (expr)->name }
     FieldExpr: TXNode;               { nkAlias with alias->(expr) }
     Args: Array of TXNode;
+    Params: Array of String;         { nkBlock }
     L, R: TXNode;
     CacheText: String;
     CacheNode: TXNode;
     Destructor Destroy; Override;
     End;
 
+  (* a code block, as in a brace, bar, parameters, bar, expression, brace: run by RunBlock.
+     It points into the tree it was parsed in. *)
+  TXBlock = Class(TXObj)
+    Params: Array of String;
+    Body: TXNode;
+    End;
+
   TXContext = Class
+    RefOut: Array of TXVal;          { the parameters of the last procedure called, for @ arguments }
+    Function RunBlock(B: TXBlock; Var Args: Array of TXVal): TXVal; Virtual; Abstract;
+    Procedure SetName(Const Nm: String; Const V: TXVal); Virtual; Abstract;
     Function LookupName(Const Nm: String; Out V: TXVal): Boolean; Virtual; Abstract;
     Function LookupAlias(Const Alias, Fld: String; Out V: TXVal): Boolean; Virtual; Abstract;
     Function CallFunction(Const Nm: String; Var Args: Array of TXVal; Out R: TXVal): Boolean; Virtual; Abstract;
@@ -42,10 +53,13 @@ Type
 Function ParseExpression(Const Text: AnsiString): TXNode;
 Function Eval(N: TXNode; Ctx: TXContext): TXVal;
 Function EvalText(Const Text: AnsiString; Ctx: TXContext): TXVal;
+Function ArrayGet(Const Arr, Idx: TXVal): TXVal;
+Procedure StoreTo(T: TXNode; Const V: TXVal; Ctx: TXContext);
 Function ApplyBinary(Const Op: String; Const A, B: TXVal): TXVal;   { + - * / % ^ and the comparisons }
 
 { for the statement parser: parse one expression from Toks starting at P, which is left after it }
 Function ParseExprAt(Const Toks: TTokens; Var P: Integer): TXNode;
+Function ParseTargetAt(Const Toks: TTokens; Var P: Integer): TXNode;     { the same, but stops at := }
 
 Procedure XError(Const Msg: String; Code: Integer = 0);
 Function ValEqual(Const A, B: TXVal; Exact: Boolean): Boolean;   { = and == }
@@ -87,6 +101,7 @@ Type
     Function Cur: TToken;
     Function AtOp(Const O: String): Boolean;
     Function NewNode(K: TXNodeKind): TXNode;
+    Function ParseAssign: TXNode;
     Function ParseOr: TXNode;
     Function ParseAnd: TXNode;
     Function ParseNot: TXNode;
@@ -96,6 +111,8 @@ Type
     Function ParsePow: TXNode;
     Function ParseUnary: TXNode;
     Function ParsePrimary: TXNode;
+    Function ParsePostfix: TXNode;
+    Function ParseBraces: TXNode;
     Function Bin(Const O: String; A, B: TXNode): TXNode;
     End;
 
@@ -127,6 +144,27 @@ Function TParser.Bin(Const O: String; A, B: TXNode): TXNode;
   Result.Name := O;
   Result.L := A;
   Result.R := B;
+  End;
+
+{ target := value, target += value ...  (inside a code block or an argument) }
+Function TParser.ParseAssign: TXNode;
+  Var
+    N: TXNode;
+    O: String;
+
+  Begin
+  Result := ParseOr;
+  If (Cur.Kind = tkOp) and ((Cur.Text = ':=') or (Cur.Text = '+=') or (Cur.Text = '-=') or (Cur.Text = '*=') or
+     (Cur.Text = '/=') or (Cur.Text = '%=') or (Cur.Text = '^=')) and (Result.Kind in [nkName, nkIndex]) Then
+    Begin
+    O := Cur.Text;
+    Inc(P);
+    N := NewNode(nkAssign);
+    N.Name := O;
+    N.L := Result;
+    N.R := ParseAssign();
+    Result := N;
+    End;
   End;
 
 Function TParser.ParseOr: TXNode;
@@ -225,6 +263,16 @@ Function TParser.ParseUnary: TXNode;
     N: TXNode;
 
   Begin
+  If AtOp('++') or AtOp('--') Then
+    Begin
+    N := NewNode(nkIncr);
+    N.Name := Cur.Text;
+    N.Field := 'PRE';
+    Inc(P);
+    N.L := ParsePostfix;
+    Result := N;
+    End
+  Else
   If AtOp('-') or AtOp('+') Then
     Begin
     N := NewNode(nkUn);
@@ -234,7 +282,96 @@ Function TParser.ParseUnary: TXNode;
     Result := N;
     End
   Else
-    Result := ParsePrimary;
+    Result := ParsePostfix;
+  End;
+
+{ a primary followed by [i] [i, j] [i][j] }
+Function TParser.ParsePostfix: TXNode;
+  Var
+    N: TXNode;
+
+  Begin
+  Result := ParsePrimary;
+  While AtOp('[') Do
+    Begin
+    Inc(P);
+    N := NewNode(nkIndex);
+    N.L := Result;
+    Result := N;
+    Repeat
+      SetLength(N.Args, Length(N.Args) + 1);
+      N.Args[High(N.Args)] := ParseOr;
+      If AtOp(',') Then
+        Begin
+        Inc(P);
+        Continue;
+        End;
+      Break;
+    Until False;
+    If Not AtOp(']') Then
+      XError('syntax error: ] expected', 1);
+    Inc(P);
+    End;
+  If (AtOp('++') or AtOp('--')) and (Result.Kind in [nkName, nkIndex]) Then
+    Begin
+    N := NewNode(nkIncr);
+    N.Name := Cur.Text;
+    N.Field := 'POST';
+    N.L := Result;
+    Inc(P);
+    Result := N;
+    End;
+  End;
+
+(* an array literal or a code block *)
+Function TParser.ParseBraces: TXNode;
+  Var
+    N: TXNode;
+
+  Begin
+  Inc(P);                                          (* the opening brace *)
+  If AtOp('|') Then
+    Begin
+    N := NewNode(nkBlock);
+    Result := N;
+    Inc(P);
+    While Not AtOp('|') Do
+      Begin
+      If Cur.Kind <> tkIdent Then
+        XError('syntax error in code block', 1);
+      SetLength(N.Params, Length(N.Params) + 1);
+      N.Params[High(N.Params)] := Cur.Text;
+      Inc(P);
+      If AtOp(',') Then
+        Inc(P);
+      End;
+    Inc(P);
+    N.L := ParseAssign;
+    If Not AtOp('}') Then
+      XError('syntax error: } expected', 1);
+    Inc(P);
+    Exit;
+    End;
+  N := NewNode(nkArr);
+  Result := N;
+  If AtOp('}') Then
+    Begin
+    Inc(P);
+    Exit;
+    End;
+  Repeat
+    SetLength(N.Args, Length(N.Args) + 1);
+    N.Args[High(N.Args)] := ParseAssign;
+    If AtOp(',') Then
+      Begin
+      Inc(P);
+      Continue;
+      End;
+    Break;
+  Until False;
+  If Not AtOp('}') Then
+    XError('syntax error: } expected', 1);
+  Inc(P);
   End;
 
 Function TParser.ParsePrimary: TXNode;
@@ -303,7 +440,7 @@ Function TParser.ParsePrimary: TXNode;
               A.Lit := VNil;
               End
             Else
-              A := ParseOr;
+              A := ParseAssign;
             SetLength(N.Args, Length(N.Args) + 1);
             N.Args[High(N.Args)] := A;
             If AtOp(',') Then
@@ -362,7 +499,7 @@ Function TParser.ParsePrimary: TXNode;
       If T.Text = '(' Then
         Begin
         Inc(P);
-        N := ParseOr;
+        N := ParseAssign;
         If Not AtOp(')') Then
           XError('syntax error: ) expected', 1);
         Inc(P);
@@ -384,11 +521,14 @@ Function TParser.ParsePrimary: TXNode;
         Result := N;
         End
       Else
+        If T.Text = '{' Then
+          Result := ParseBraces
+        Else
         If T.Text = '@' Then
           Begin
           Inc(P);
           N := NewNode(nkRef);
-          N.L := ParsePrimary;
+          N.L := ParsePrimary();
           Result := N;
           End
         Else
@@ -404,6 +544,22 @@ Function TParser.ParsePrimary: TXNode;
   End;
 
 Function ParseExprAt(Const Toks: TTokens; Var P: Integer): TXNode;
+  Var
+    Pr: TParser;
+
+  Begin
+  Pr := TParser.Create;
+  Try
+    Pr.Toks := Toks;
+    Pr.P := P;
+    Result := Pr.ParseAssign;
+    P := Pr.P;
+  Finally
+    Pr.Free;
+  End;
+  End;
+
+Function ParseTargetAt(Const Toks: TTokens; Var P: Integer): TXNode;
   Var
     Pr: TParser;
 
@@ -472,6 +628,7 @@ Function ValEqual(Const A, B: TXVal; Exact: Boolean): Boolean;
       End;
     xkNum, xkDate: Result := A.N = B.N;
     xkLogic: Result := A.B = B.B;
+    xkArray, xkBlock: Result := A.Obj = B.Obj;
   Else
     Result := True;
   End;
@@ -620,8 +777,48 @@ Function EvalBin(Const Op: String; Const A, B: TXVal; Ctx: TXContext): TXVal;
                   XError('unknown operator ' + Op, 1);
   End;
 
+{ element Idx (1 based) of an array value }
+Function ArrayGet(Const Arr, Idx: TXVal): TXVal;
+  Begin
+  If Arr.Kind <> xkArray Then
+    XError('Bound error: array access', 1068);
+  If Idx.Kind <> xkNum Then
+    XError('Bound error: array access', 1068);
+  If (Round(Idx.N) < 1) or (Round(Idx.N) > Length(VArrayOf(Arr).Items)) Then
+    XError('Bound error: array access', 1132);
+  Result := VArrayOf(Arr).Items[Round(Idx.N) - 1];
+  End;
+
+{ store V in a variable or an array element }
+Procedure StoreTo(T: TXNode; Const V: TXVal; Ctx: TXContext);
+  Var
+    Arr: TXVal;
+    i, n: Integer;
+
+  Begin
+  If T.Kind = nkName Then
+    Begin
+    Ctx.SetName(T.Name, V);
+    Exit;
+    End;
+  Arr := Eval(T.L, Ctx);
+  For i := 0 to High(T.Args) Do
+    Begin
+    n := Round(Eval(T.Args[i], Ctx).N);
+    If Arr.Kind <> xkArray Then
+      XError('Bound error: array access', 1068);
+    If (n < 1) or (n > Length(VArrayOf(Arr).Items)) Then
+      XError('Bound error: array access', 1133);
+    If i = High(T.Args) Then
+      VArrayOf(Arr).Items[n - 1] := V
+    Else
+      Arr := VArrayOf(Arr).Items[n - 1];
+    End;
+  End;
+
 Function Eval(N: TXNode; Ctx: TXContext): TXVal;
   Var
+    Blk: TXBlock;
     A, B: TXVal;
     Args: Array of TXVal;
     i: Integer;
@@ -637,6 +834,50 @@ Function Eval(N: TXNode; Ctx: TXContext): TXVal;
         XError('Variable does not exist: ' + N.Name, 1003);
       End;
     nkRef: Result := Eval(N.L, Ctx);
+    nkArr:
+      Begin
+      Result := VArray(Length(N.Args));
+      For i := 0 to High(N.Args) Do
+        VArrayOf(Result).Items[i] := Eval(N.Args[i], Ctx);
+      End;
+    nkBlock:
+      Begin
+      Result := VNil;
+      Result.Kind := xkBlock;
+      Blk := TXBlock.Create;
+      Blk.Params := N.Params;
+      Blk.Body := N.L;
+      Result.Obj := Blk;
+      End;
+    nkAssign:
+      Begin
+      B := Eval(N.R, Ctx);
+      If N.Name <> ':=' Then
+        B := EvalBin(Copy(N.Name, 1, 1), Eval(N.L, Ctx), B, Ctx);
+      StoreTo(N.L, B, Ctx);
+      Result := B;
+      End;
+    nkIncr:
+      Begin
+      A := Eval(N.L, Ctx);
+      If A.Kind <> xkNum Then
+        XError('operator/operand type mismatch for ' + N.Name, 1);
+      If N.Name = '++' Then
+        B := VNum(A.N + 1, A.D)
+      Else
+        B := VNum(A.N - 1, A.D);
+      StoreTo(N.L, B, Ctx);
+      If N.Field = 'PRE' Then
+        Result := B
+      Else
+        Result := A;
+      End;
+    nkIndex:
+      Begin
+      Result := Eval(N.L, Ctx);
+      For i := 0 to High(N.Args) Do
+        Result := ArrayGet(Result, Eval(N.Args[i], Ctx));
+      End;
     nkAlias:
       Begin
       If N.AliasExpr <> Nil Then
@@ -753,8 +994,14 @@ Function Eval(N: TXNode; Ctx: TXContext): TXVal;
       For i := 0 to High(N.Args) Do
         Args[i] := Eval(N.Args[i], Ctx);
       R := VNil;
+      SetLength(Ctx.RefOut, 0);
       If Not Ctx.CallFunction(N.Name, Args, R) Then
         XError('Undefined function: ' + N.Name, 1001);
+      { arguments passed with @: the procedure's parameters go back to the variables }
+      For i := 0 to High(N.Args) Do
+        If (N.Args[i].Kind = nkRef) and (N.Args[i].L.Kind = nkName) and (i <= High(Ctx.RefOut)) Then
+          Ctx.SetName(N.Args[i].L.Name, Ctx.RefOut[i]);
+      SetLength(Ctx.RefOut, 0);
       Result := R;
       End;
   End;

@@ -10,12 +10,12 @@ Unit XBRun;
 
 Interface
 
-Uses SysUtils, Classes, XBVal, XBLex, XBExpr, XBFunc, XBData;
+Uses SysUtils, Classes, XBVal, XBLex, XBExpr, XBFunc, XBData, XBScr;
 
 Type
   TXStmtKind = (skNop, skAssign, skStore, skPrint, skIf, skElseIf, skElse, skEndIf, skWhile, skEndDo,
                 skLoop, skExit, skFor, skNext, skDoCase, skCase, skOtherwise, skEndCase, skReturn,
-                skParams, skDecl, skCallExpr, skDoProc, skCmd);
+                skParams, skDecl, skCallExpr, skDoProc, skCmd, skBegin, skRecover, skEndSeq, skBreak);
 
   TXScope = (scNone, scAll, scNext, scRest, scRecord);
 
@@ -46,7 +46,26 @@ Type
     Destructor Destroy; Override;
     End;
 
+  { one @ ... GET waiting for READ }
+  TGetItem = Class
+    Row, Col: Integer;
+    Target, Pic, Valid, When, Lo, Hi: TXNode;       { owned by the statement that made the GET }
+    Attr: Integer;                                    { -1: the unselected colour }
+    Kind: Char;                                       { C N D L }
+    Buf: String;                                      { what is on the screen }
+    Tpl: String;                                      { one placeholder or literal per position }
+    Flags: String;                                    { picture flags, upper case: R, !, Z ... }
+    Pos: Integer;
+    Fresh: Boolean;                                   { a number's first key clears it }
+    Changed: Boolean;
+    Dec, Width: Integer;
+    OldVal: TXVal;
+    End;
+
   EXQuit = Class(Exception);
+  EXBreak = Class(Exception)
+    Val: TXVal;
+    End;
 
   TXInterp = Class(TXContext)
     Procs: TStringList;              { name -> TXProc }
@@ -62,6 +81,19 @@ Type
     ExitCode: Integer;
     HaltOnError: Boolean;
     LastErr: String;
+    ErrCode, ErrLine: Integer;
+    ErrProc: String;
+    ErrorCmd: String;                { ON ERROR command, '' for none }
+    InErrorCmd: Boolean;
+    Scr: TXScreen;                   { the text screen, Nil until a screen command is used }
+    Gets: TList;                     { TGetItem: the GETs of the next READ }
+    ReadUpdated: Boolean;
+    ReadVarName: String;
+    MessageRow: Integer;
+    Confirm: Boolean;
+    InsertMode: Boolean;
+    Prompts: TList;                  { TGetItem: the @ PROMPTs of the next MENU TO }
+    ReadValTmp: TXVal;
     Echo: Boolean;
     DefaultDir: String;
     SearchPath: String;
@@ -76,6 +108,7 @@ Type
     VVal: Array of TXVal;
     VPrev: Array of Integer;
     VLevel: Array of Integer;
+    VDead: Array of Boolean;
     VCount: Integer;
     VTop: TStringList;
     Constructor Create;
@@ -92,8 +125,12 @@ Type
     Function LookupName(Const Nm: String; Out V: TXVal): Boolean; Override;
     Function LookupAlias(Const Alias, Fld: String; Out V: TXVal): Boolean; Override;
     Function CallFunction(Const Nm: String; Var Args: Array of TXVal; Out R: TXVal): Boolean; Override;
+    Function RunBlock(B: TXBlock; Var Args: Array of TXVal): TXVal; Override;
+    Procedure SetName(Const Nm: String; Const V: TXVal); Override;
     { output }
     Procedure PutText(Const S: AnsiString);
+    Procedure CloseScreen;                        { at the end: leave the terminal, or print the grid when there was none }
+    Function Screen: TXScreen;                    { makes it on first use }
     Procedure NewLine;
     { variables }
     Procedure SetVar(Const Nm: String; Const V: TXVal);
@@ -102,6 +139,8 @@ Type
     Private
     Function FindVar(Const Nm: String): Integer;
     Procedure ReleaseLevel(L: Integer);
+    Procedure ReleaseVar(Const Nm: String);
+    Procedure ReleaseAll(Const Mask: String; Except_: Boolean; All: Boolean);
     Function Cur: TArea;
     Function AreaFor(Const Alias: String): TArea;
     Procedure ExecStmt(S: TXStmt);
@@ -109,7 +148,28 @@ Type
     Function EvalN(N: TXNode): TXVal;
     Function EvalStr(N: TXNode): String;
     Function EvalCond(N: TXNode): Boolean;
+    Procedure CopyTo(S: TXStmt);
+    Procedure CopyFile_(S: TXStmt);
+    Procedure AppendFromFile(S: TXStmt);
+    Procedure SortTo(S: TXStmt);
+    Procedure TotalTo(S: TXStmt);
+    Procedure BrowseCmd(S: TXStmt);
+    Procedure EditCmd(S: TXStmt);
+    Procedure ExecAt(S: TXStmt);
+    Procedure DoRead(Save: Boolean);
+    Procedure DoMenu(Const VarName: String);
+    Function ScrFunc(Const Nm: String; Var A: Array of TXVal; Out R: TXVal): Boolean;
+    Function ScrReadLine(Const Def: String): String;
+    Function AChoice(T, L, B, R: Integer; Items: TXArray; Sel: TXArray; Initial: Integer): Integer;
+    Procedure WriteTarget(N: TXNode; Const V: TXVal);
+    Procedure GetLoad(G: TGetItem);
+    Procedure GetShow(G: TGetItem; Current: Boolean);
+    Function GetKeyHandle(G: TGetItem; K: Integer): Integer;
+    Function GetFinish(G: TGetItem): Boolean;
+    Procedure ClearGets;
     Procedure DoAssign(S: TXStmt);
+    Function DimArray(N: TXNode): TXVal;
+    Procedure SetElement(Target: TXNode; Const V: TXVal);
     Procedure StoreField(A: TArea; k: Integer; Const V: TXVal);
     Procedure ExecSet(S: TXStmt);
     Function TryLoadProc(Const Nm: String): TXProc;
@@ -120,11 +180,14 @@ Function IsDigits(Const S: String): Boolean;
 
 Implementation
 
-Uses MKExpr, MKIdxAbs, MKIdxOpn, MKFile, MKDBF;
+Uses MKExpr, MKIdxAbs, MKIdxOpn, MKFile, MKDBF, XBTerm, XBPict;
 
 {$I xbparse.inc}
 {$I xbexec.inc}
 {$I xbcmds.inc}
 {$I xbcmds2.inc}
+{$I xbcopy.inc}
+{$I xbscreen.inc}
+{$I xbbrowse.inc}
 
 End.

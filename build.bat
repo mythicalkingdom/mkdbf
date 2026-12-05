@@ -25,6 +25,8 @@ for %%P in (dumpdbf testndx testmdx testdbf testcdx testntx testnsx testabs test
   fpc -B -vewn -Fusrc -Fisrc -FUbuild -FEbuild tests\%%P.pas
   if errorlevel 1 exit /b 1
 )
+fpc -B -vewn -Fusrc -Fisrc -Fuxbase -FUbuild -FEbuild xbase\xb.pas
+if errorlevel 1 exit /b 1
 :built
 if /i not "%1"=="test" exit /b 0
 if not exist private-samples (
@@ -73,6 +75,23 @@ call :scratch
 pushd "!SCR!"
 "%ROOT%build\testabs.exe" || goto :failed
 "%ROOT%build\testsort.exe" || goto :failed
+popd
+call :unscratch
+
+rem the xBase interpreter: each program in tests\xbase against its expected output (line ends ignored)
+call :scratch
+pushd "!SCR!"
+for %%T in ("%ROOT%tests\xbase\*.out") do (
+  copy /y "%ROOT%tests\xbase\*.dbf" . >nul
+  copy /y "%ROOT%tests\xbase\%%~nT.prg" . >nul
+  "%ROOT%build\xb.exe" %%~nT.prg > %%~nT.got 2>&1
+  powershell -NoProfile -Command "if ((Get-Content '%%~nT.got' -Raw).Replace([string][char]13,'') -ceq (Get-Content '%%T' -Raw).Replace([string][char]13,'')) { exit 0 } else { exit 1 }"
+  if errorlevel 1 (
+    echo xb %%~nT.prg: output differs from %%T
+    goto :failed
+  )
+  echo xb %%~nT.prg: ok
+)
 popd
 call :unscratch
 

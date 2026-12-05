@@ -11,7 +11,17 @@ Unit XBVal;
 Interface
 
 Type
-  TXKind = (xkNil, xkChar, xkNum, xkDate, xkLogic);
+  TXKind = (xkNil, xkChar, xkNum, xkDate, xkLogic, xkArray, xkBlock);
+
+  { arrays and code blocks are shared by reference, counted by the interface }
+  IXObj = Interface
+    ['{6A1F0C3E-5B7D-4E21-9C33-1D2E4F5A6B7C}']
+    Function Instance: TObject;
+    End;
+
+  TXObj = Class(TInterfacedObject, IXObj)
+    Function Instance: TObject;
+    End;
 
   TXVal = Record
     Kind: TXKind;
@@ -20,6 +30,11 @@ Type
     W: Integer;                      { width of a number, 0 = the default for its value }
     D: Integer;                      { decimals of a number }
     B: Boolean;                      { logical }
+    Obj: IXObj;                      { array or code block }
+    End;
+
+  TXArray = Class(TXObj)
+    Items: Array of TXVal;
     End;
 
   { the SET environment the values depend on }
@@ -44,6 +59,8 @@ Function VNumW(N: Double; W, D: Integer): TXVal;
 Function VInt(N: Int64): TXVal;
 Function VDate(JD: Int64): TXVal;
 Function VLogic(B: Boolean): TXVal;
+Function VArray(N: Integer): TXVal;                  { new array of N NIL elements }
+Function VArrayOf(Const A: TXVal): TXArray;          { the array of a value; error when it is not one }
 
 Function KindChar(Const V: TXVal): Char;             { 'C' 'N' 'D' 'L' 'U' }
 Function RoundHalfUp(X: Double; D: Integer): Double;     { half away from zero }
@@ -72,6 +89,33 @@ Function TextToNum(Const S: AnsiString; Var W, D: Integer): Double;   { VAL() }
 Implementation
 
 Uses SysUtils, Math;
+
+Function TXObj.Instance: TObject;
+  Begin
+  Result := Self;
+  End;
+
+Function VArray(N: Integer): TXVal;
+  Var
+    A: TXArray;
+    i: Integer;
+
+  Begin
+  Result := VNil;
+  A := TXArray.Create;
+  SetLength(A.Items, N);
+  For i := 0 to N - 1 Do
+    A.Items[i] := VNil;
+  Result.Kind := xkArray;
+  Result.Obj := A;
+  End;
+
+Function VArrayOf(Const A: TXVal): TXArray;
+  Begin
+  If (A.Kind <> xkArray) or (A.Obj = Nil) Then
+    Raise Exception.Create('array expected');
+  Result := TXArray(A.Obj.Instance);
+  End;
 
 Function VNil: TXVal;
   Begin
@@ -126,6 +170,8 @@ Function KindChar(Const V: TXVal): Char;
     xkNum: Result := 'N';
     xkDate: Result := 'D';
     xkLogic: Result := 'L';
+    xkArray: Result := 'A';
+    xkBlock: Result := 'B';
   Else
     Result := 'U';
   End;
