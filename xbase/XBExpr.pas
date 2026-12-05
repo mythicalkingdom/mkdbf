@@ -17,7 +17,7 @@ Type
     Code: Integer;
     End;
 
-  TXNodeKind = (nkLit, nkName, nkAlias, nkCall, nkBin, nkUn, nkMacro, nkRef, nkArr, nkBlock, nkIndex, nkAssign, nkIncr, nkMsg);
+  TXNodeKind = (nkLit, nkName, nkAlias, nkCall, nkBin, nkUn, nkMacro, nkRef, nkArr, nkBlock, nkIndex, nkAssign, nkIncr, nkMsg, nkSeq);
 
   TXNode = Class
     Kind: TXNodeKind;
@@ -343,7 +343,7 @@ Function TParser.ParsePostfix: TXNode;
 (* an array literal or a code block *)
 Function TParser.ParseBraces: TXNode;
   Var
-    N: TXNode;
+    N, Seq: TXNode;
 
   Begin
   Inc(P);                                          (* the opening brace *)
@@ -364,6 +364,14 @@ Function TParser.ParseBraces: TXNode;
       End;
     Inc(P);
     N.L := ParseAssign;
+    While AtOp(',') Do                             (* {|x| a, b} : all are worked out, the last is the value *)
+      Begin
+      Inc(P);
+      Seq := NewNode(nkSeq);
+      Seq.L := N.L;
+      Seq.R := ParseAssign;
+      N.L := Seq;
+      End;
     If Not AtOp('}') Then
       XError('syntax error: } expected', 1);
     Inc(P);
@@ -907,6 +915,11 @@ Function Eval(N: TXNode; Ctx: TXContext): TXVal;
       Blk.Origin := Ctx.Activation;
       CaptureNames(N.L, N.Params, Blk, Ctx);
       Result.Obj := Blk;
+      End;
+    nkSeq:
+      Begin
+      Eval(N.L, Ctx);
+      Result := Eval(N.R, Ctx);
       End;
     nkMsg:
       Begin

@@ -739,6 +739,13 @@ Function TXInterp.CallFunction(Const Nm: String; Var Args: Array of TXVal; Out R
     Result := True;
     Exit;
     End;
+  If LibFunc(Nm, Args, R) Then
+    Begin
+    If Nm <> 'FREAD' Then
+      SetLength(RefOut, 0);
+    Result := True;
+    Exit;
+    End;
   P := FindProc(Nm);
   If P = Nil Then
     P := TryLoadProc(Nm);

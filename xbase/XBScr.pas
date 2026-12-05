@@ -27,6 +27,7 @@ Type
     CursorOn: Boolean;
     Keys: Array of Integer;          { the typeahead: KEYBOARD puts keys here }
     LastKey: Integer;
+    KeyHook: Function(K: Integer): Boolean Of Object;      { SETKEY handlers: True when the key was used up }
     Constructor Create(AReal: Boolean);
     Destructor Destroy; Override;
     Procedure SetColor(Const S: String);
@@ -43,7 +44,8 @@ Type
     Procedure Flush;                                                    { draw what changed }
     Procedure PutKeys(Const S: AnsiString);
     Procedure PutKey(K: Integer);
-    Function Key(WaitMs: Integer): Integer;                            { 0 when none; -1 waits for ever }
+    Function Key(WaitMs: Integer): Integer;
+    Function KeyRaw(WaitMs: Integer): Integer;                            { 0 when none; -1 waits for ever }
     Function Dump: AnsiString;                                          { the rows as text, trailing blanks and empty rows cut }
     Procedure Close;
     Private
@@ -487,6 +489,13 @@ Procedure TXScreen.PutKeys(Const S: AnsiString);
   End;
 
 Function TXScreen.Key(WaitMs: Integer): Integer;
+  Begin
+  Result := KeyRaw(WaitMs);
+  While (Result <> 0) and Assigned(KeyHook) and KeyHook(Result) Do
+    Result := KeyRaw(WaitMs);
+  End;
+
+Function TXScreen.KeyRaw(WaitMs: Integer): Integer;
   Var
     i: Integer;
 

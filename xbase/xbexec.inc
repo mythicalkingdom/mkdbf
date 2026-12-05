@@ -60,6 +60,8 @@ Destructor TXInterp.Destroy;
   For i := 0 to FileStatics.Count - 1 Do
     TXStatics(FileStatics[i]).Free;
   FileStatics.Free;
+  For i := 0 to 63 Do
+    FileH[i].Free;
   PreDefs.Free;
   VTop.Free;
   PubNames.Free;

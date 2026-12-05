@@ -85,6 +85,11 @@ Type
     PreDefs: TPreDefs;                        { #define names, kept from file to file }
     FileStatics: TList;                       { the STATIC stores of the files, owned here }
     Areas: Array[1..250] of TArea;
+    FileH: Array[0..63] of TFileStream;       { FOPEN / FCREATE handles }
+    FErr: Integer;
+    KeyKeys: Array of Integer;                { SETKEY: the key and its block }
+    KeyBlocks: Array of TXVal;
+    InKeyHandler: Boolean;
     ActSerial: Int64;                         { numbers the procedure calls }
     ActStack: Array[0..201] of Int64;         { the call running at each level }
     RelOn: Array[1..250] of Boolean;          { SET RELATION: the child area has a parent }
@@ -176,6 +181,10 @@ Type
     Procedure SyncRel(A: TArea);
     Procedure SetRelation(S: TXStmt);
     Function SkipChild(Parent: TArea): Boolean;
+    Function LibFunc(Const Nm: String; Var A: Array of TXVal; Out R: TXVal): Boolean;
+    Function RunBlockV(Const B: TXVal): TXVal;
+    Function KeyHandler(K: Integer): Boolean;
+    Function AlertBox(Var A: Array of TXVal): Integer;
     Function MakeErrObj(E: EXError): TXVal;
     Procedure ClearRelations(Parent: Integer);
     Function AreaFor(Const Alias: String): TArea;
@@ -234,5 +243,6 @@ Uses MKExpr, MKIdxAbs, MKIdxOpn, MKFile, MKDBF, XBTerm, XBPict;
 {$I xbbrowse.inc}
 {$I xbmem.inc}
 {$I xbjoin.inc}
+{$I xblib.inc}
 
 End.

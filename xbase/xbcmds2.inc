@@ -655,6 +655,8 @@ Procedure TXInterp.ExecCmd(S: TXStmt);
     Finally
       Dispose(Ix, Done);
     End;
+    If (S.ExtraE = Nil) and (Pos(' ADDITIVE ', S.Opts) = 0) Then
+      A.ClearIndexes;                        { INDEX ON ... TO closes the other index files }
     Err := A.AddIndexFile(F);
     If Err <> '' Then
       XError(Err, 1);

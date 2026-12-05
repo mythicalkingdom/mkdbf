@@ -9,6 +9,7 @@ Function TXInterp.Screen: TXScreen;
   Begin
   If Scr = Nil Then
     Scr := TXScreen.Create(TermIsTty and (GetEnvironmentVariable('XB_VIRTUAL') = ''));
+    Scr.KeyHook := @KeyHandler;
   Result := Scr;
   End;
 
@@ -921,6 +922,88 @@ Function TXInterp.ScrReadLine(Const Def: String): String;
 
 { ---------------- functions ---------------- }
 
+{ ALERT(message, options): a box in the middle of the screen; the number of the option chosen, 0 for Esc }
+Function TXInterp.AlertBox(Var A: Array of TXVal): Integer;
+  Var
+    Lines, Opts: TStringList;
+    i, w, ow, top, left, r, c, Sel, K: Integer;
+    Msg: String;
+    Saved: AnsiString;
+    Attr, Hi: Byte;
+
+  Begin
+  Screen;
+  Lines := TStringList.Create;
+  Opts := TStringList.Create;
+  Try
+    If Length(A) > 0 Then
+      Msg := ValToText(A[0])
+    Else
+      Msg := '';
+    While Pos(';', Msg) > 0 Do
+      Begin
+      Lines.Add(Copy(Msg, 1, Pos(';', Msg) - 1));
+      Msg := Copy(Msg, Pos(';', Msg) + 1, Length(Msg));
+      End;
+    Lines.Add(Msg);
+    If (Length(A) > 1) and (A[1].Kind = xkArray) Then
+      For i := 0 to High(VArrayOf(A[1]).Items) Do
+        Opts.Add(ValToText(VArrayOf(A[1]).Items[i]))
+    Else
+      Opts.Add('Ok');
+    w := 0;
+    For i := 0 to Lines.Count - 1 Do
+      If Length(Lines[i]) > w Then w := Length(Lines[i]);
+    ow := 0;
+    For i := 0 to Opts.Count - 1 Do
+      Inc(ow, Length(Opts[i]) + 4);
+    If ow > w Then w := ow;
+    Inc(w, 4);
+    top := (Scr.Rows - (Lines.Count + 4)) div 2;
+    left := (Scr.Cols - w) div 2;
+    If top < 0 Then top := 0;
+    If left < 0 Then left := 0;
+    Saved := Scr.Save(top, left, top + Lines.Count + 3, left + w - 1);
+    Attr := Scr.Colors[0];
+    Hi := Scr.Colors[1];
+    For r := top to top + Lines.Count + 3 Do
+      Scr.Put(r, left, StringOfChar(' ', w), Attr);
+    DrawBox(Scr, top, left, top + Lines.Count + 3, left + w - 1, CBoxS, Attr);
+    For i := 0 to Lines.Count - 1 Do
+      Scr.Put(top + 1 + i, left + (w - Length(Lines[i])) div 2, Lines[i], Attr);
+    Sel := 1;
+    Repeat
+      c := left + (w - ow) div 2 + 1;
+      For i := 0 to Opts.Count - 1 Do
+        Begin
+        If i + 1 = Sel Then Scr.Put(top + Lines.Count + 2, c, ' ' + Opts[i] + ' ', Hi)
+        Else Scr.Put(top + Lines.Count + 2, c, ' ' + Opts[i] + ' ', Attr);
+        Inc(c, Length(Opts[i]) + 4);
+        End;
+      K := Scr.Key(-1);
+      Case K Of
+        27: Begin Sel := 0; Break; End;
+        13: Break;
+        4, 9: If Sel < Opts.Count Then Inc(Sel) Else Sel := 1;
+        19, 271: If Sel > 1 Then Dec(Sel) Else Sel := Opts.Count;
+      Else
+        For i := 0 to Opts.Count - 1 Do
+          If (K >= 32) and (K < 256) and (Opts[i] <> '') and (UpCase(Chr(K)) = UpCase(Opts[i][1])) Then
+            Begin
+            Sel := i + 1;
+            K := 13;
+            End;
+        If K = 13 Then Break;
+      End;
+    Until False;
+    Scr.Restore(top, left, top + Lines.Count + 3, left + w - 1, Saved);
+    Result := Sel;
+  Finally
+    Lines.Free;
+    Opts.Free;
+  End;
+  End;
+
 Function TXInterp.ScrFunc(Const Nm: String; Var A: Array of TXVal; Out R: TXVal): Boolean;
   Var
     i, n: Integer;
@@ -1051,6 +1134,10 @@ Function TXInterp.ScrFunc(Const Nm: String; Var A: Array of TXVal; Out R: TXVal)
     R := VLogic(ReadUpdated)
   Else If Nm = 'READVAR' Then
     R := VChar(ReadVarName)
+  Else If Nm = 'ALERT' Then
+    Begin
+    R := VInt(AlertBox(A));
+    End
   Else If Nm = 'ACHOICE' Then
     Begin
     Items := NeedArr(Nm, A, 4);

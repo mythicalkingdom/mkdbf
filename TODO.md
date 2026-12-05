@@ -104,6 +104,9 @@ Roughly in the order we mean to do them.
   tables); Harbour's own `JOIN` keeps only fields of the current table, so the test uses those. `SAVE` also saves `LOCAL`s (xb has no lexical scope).
 - [x] `ErrorBlock()`, `BREAK()`, error objects (`oErr:description`, `:operation`, `:genCode`, `:subCode`, `:severity`, `:filename`, `:osCode`, `:canDefault` ...) for `RECOVER USING`; `obj:member` reads (an object value type `O`).
 - [x] Lexical `LOCAL` (a callee no longer sees the caller's locals; blocks reach the locals of the call that made them; `TYPE()` ignores locals), `DO ... WITH` by reference, `obj:member :=` / `++`.
+- [x] Function library (phase 4, Harbour-checked): `DbAppend` `DbDelete` `DbRecall` `DbSeek` `DbUseArea` `DbCloseArea` `DbSelectArea` `DbSetOrder` `DbSetFilter` `DbFilter` `DbEval` `DbCreateIndex` `OrdCreate` `OrdName` `OrdKey` `OrdSetFocus` `OrdKeyCount`
+  `AFields` and friends, `FOpen` `FCreate` `FRead` `FWrite` `FSeek` `FClose` `FError`, `Directory` `ADir`, `Secs` `TString` `AmPm` `ElapTime`, `Soundex`, `Descend`, `Bin2I` ..., `MLCount` / `MemoLine`,
+  `{|| a, b}` blocks, `INDEX ON ... TO` closing the other index files; `SetKey` and `Alert` (screen, not Harbour-checked).
 - [ ] Method calls, `Error():New()`, `Eval(ErrorBlock(), oErr)` as a default handler, macros (`&x`) and locals. (Harbour 3.0 has no `TRY/CATCH` either.)
 - [ ] Clipper parts: more of its functions (`DBF*` family, `AFIELDS`, `HB_*`), `#command` / `#translate`, `SET KEY`.
 - [ ] Check `LIST` / `DISPLAY` layout and number display in `?` against dBase itself (Harbour's differ in places).
