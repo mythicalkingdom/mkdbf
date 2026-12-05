@@ -1,0 +1,28 @@
+ W  in <dir>
+
+  NAME        Ojun 4        text, up to 12 characters
+  DEPT        ENG  text, up to 3 characters
+  SALARY        6747.20  number, 2 decimals
+  AGE          52  whole number
+  HIRED       05/19/2016  date, like 02/03/2001
+  ACTIVE      T  T or F (yes or no)
+  REL1.TITLE  Engineering           text, up to 20 characters
+  REL1.BOSS   CZed        text, up to 10 characters
+
+
+
+
+
+
+
+
+
+
+
+
+
+ W   Record 4 of 40   [Form]
+ F1 Help  F2 Table  F3 Goto  F4 Find  F5 Add  F6 Del  F7 Sort  F9 Filter
+--
+
+CZed      

@@ -353,6 +353,10 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
   Procedure Browse(Const Path: String);
     Var
       Wid: Array of Integer;
+      NOwn, NRel: Integer;
+      XArea: Array of TArea;
+      XFld: Array of Integer;
+      XName: Array of String;
       Recs: Array of LongInt;
       TopRec, CurRec: LongInt;
       CurRow, ColIdx, FirstCol, H, nVis, FormTop: Integer;
@@ -449,6 +453,83 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         HotBar(S, S.Rows - 1, ['F1 Help', 'F2 Form', 'F3 Goto', 'F4 Find', 'F5 Add', 'F6 Del', 'F7 Sort', 'F9 Filter', 'F10 Menu']);
       End;
 
+    { ---- the columns: the fields of the table, then fields of related tables ---- }
+    Function CCount: Integer;
+      Begin
+      Result := NOwn + Length(XArea);
+      End;
+
+    Function CArea(k: Integer): TArea;
+      Begin
+      If k <= NOwn Then Result := A Else Result := XArea[k - NOwn - 1];
+      End;
+
+    Function CFld(k: Integer): Integer;
+      Begin
+      If k <= NOwn Then Result := k Else Result := XFld[k - NOwn - 1];
+      End;
+
+    Function CName(k: Integer): String;
+      Begin
+      If k <= NOwn Then
+        Result := UpperCase(A.FieldNameOf(k))
+      Else
+        Result := XName[k - NOwn - 1];
+      End;
+
+    Function CType(k: Integer): Char;
+      Begin
+      Result := CArea(k).FieldType(CFld(k));
+      End;
+
+    { the related record for the record the table stands on; False when nothing matches }
+    Function Linked(k: Integer): Boolean;
+      Var
+        Ar: TArea;
+
+      Begin
+      Result := True;
+      If k <= NOwn Then Exit;
+      Ar := CArea(k);
+      SyncRel(Ar);
+      Result := Ar.Used and Not Ar.Eof;
+      End;
+
+    Function CCell(k: Integer): String;
+      Begin
+      If Linked(k) Then
+        Result := CellText(CArea(k), CFld(k))
+      Else
+        Result := '';
+      End;
+
+    Function CMemo(k: Integer): String;
+      Begin
+      If Linked(k) Then
+        Result := CArea(k).MemoText(CFld(k))
+      Else
+        Result := '';
+      End;
+
+    Function CWidth(k: Integer): Integer;
+      Begin
+      Result := CArea(k).FieldLen(CFld(k));
+      If CType(k) in ['M', 'G', 'P'] Then Result := 6;
+      If CType(k) = 'D' Then Result := 10;
+      If Length(CName(k)) > Result Then Result := Length(CName(k));
+      If Result > 30 Then Result := 30;
+      End;
+
+    Procedure SetupCols;
+      Var
+        q: Integer;
+
+      Begin
+      SetLength(Wid, CCount);
+      For q := 1 to CCount Do
+        Wid[q - 1] := CWidth(q);
+      End;
+
     Procedure DrawGrid;
       Var
         row, j, cx: Integer;
@@ -473,7 +554,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       For j := FirstCol to FirstCol + nVis - 1 Do
         Begin
         If j = ColIdx Then Att := AttrHead or $20 Else Att := AttrHead;
-        PutPad(S, 1, CellX(j), Wid[j], UpperCase(A.FieldNameOf(j + 1)), Att);
+        PutPad(S, 1, CellX(j), Wid[j], CName(j + 1), Att);
         End;
       For row := 0 to H - 1 Do
         Begin
@@ -484,12 +565,12 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
           S.Put(row + 2, 1, '*', AttrBody);
         For j := FirstCol to FirstCol + nVis - 1 Do
           Begin
-          T := CellText(A, j + 1);
+          T := CCell(j + 1);
           If (Recs[row] = CurRec) and (j = ColIdx) Then Att := AttrSel
           Else If Recs[row] = CurRec Then Att := AttrSel and $F0 or $0F
           Else Att := AttrBody;
           If (Recs[row] = CurRec) and (j <> ColIdx) Then Att := $1B;
-          If A.FieldType(j + 1) in ['N', 'F'] Then
+          If CType(j + 1) in ['N', 'F'] Then
             PutPadLeft(S, row + 2, CellX(j), Wid[j], T, Att)
           Else
             PutPad(S, row + 2, CellX(j), Wid[j], T, Att);
@@ -509,10 +590,15 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Begin
       Result := 0;
       A.GoRec(CurRec);
-      Txt := A.MemoText(k);
-      If MemoEdit(S, 'Memo ' + UpperCase(A.FieldNameOf(k)) + '  (record ' + IntToStr(CurRec) + ')', Txt) Then
+      If Not Linked(k) Then
+        Begin
+        Msg := 'No matching record in the related table';
+        Exit;
+        End;
+      Txt := CArea(k).MemoText(CFld(k));
+      If MemoEdit(S, 'Memo ' + CName(k) + '  (record ' + IntToStr(CurRec) + ')', Txt) Then
         Try
-          StoreField(A, k, VChar(Txt));
+          StoreField(CArea(k), CFld(k), VChar(Txt));
           Msg := 'The memo was saved';
           Result := KEnter;
         Except
@@ -530,29 +616,34 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
 
       Begin
       Result := 0;
-      If (CurRec <> 0) and (A.FieldType(k) = 'M') Then
+      If (CurRec <> 0) and (CType(k) = 'M') Then
         Begin
         If (First = 0) or (First = -1) Then
           Result := EditMemo(k);
         Exit;
         End;
-      If (CurRec = 0) or (A.FieldType(k) in ['G', 'P', 'B', '0']) Then
+      If (CurRec = 0) or (CType(k) in ['G', 'P', 'B', '0']) Then
         Exit;
       A.GoRec(CurRec);
-      Txt := EditText(A, k);
+      If Not Linked(k) Then
+        Begin
+        Msg := 'No matching record in the related table';
+        Exit;
+        End;
+      Txt := EditText(CArea(k), CFld(k));
       Repeat
         If Not LineEdit(S, R, C, W, Txt, First, EndK) Then
           Begin
           Result := 0;
           Exit;
           End;
-        If ParseEdit(A, k, Txt, V, Err) Then
+        If ParseEdit(CArea(k), CFld(k), Txt, V, Err) Then
           Break;
         Notice(S, Err, True);
         First := 0;
       Until False;
       Try
-        StoreField(A, k, V);
+        StoreField(CArea(k), CFld(k), V);
         Result := EndK;
         If Result = 0 Then Result := KEnter;
       Except
@@ -1349,7 +1440,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         L.Add('Ctrl-P          print or save the records shown');
         L.Add('Mouse           click a cell to go there, click it again to change it,');
         L.Add('                click a key on the bottom line, the wheel scrolls');
-        L.Add('F10 menu        also: change the fields of the table, colours');
+        L.Add('F10 menu        also: fields from a related table (shown to the right,');
+        L.Add('                and changeable), change the fields of the table, colours');
         L.Add('F6              mark the record deleted / bring it back');
         L.Add('F10             menu');
         L.Add('Esc             stop changing, or go back to the table list');
@@ -1357,6 +1449,182 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Finally
         L.Free;
       End;
+      End;
+
+    { ---- fields from related tables ---- }
+    Procedure Unrelate;
+      Var
+        q, n: Integer;
+        Ar: TArea;
+
+      Begin
+      n := A.Num;
+      For q := 0 to High(XArea) Do
+        Begin
+        Ar := XArea[q];
+        If Ar.Used Then
+          Begin
+          ExecLine('SELECT ' + IntToStr(Ar.Num));
+          ExecLine('USE');
+          End;
+        End;
+      ExecLine('SELECT ' + IntToStr(n));
+      ExecLine('SET RELATION TO');
+      SetLength(XArea, 0);
+      SetLength(XFld, 0);
+      SetLength(XName, 0);
+      A := Cur;
+      SetupCols;
+      FirstCol := 0;
+      If ColIdx > CCount - 1 Then ColIdx := CCount - 1;
+      End;
+
+    Procedure Relate;
+      Var
+        Files, L: TStringList;
+        SR: TSearchRec;
+        Sel, PK, CK, j, n, Added: Integer;
+        Child, Al, Nd: String;
+        C: TArea;
+        Done_: Boolean;
+
+      Procedure Abandon;
+        Begin
+        If (C <> Nil) and C.Used Then
+          Begin
+          ExecLine('SELECT ' + IntToStr(C.Num));
+          ExecLine('USE');
+          End;
+        ExecLine('SELECT ' + IntToStr(n));
+        A := Cur;
+        End;
+
+      Begin
+      If CurRec = 0 Then Exit;
+      n := A.Num;
+      C := Nil;
+      Files := TStringList.Create;
+      Try
+        If FindFirst(IncludeTrailingPathDelimiter(Dir) + '*.dbf', faAnyFile, SR) = 0 Then
+          Repeat
+            If Not SameText(IncludeTrailingPathDelimiter(Dir) + SR.Name, Path) Then
+              Files.Add(SR.Name);
+          Until FindNext(SR) <> 0;
+        FindClose(SR);
+        Files.Sort;
+        If Files.Count = 0 Then
+          Begin
+          Notice(S, 'There is no other table in this folder', False);
+          Exit;
+          End;
+        Sel := PickList(S, 'Show fields from which table?', Files, 0);
+        If Sel < 0 Then Exit;
+        Child := IncludeTrailingPathDelimiter(Dir) + Files[Sel];
+      Finally
+        Files.Free;
+      End;
+      L := TStringList.Create;
+      Try
+        For j := 1 to NOwn Do
+          L.Add(UpperCase(A.FieldNameOf(j)));
+        PK := PickList(S, 'Which field of ' + TableName + ' points to it?', L, ColIdx);
+      Finally
+        L.Free;
+      End;
+      If PK < 0 Then Exit;
+      Inc(PK);
+      If A.FieldType(PK) in ['M', 'G', 'P', 'B', '0'] Then
+        Begin
+        Notice(S, 'A field of that kind cannot link tables', True);
+        Exit;
+        End;
+      Inc(NRel);
+      Al := 'REL' + IntToStr(NRel);
+      Try
+        ExecLine('SELECT 0');
+        ExecLine('USE "' + Child + '" ALIAS ' + Al);
+        C := Cur;
+      Except
+        On E: Exception Do
+          Begin
+          Notice(S, E.Message, True);
+          ExecLine('SELECT ' + IntToStr(n));
+          A := Cur;
+          Exit;
+          End;
+      End;
+      L := TStringList.Create;
+      Try
+        For j := 1 to C.FieldCount Do
+          L.Add(UpperCase(C.FieldNameOf(j)));
+        CK := PickList(S, 'It matches which field of ' + UpperCase(ChangeFileExt(ExtractFileName(Child), '')) + '?', L, 0);
+      Finally
+        L.Free;
+      End;
+      If CK < 0 Then Begin Abandon; Exit; End;
+      Inc(CK);
+      If C.FieldType(CK) <> A.FieldType(PK) Then
+        Begin
+        Notice(S, 'The two fields are not the same kind of data', True);
+        Abandon;
+        Exit;
+        End;
+      Nd := ChangeFileExt(Child, '') + '_' + LowerCase(C.FieldNameOf(CK)) + '_rel.ndx';
+      Try
+        ExecLine('INDEX ON ' + UpperCase(C.FieldNameOf(CK)) + ' TO "' + Nd + '"');
+        ExecLine('SELECT ' + IntToStr(n));
+        ExecLine('SET RELATION TO ' + UpperCase(A.FieldNameOf(PK)) + ' INTO ' + Al + ' ADDITIVE');
+      Except
+        On E: Exception Do
+          Begin
+          Notice(S, E.Message, True);
+          Abandon;
+          Exit;
+          End;
+      End;
+      A := Cur;
+      Added := 0;
+      Repeat
+        L := TStringList.Create;
+        Try
+          L.Add('(all the other fields)');
+          For j := 1 to C.FieldCount Do
+            If j <> CK Then
+              L.Add(UpperCase(C.FieldNameOf(j)));
+          Sel := PickList(S, 'Show which field? (Esc when done)', L, 0);
+        Finally
+          L.Free;
+        End;
+        If Sel < 0 Then Break;
+        { Sel counts the "all" line first, then the fields without the key }
+        n := 0;
+        For j := 1 to C.FieldCount Do
+          Begin
+          If j = CK Then Continue;
+          Inc(n);
+          If (Sel = 0) or (Sel = n) Then
+            Begin
+            SetLength(XArea, Length(XArea) + 1);
+            SetLength(XFld, Length(XFld) + 1);
+            SetLength(XName, Length(XName) + 1);
+            XArea[High(XArea)] := C;
+            XFld[High(XFld)] := j;
+            XName[High(XName)] := Al + '.' + UpperCase(C.FieldNameOf(j));
+            Inc(Added);
+            End;
+          End;
+        n := A.Num;
+        Done_ := Sel = 0;
+      Until Done_ or (Added >= 12);
+      If Added = 0 Then
+        Begin
+        ExecLine('SELECT ' + IntToStr(A.Num));
+        ExecLine('SET RELATION TO');
+        Abandon;
+        Exit;
+        End;
+      SetupCols;
+      Msg := IntToStr(Added) + ' fields added at the right';
       End;
 
     Procedure DesignTable(Confirm: Boolean);
@@ -1413,6 +1681,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         L.Add('Print or save the records shown');
         L.Add('Add a record');
         L.Add('Delete / bring back this record');
+        L.Add('Show fields from another table (a relation)');
+        L.Add('Stop showing related tables');
         L.Add('Change the structure of the table (fields)');
         L.Add('Settings (colours)');
         L.Add('Choose another table');
@@ -1434,10 +1704,12 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         9: PrintMenu;
         10: AddRecord;
         11: ToggleDelete;
-        12: DesignTable(True);
-        13: SettingsMenu;
-        14: Leave := True;
-        15: Begin Leave := True; Done := True; End;
+        12: Relate;
+        13: Unrelate;
+        14: DesignTable(True);
+        15: SettingsMenu;
+        16: Leave := True;
+        17: Begin Leave := True; Done := True; End;
       End;
       End;
 
@@ -1487,8 +1759,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Begin
       H := S.Rows - 5;
       LW := 0;
-      For j := 1 to A.FieldCount Do
-        If Length(A.FieldNameOf(j)) > LW Then LW := Length(A.FieldNameOf(j));
+      For j := 1 to CCount Do
+        If Length(CName(j)) > LW Then LW := Length(CName(j));
       If ColIdx < FormTop Then FormTop := ColIdx;
       If ColIdx >= FormTop + H Then FormTop := ColIdx - H + 1;
       S.Clear(AttrBody);
@@ -1501,19 +1773,19 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         For row := 0 to H - 1 Do
           Begin
           j := FormTop + row + 1;
-          If j > A.FieldCount Then Break;
-          VW := A.FieldLen(j);
-          If A.FieldType(j) in ['M', 'G', 'P'] Then VW := 40;
-          If A.FieldType(j) = 'D' Then VW := 10;
+          If j > CCount Then Break;
+          VW := CArea(j).FieldLen(CFld(j));
+          If CType(j) in ['M', 'G', 'P'] Then VW := 40;
+          If CType(j) = 'D' Then VW := 10;
           If VW > S.Cols - LW - 6 Then VW := S.Cols - LW - 6;
-          S.Put(row + 2, 2, UpperCase(A.FieldNameOf(j)) + StringOfChar(' ', LW - Length(A.FieldNameOf(j))), AttrHead);
+          S.Put(row + 2, 2, CName(j) + StringOfChar(' ', LW - Length(CName(j))), AttrHead);
           If j = ColIdx + 1 Then Att := AttrSel Else Att := AttrEdit;
-          T := CellText(A, j);
-          If A.FieldType(j) in ['M', 'G', 'P'] Then
-            T := Trim(Copy(A.MemoText(j), 1, 200));
+          T := CCell(j);
+          If CType(j) in ['M', 'G', 'P'] Then
+            T := Trim(Copy(CMemo(j), 1, 200));
           PutPad(S, row + 2, LW + 4, VW, StringReplace(T, #13#10, ' ', [rfReplaceAll]), Att);
           If LW + 4 + VW + 3 < S.Cols Then
-            PutPad(S, row + 2, LW + 4 + VW + 2, S.Cols - (LW + 4 + VW + 3), FieldHintOf(A, j), AttrDim);
+            PutPad(S, row + 2, LW + 4 + VW + 2, S.Cols - (LW + 4 + VW + 3), FieldHintOf(CArea(j), CFld(j)), AttrDim);
           End;
         End
       Else
@@ -1529,14 +1801,14 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Begin
       j := ColIdx + 1;
       LW := 0;
-      For q := 1 to A.FieldCount Do
-        If Length(A.FieldNameOf(q)) > LW Then LW := Length(A.FieldNameOf(q));
-      VW := A.FieldLen(j);
-      If A.FieldType(j) = 'D' Then VW := 10;
+      For q := 1 to CCount Do
+        If Length(CName(q)) > LW Then LW := Length(CName(q));
+      VW := CArea(j).FieldLen(CFld(j));
+      If CType(j) = 'D' Then VW := 10;
       If VW > S.Cols - LW - 6 Then VW := S.Cols - LW - 6;
       EndK := EditAt(j, ColIdx - FormTop + 2, LW + 4, VW, First);
       Case EndK Of
-        KTab, KDown, KEnter: If ColIdx < A.FieldCount - 1 Then Inc(ColIdx);
+        KTab, KDown, KEnter: If ColIdx < CCount - 1 Then Inc(ColIdx);
         KShiftTab, KUp: If ColIdx > 0 Then Dec(ColIdx);
       End;
       End;
@@ -1545,11 +1817,11 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Begin
       Case K Of
         KUp, KShiftTab: If ColIdx > 0 Then Dec(ColIdx);
-        KDown, KTab: If ColIdx < A.FieldCount - 1 Then Inc(ColIdx);
+        KDown, KTab: If ColIdx < CCount - 1 Then Inc(ColIdx);
         KPgDn: Begin MoveDown; End;
         KPgUp: Begin MoveUp; End;
         KHome: ColIdx := 0;
-        KEnd: ColIdx := A.FieldCount - 1;
+        KEnd: ColIdx := CCount - 1;
         KEnter: FormEdit(0);
       Else
         If (K >= 32) and (K < 256) Then
@@ -1583,7 +1855,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       If FormMode Then
         Begin
         j := FormTop + mr - 2;
-        If (mr >= 2) and (j >= 0) and (j < A.FieldCount) Then
+        If (mr >= 2) and (j >= 0) and (j < CCount) Then
           If j = ColIdx Then FormEdit(0) Else ColIdx := j;
         Exit;
         End;
@@ -1621,15 +1893,12 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
     End;
     A := Cur;
     TableName := UpperCase(ChangeFileExt(ExtractFileName(Path), ''));
-    SetLength(Wid, A.FieldCount);
-    For i := 0 to A.FieldCount - 1 Do
-      Begin
-      Wid[i] := A.FieldLen(i + 1);
-      If A.FieldType(i + 1) in ['M', 'G', 'P'] Then Wid[i] := 6;
-      If A.FieldType(i + 1) = 'D' Then Wid[i] := 10;
-      If Length(A.FieldNameOf(i + 1)) > Wid[i] Then Wid[i] := Length(A.FieldNameOf(i + 1));
-      If Wid[i] > 30 Then Wid[i] := 30;
-      End;
+    NOwn := A.FieldCount;
+    NRel := 0;
+    SetLength(XArea, 0);
+    SetLength(XFld, 0);
+    SetLength(XName, 0);
+    SetupCols;
     ColIdx := 0;
     FirstCol := 0;
     FormTop := 0;

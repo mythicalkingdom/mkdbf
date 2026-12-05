@@ -1,0 +1,25 @@
+ W  in <dir>
+
+  NAME    Ithz 1        text, up to 12 characters
+  DEPT    ADM  text, up to 3 characters
+  SALARY    7316.78  number, 2 decimals
+  AGE      56  whole number
+  HIRED   07/11/2004  date, like 02/03/2001
+  ACTIVE  F  T or F (yes or no)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ W   Record 1 of 40   [Form]
+ F1 Help  F2 Table  F3 Goto  F4 Find  F5 Add  F6 Del  F7 Sort  F9 Filter
