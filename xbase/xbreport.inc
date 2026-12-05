@@ -529,3 +529,136 @@ Procedure TXInterp.ReportForm(S: TXStmt);
   PageHdr.Free;
   Pre.Free;
   End;
+
+{ LABEL FORM: a dBase III / Clipper .LBL file is 1034 bytes:
+     2  remarks, 60 bytes (positions count from 1)
+    62  height, 64 width, 66 left margin, 68 lines between labels, 70 spaces between labels, 72 labels across (words)
+    74  the label lines, 60 bytes each, up to 16: expressions }
+Procedure TXInterp.LabelForm(S: TXStmt);
+  Var
+    A: TArea;
+    It: TIter;
+    Fn, Frm, Txt, Buf, Margin, Ln: String;
+    Lines: Array of TXNode;
+    Band: Array of Array of String;
+    Height, Width, LMargin, Between, Spaces, Across, i, j, n, p: Integer;
+    NoCon: Boolean;
+
+  Procedure FlushBand(Full: Boolean);
+    Var
+      l, c: Integer;
+      Row, Cell: String;
+      Out_: Array of String;
+      m: Integer;
+
+    Begin
+    If n = 0 Then
+      Exit;
+    SetLength(Out_, 0);
+    For l := 0 to Height - 1 Do
+      Begin
+      Row := Margin;
+      For c := 0 to n - 1 Do
+        Begin
+        Cell := Copy(Band[c][l], 1, Width);
+        If c = Across - 1 Then
+          Row := Row + TrimRight(Cell)
+        Else
+          Row := Row + PadRight(Cell, Width) + StringOfChar(' ', Spaces);
+        End;
+      If TrimRight(Row) = '' Then
+        Continue;                                  { a line with nothing in it is left out }
+      SetLength(Out_, Length(Out_) + 1);
+      Out_[High(Out_)] := Row;
+      End;
+    For l := 0 to High(Out_) Do
+      Buf := Buf + Out_[l] + #10;
+    If Full Then
+      For l := 1 to Between + Height - Length(Out_) Do
+        Buf := Buf + #10;
+    n := 0;
+    End;
+
+  Begin
+  A := NeedUsed(Cur);
+  Fn := EvalStr(S.E[0]);
+  If (DefaultDir <> '') and (ExtractFilePath(Fn) = '') Then
+    Fn := IncludeTrailingPathDelimiter(DefaultDir) + Fn;
+  Frm := ReadWholeFile(Fn);
+  If Frm = '' Then
+    Frm := ReadWholeFile(Fn + '.lbl');
+  If Frm = '' Then
+    Frm := ReadWholeFile(Fn + '.LBL');
+  If Frm = '' Then
+    XError('Cannot open the label form ' + Fn, 1);
+  If Length(Frm) < 1034 Then
+    XError('Not a label form: ' + Fn, 1);
+  Height := FrmWord(Frm, 62);
+  Width := FrmWord(Frm, 64);
+  LMargin := FrmWord(Frm, 66);
+  Between := FrmWord(Frm, 68);
+  Spaces := FrmWord(Frm, 70);
+  Across := FrmWord(Frm, 72);
+  If Across < 1 Then
+    Across := 1;
+  If Height > 16 Then
+    Height := 16;
+  Margin := StringOfChar(' ', LMargin);
+  SetLength(Lines, Height);
+  For i := 0 to Height - 1 Do
+    Begin
+    Ln := Copy(Frm, 74 + 60 * i, 60);
+    p := Pos(#0, Ln);
+    If p > 0 Then
+      Ln := Copy(Ln, 1, p - 1);
+    Ln := TrimRight(Ln);
+    If Ln = '' Then
+      Lines[i] := Nil
+    Else
+      Lines[i] := ParseExpression(Ln);
+    End;
+  NoCon := Pos(' NOCONSOLE ', S.Opts) > 0;
+  SetLength(Band, Across);
+  For i := 0 to Across - 1 Do
+    SetLength(Band[i], Height);
+  n := 0;
+  Buf := '';
+  IterStart(Self, S, A, True, It);
+  While IterNext(Self, S, A, It) Do
+    Begin
+    For j := 0 to Height - 1 Do
+      If Lines[j] = Nil Then
+        Band[n][j] := ''
+      Else
+        Band[n][j] := ValToText(EvalN(Lines[j]));
+    Inc(n);
+    If n = Across Then
+      FlushBand(True);
+    End;
+  FlushBand(False);
+  If Not NoCon Then
+    Begin
+    Txt := Buf;
+    While Txt <> '' Do
+      Begin
+      p := Pos(#10, Txt);
+      If p = 0 Then
+        Begin
+        PutText(Txt);
+        Break;
+        End;
+      PutText(Copy(Txt, 1, p - 1));
+      NewLine;
+      Txt := Copy(Txt, p + 1, Length(Txt));
+      End;
+    End;
+  If S.ToE <> Nil Then
+    Begin
+    Txt := EvalStr(S.ToE);
+    If ExtractFileExt(Txt) = '' Then
+      Txt := Txt + '.txt';
+    If (DefaultDir <> '') and (ExtractFilePath(Txt) = '') Then
+      Txt := IncludeTrailingPathDelimiter(DefaultDir) + Txt;
+    WriteWholeFile(Txt, Buf + #26);
+    End;
+  End;

@@ -85,7 +85,7 @@ if [ "$1" = "test" ] || [ "$1" = "win" ]; then
   # the xBase interpreter: programs in tests/xbase against their expected output
   root=$(pwd)
   scratch=$(mktemp -d)
-  cp tests/xbase/*.prg tests/xbase/*.dbf tests/xbase/*.ch tests/xbase/*.frm "$scratch"/
+  cp tests/xbase/*.prg tests/xbase/*.dbf tests/xbase/*.ch tests/xbase/*.frm tests/xbase/*.lbl "$scratch"/
   for t in tests/xbase/*.out; do
     n=$(basename "$t" .out)
     cp tests/xbase/*.dbf "$scratch"/

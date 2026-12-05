@@ -13,6 +13,7 @@ xBase interpreter tests (run by ./build.sh test, ./build.sh win and build.bat te
   library    Db*/Ord*/file/time functions    memoline   MLCount, MemoLine    setkey, alert   (NOT Harbour: read by hand)
   switch     SWITCH, FOR EACH    textfind   TEXT, FIND, EJECT
   report     REPORT FORM (rep1..rep4.frm made by hand to the .FRM layout)
+  label      LABEL FORM (lab1, lab2 .lbl)
   errobj     ErrorBlock, Break, error objects    closure    blocks keeping the variables of the procedure that made them    skiprel   SET SKIP (NOT Harbour: it has no SET SKIP; read by hand)
   screen_get / screen_menu / screen_browse   the screen layer (@ SAY / GET, READ, MENU TO, ACHOICE, BROWSE, EDIT) with keys
              fed by KEYBOARD; without a terminal the screen is a grid in memory and is printed when the program ends

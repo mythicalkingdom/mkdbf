@@ -108,7 +108,7 @@ Roughly in the order we mean to do them.
   `AFields` and friends, `FOpen` `FCreate` `FRead` `FWrite` `FSeek` `FClose` `FError`, `Directory` `ADir`, `Secs` `TString` `AmPm` `ElapTime`, `Soundex`, `Descend`, `Bin2I` ..., `MLCount` / `MemoLine`,
   `{|| a, b}` blocks, `INDEX ON ... TO` closing the other index files; `SetKey` and `Alert` (screen, not Harbour-checked).
 - [x] `SWITCH` / `CASE` / `OTHERWISE` / `ENDSWITCH` (falls through, `EXIT` leaves), `FOR EACH x IN array|string [DESCEND]`, `TEXT` / `ENDTEXT`, `FIND`, `EJECT`.
-- [x] `REPORT FORM` (dBase III / Clipper `.FRM`, read as Harbour reads it and checked against it): page and column headings, totals, groups and subgroups, `PLAIN`, `SUMMARY`, `HEADING`, `TO FILE`, `NOCONSOLE`, scope/`FOR`/`WHILE`. Not yet: `LABEL FORM`, writing `.frm` files (`CREATE REPORT`).
+- [x] `REPORT FORM` (dBase III / Clipper `.FRM`, read as Harbour reads it and checked against it): page and column headings, totals, groups and subgroups, `PLAIN`, `SUMMARY`, `HEADING`, `TO FILE`, `NOCONSOLE`, scope/`FOR`/`WHILE`. `LABEL FORM` (`.lbl`, checked against Harbour; `SAMPLE` is ignored). Not yet: writing `.frm` files (`CREATE REPORT`).
 - [ ] Method calls (`x:__enumIndex()`), `Error():New()`, `Eval(ErrorBlock(), oErr)` as a default handler, macros (`&x`) and locals. (Harbour 3.0 has no `TRY/CATCH` either.)
 - [ ] Clipper parts: more of its functions (`DBF*` family, `AFIELDS`, `HB_*`), `#command` / `#translate`, `SET KEY`.
 - [ ] Check `LIST` / `DISPLAY` layout and number display in `?` against dBase itself (Harbour's differ in places).

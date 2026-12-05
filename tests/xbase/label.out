@@ -1,0 +1,60 @@
+
+== lab1Ithz 1
+ADM  56
+
+Iera 2
+OPS  20
+
+Ixme 3
+ENG  20
+
+Ojun 4
+ENG  52
+
+Sgwc 5
+OPS  20
+
+
+== lab2 (three across, 7 labels)  Name: Sgwc 5        Name: Mjjg 6        Name: Muvj 7
+  Hired: 07/07/00     Hired: 09/13/11     Hired: 09/21/08
+  active              active              active
+
+
+  Name: Qrim 8        Name: Qrsg 9        Name: Ojvh10
+  Hired: 02/09/01     Hired: 07/07/12     Hired: 06/28/07
+  active              gone                active
+
+
+  Name: Adlv11        
+  Hired: 07/15/09     
+  gone                
+
+== console, FORIthz 1
+ADM  56
+
+Ojun 4
+ENG  52
+
+Qrsg 9
+HR   52
+
+Snmk19
+OPS  52
+
+Eaat24
+HR   52
+
+Oupc32
+ADM  52
+
+Onhr36
+OPS  52
+
+Aamj38
+ADM  52
+
+Imrm40
+ENG  52
+
+
+end

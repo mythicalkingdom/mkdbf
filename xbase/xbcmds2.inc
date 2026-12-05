@@ -613,6 +613,11 @@ Procedure TXInterp.ExecCmd(S: TXStmt);
     ReportForm(S);
     Exit;
     End;
+  If S.Cmd = 'LABEL' Then
+    Begin
+    LabelForm(S);
+    Exit;
+    End;
   If (S.Cmd = 'SEEK') or (S.Cmd = 'FIND') Then
     Begin
     A := NeedUsed(Cur);
