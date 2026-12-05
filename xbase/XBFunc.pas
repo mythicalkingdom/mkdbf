@@ -738,9 +738,11 @@ Function BuiltinCall(Ctx: TXContext; Const Nm: String; Var A: Array of TXVal; Ou
       S := NeedC(Nm, A, 0);
       Try
         N0 := ParseExpression(S);
+        Ctx.NoLocals := True;
         Try
           V := Eval(N0, Ctx);
         Finally
+          Ctx.NoLocals := False;
           N0.Free;
         End;
         R := VChar(KindChar(V));

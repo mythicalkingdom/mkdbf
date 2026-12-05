@@ -45,6 +45,7 @@ Type
     End;
 
   TXContext = Class
+    NoLocals: Boolean;               { TYPE() and macros do not see LOCAL variables }
     RefOut: Array of TXVal;          { the parameters of the last procedure called, for @ arguments }
     Function RunBlock(B: TXBlock; Var Args: Array of TXVal): TXVal; Virtual; Abstract;
     Procedure SetName(Const Nm: String; Const V: TXVal); Virtual; Abstract;

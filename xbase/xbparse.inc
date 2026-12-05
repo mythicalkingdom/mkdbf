@@ -554,7 +554,7 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
       XError('syntax error at ' + T.Text, 1);
     T2 := PNext(Ps, 1);
     { an array element:  a[i] := expr, a[i][j] += expr, a[i]++ }
-    If IsOp(T2, '[') Then
+    If IsOp(T2, '[') or (IsOp(T2, ':') and (PNext(Ps, 2).Kind = tkIdent)) Then
       Begin
       S.ExtraE := ParseTargetAt(Ps.Toks, Ps.P);
       If (S.ExtraE.Kind = nkIncr) and Not PMore(Ps) Then
@@ -567,7 +567,7 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
         N.Free;
         Exit;
         End;
-      If (S.ExtraE.Kind <> nkIndex) or (PTok(Ps).Kind <> tkOp) Then
+      If Not (S.ExtraE.Kind in [nkIndex, nkMsg]) or (PTok(Ps).Kind <> tkOp) Then
         XError('syntax error at ' + PTok(Ps).Text, 1);
       S.Kind := skAssign;
       S.Op := PTok(Ps).Text;
@@ -721,6 +721,12 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
         Begin
         Inc(Ps.P);
         Repeat
+          { a plain variable name is passed by reference, as DO ... WITH does; (name) passes the value }
+          SetLength(S.Texts, Length(S.Texts) + 1);
+          If (PTok(Ps).Kind = tkIdent) and ((PNext(Ps, 1).Kind = tkEOL) or IsOp(PNext(Ps, 1), ',')) Then
+            S.Texts[High(S.Texts)] := 'R'
+          Else
+            S.Texts[High(S.Texts)] := 'V';
           AddE(S, PExpr(Ps));
           If PIsOp(Ps, ',') Then
             Begin

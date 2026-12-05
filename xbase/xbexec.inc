@@ -71,6 +71,7 @@ Destructor TXInterp.Destroy;
 Function TXInterp.FindVar(Const Nm: String): Integer;
   Var
     k: Integer;
+    Act: Int64;
 
   Begin
   k := VTop.IndexOf(Nm);
@@ -80,7 +81,14 @@ Function TXInterp.FindVar(Const Nm: String): Integer;
     Begin
     Result := PtrInt(VTop.Objects[k]);
     If VDead[Result] Then
+      Begin
       Result := -1;
+      Exit;
+      End;
+    { a LOCAL is seen only by the call that made it (and by the blocks made in it) }
+    Act := Activation;
+    While (Result >= 0) and (VLocal[Result] <> 0) and ((VLocal[Result] <> Act) or NoLocals) Do
+      Result := VPrev[Result];
     End;
   End;
 
@@ -110,8 +118,14 @@ Procedure TXInterp.Declare(Const Nm: String; Const V: TXVal; Pub: Boolean);
     SetLength(VPrev, i * 2 + 64);
     SetLength(VLevel, i * 2 + 64);
     SetLength(VDead, i * 2 + 64);
+    SetLength(VLocal, i * 2 + 64);
     End;
   VDead[i] := False;
+  If NextLocal Then
+    VLocal[i] := Activation
+  Else
+    VLocal[i] := 0;
+  NextLocal := False;
   VName[i] := Nm;
   VVal[i] := V;
   VLevel[i] := Level;
@@ -1017,10 +1031,13 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
   CurProc := P;
   Try
     For i := 0 to High(P.Params) Do
+      Begin
+      NextLocal := True;
       If i <= High(Args) Then
         Declare(P.Params[i], Args[i], False)
       Else
         Declare(P.Params[i], VNil, False);
+      End;
     SetLength(ForEnd, Length(P.Stmts));
     SetLength(ForStep, Length(P.Stmts));
     pc := 0;
@@ -1339,6 +1356,11 @@ Procedure TXInterp.SetElement(Target: TXNode; Const V: TXVal);
     i, n: Integer;
 
   Begin
+  If Target.Kind = nkMsg Then
+    Begin
+    StoreTo(Target, V, Self);
+    Exit;
+    End;
   Arr := EvalN(Target.L);
   For i := 0 to High(Target.Args) Do
     Begin
@@ -1446,12 +1468,17 @@ Function TXInterp.RunBlock(B: TXBlock; Var Args: Array of TXVal): TXVal;
   Var
     i: Integer;
     W: TXVal;
+    Alive: Boolean;
     Own: Array of Integer;
 
   Begin
+  Alive := IsActive(B.Origin);
   Inc(Level);
   If (Level >= 1) and (Level <= 201) Then
-    ActStack[Level] := ActStack[Level - 1];
+    If Alive Then
+      ActStack[Level] := B.Origin             { the locals of the call that made the block are in reach }
+    Else
+      ActStack[Level] := ActStack[Level - 1];
   Try
     For i := 0 to High(B.Params) Do
       If i <= High(Args) Then
@@ -1461,7 +1488,7 @@ Function TXInterp.RunBlock(B: TXBlock; Var Args: Array of TXVal): TXVal;
     { variables of the procedure that made the block: the live ones are used; when it has ended, the kept ones }
     SetLength(Own, 0);
     For i := 0 to High(B.CapNames) Do
-      If Not IsActive(B.Origin) or Not GetVar(B.CapNames[i], W) Then
+      If Not Alive or Not GetVar(B.CapNames[i], W) Then
         Begin
         Declare(B.CapNames[i], B.CapVals[i], False);
         SetLength(Own, Length(Own) + 1);

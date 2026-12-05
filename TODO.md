@@ -103,6 +103,7 @@ Roughly in the order we mean to do them.
 - [ ] `MODIFY STRUCTURE`, interactive `CREATE`, report and label forms. `JOIN` follows dBase (fields from both
   tables); Harbour's own `JOIN` keeps only fields of the current table, so the test uses those. `SAVE` also saves `LOCAL`s (xb has no lexical scope).
 - [x] `ErrorBlock()`, `BREAK()`, error objects (`oErr:description`, `:operation`, `:genCode`, `:subCode`, `:severity`, `:filename`, `:osCode`, `:canDefault` ...) for `RECOVER USING`; `obj:member` reads (an object value type `O`).
-- [ ] Lexical `LOCAL` (variables are still found by name down the call chain), `DO ... WITH` by reference, `obj:member :=`, method calls, `Error():New()`, `Eval(ErrorBlock(), oErr)` as a default handler. (Harbour 3.0 has no `TRY/CATCH` either.)
+- [x] Lexical `LOCAL` (a callee no longer sees the caller's locals; blocks reach the locals of the call that made them; `TYPE()` ignores locals), `DO ... WITH` by reference, `obj:member :=` / `++`.
+- [ ] Method calls, `Error():New()`, `Eval(ErrorBlock(), oErr)` as a default handler, macros (`&x`) and locals. (Harbour 3.0 has no `TRY/CATCH` either.)
 - [ ] Clipper parts: more of its functions (`DBF*` family, `AFIELDS`, `HB_*`), `#command` / `#translate`, `SET KEY`.
 - [ ] Check `LIST` / `DISPLAY` layout and number display in `?` against dBase itself (Harbour's differ in places).

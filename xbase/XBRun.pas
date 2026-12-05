@@ -134,6 +134,8 @@ Type
     VPrev: Array of Integer;
     VLevel: Array of Integer;
     VDead: Array of Boolean;
+    VLocal: Array of Int64;                   { LOCAL: the call it belongs to, 0 for the others }
+    NextLocal: Boolean;                       { the next Declare makes a LOCAL }
     VCount: Integer;
     VTop: TStringList;
     Constructor Create;

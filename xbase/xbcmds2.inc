@@ -43,8 +43,6 @@ Procedure TXInterp.ExecStmt(S: TXStmt);
       End;
     skPrint:
       Begin
-      If S.Opts <> 'NONL' Then
-        NewLine;
       Txt := '';
       For i := 0 to High(S.E) Do
         Begin
@@ -52,6 +50,8 @@ Procedure TXInterp.ExecStmt(S: TXStmt);
           Txt := Txt + ' ';
         Txt := Txt + ValToText(EvalN(S.E[i]));
         End;
+      If S.Opts <> 'NONL' Then
+        NewLine;                                   { after the values are worked out: they may print too }
       PutText(Txt);
       End;
     skDecl:
@@ -94,6 +94,7 @@ Procedure TXInterp.ExecStmt(S: TXStmt);
             V := VLogic(False)
           Else
             V := VNil;
+        NextLocal := S.Cmd = 'LOCAL';
         Declare(S.Names[i], V, S.Cmd = 'PUBLIC');
         End;
       End;
@@ -124,6 +125,9 @@ Procedure TXInterp.ExecStmt(S: TXStmt);
       For i := 0 to High(S.E) Do
         Args[i] := EvalN(S.E[i]);
       RunProc(P, Args);
+      For i := 0 to High(S.E) Do
+        If (i <= High(S.Texts)) and (S.Texts[i] = 'R') and (S.E[i].Kind = nkName) and (i <= High(RefOut)) Then
+          SetVar(S.E[i].Name, RefOut[i]);
       End;
     skCmd: ExecCmd(S);
   End;

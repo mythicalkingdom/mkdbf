@@ -2,7 +2,6 @@
 start
 handled:       1340 Zero divisor MAIN          4
 after zero divide
-
 handled:       1003 Variable does not exist: NOSUCH MAIN          6
 handled:       1099 Argument error in LEFT MAIN          7
 done
