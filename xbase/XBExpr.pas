@@ -47,6 +47,7 @@ Type
     Procedure SetName(Const Nm: String; Const V: TXVal); Virtual; Abstract;
     Function LookupName(Const Nm: String; Out V: TXVal): Boolean; Virtual; Abstract;
     Function LookupAlias(Const Alias, Fld: String; Out V: TXVal): Boolean; Virtual; Abstract;
+    Function EvalIn(Const Alias: String; N: TXNode): TXVal; Virtual; Abstract;     { alias->(expr) }
     Function CallFunction(Const Nm: String; Var Args: Array of TXVal; Out R: TXVal): Boolean; Virtual; Abstract;
     End;
 
@@ -896,9 +897,7 @@ Function Eval(N: TXNode; Ctx: TXContext): TXVal;
         Begin
         If N.FieldExpr <> Nil Then
           Begin
-          B := Eval(N.FieldExpr, Ctx);
-          If Not Ctx.LookupAlias(N.Name, UpperS(RTrimS(B.S)), Result) Then
-            XError('Variable does not exist: ' + B.S, 1003);
+          Result := Ctx.EvalIn(N.Name, N.FieldExpr);
           End
         Else
           If Not Ctx.LookupAlias(N.Name, N.Field, Result) Then

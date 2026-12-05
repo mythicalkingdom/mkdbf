@@ -13,6 +13,8 @@ Constructor TXInterp.Create;
   Procs.Sorted := True;
   Procs.Duplicates := dupIgnore;
   MainProcs := TList.Create;
+  FileStatics := TList.Create;
+  PreDefs := TPreDefs.Create;
   For i := 1 to 250 Do
     Begin
     Areas[i] := TArea.Create;
@@ -55,6 +57,10 @@ Destructor TXInterp.Destroy;
   FreeAndNil(Scr);
   Procs.Free;
   MainProcs.Free;
+  For i := 0 to FileStatics.Count - 1 Do
+    TXStatics(FileStatics[i]).Free;
+  FileStatics.Free;
+  PreDefs.Free;
   VTop.Free;
   PubNames.Free;
   Inherited Destroy;
@@ -206,11 +212,43 @@ Procedure TXInterp.ReleaseLevel(L: Integer);
     End;
   End;
 
+{ a STATIC of the running procedure or of its file: the store that holds it, and the place in it }
+Function TXInterp.FindStatic(Const Nm: String; Out St: TXStatics): Integer;
+  Begin
+  Result := -1;
+  St := Nil;
+  If CurProc = Nil Then
+    Exit;
+  If CurProc.Statics <> Nil Then
+    Begin
+    Result := CurProc.Statics.IndexOf(Nm);
+    If Result >= 0 Then
+      Begin
+      St := CurProc.Statics;
+      Exit;
+      End;
+    End;
+  If CurProc.FileStatics <> Nil Then
+    Begin
+    Result := CurProc.FileStatics.IndexOf(Nm);
+    If Result >= 0 Then
+      St := CurProc.FileStatics;
+    End;
+  End;
+
 Function TXInterp.GetVar(Const Nm: String; Out V: TXVal): Boolean;
   Var
     i, k: Integer;
+    St: TXStatics;
 
   Begin
+  k := FindStatic(Nm, St);
+  If k >= 0 Then
+    Begin
+    V := St.Vals[k];
+    Result := True;
+    Exit;
+    End;
   i := FindVar(Nm);
   If i >= 0 Then
     Begin
@@ -232,8 +270,15 @@ Function TXInterp.GetVar(Const Nm: String; Out V: TXVal): Boolean;
 Procedure TXInterp.SetVar(Const Nm: String; Const V: TXVal);
   Var
     i, k: Integer;
+    St: TXStatics;
 
   Begin
+  k := FindStatic(Nm, St);
+  If k >= 0 Then
+    Begin
+    St.Vals[k] := V;
+    Exit;
+    End;
   i := FindVar(Nm);
   If i >= 0 Then
     Begin
@@ -296,9 +341,120 @@ Procedure TXInterp.NewLine;
 Function TXInterp.Cur: TArea;
   Begin
   Result := Areas[CurArea];
+  If RelOn[CurArea] Then
+    SyncRel(Result);
+  End;
+
+{ A child area follows its parent: when the parent record has changed since the last time, the child
+  is positioned again (SEEK on its controlling order, or the record number when it has none). }
+Procedure TXInterp.SyncRel(A: TArea);
+  Var
+    n, Saved: Integer;
+    P: TArea;
+    V: TXVal;
+
+  Begin
+  n := A.Num;
+  If (n < 1) or Not RelOn[n] or RelBusy[n] Then
+    Exit;
+  P := Areas[RelParent[n]];
+  If Not P.Used or Not A.Used or (A.Alias <> RelAlias[n]) Then
+    Begin
+    RelOn[n] := False;
+    Exit;
+    End;
+  RelBusy[n] := True;
+  Try
+    If RelOn[P.Num] Then
+      SyncRel(P);
+    If (P.RecNo = RelLast[n]) and (P.Eof = (RelLast[n] > P.RecCount)) and (RelLast[n] >= 0) Then
+      Exit;
+    RelLast[n] := P.RecNo;
+    If P.Eof Then
+      Begin
+      A.GoRec(A.RecCount + 1);
+      A.Found := False;
+      Exit;
+      End;
+    Saved := CurArea;
+    CurArea := P.Num;
+    Try
+      V := Eval(RelE[n], Self);
+    Finally
+      CurArea := Saved;
+    End;
+    If A.Ord > 0 Then
+      A.SeekVal(V, False)
+    Else
+      If V.Kind = xkNum Then
+        Begin
+        A.GoRec(Round(V.N));
+        A.Found := Not A.Eof;
+        End
+      Else
+        Begin
+        A.GoRec(A.RecCount + 1);
+        A.Found := False;
+        End;
+  Finally
+    RelBusy[n] := False;
+  End;
+  End;
+
+Procedure TXInterp.ClearRelations(Parent: Integer);
+  Var
+    i: Integer;
+
+  Begin
+  For i := 1 to 250 Do
+    If RelOn[i] and ((Parent = 0) or (RelParent[i] = Parent) or (i = Parent)) Then
+      Begin
+      RelOn[i] := False;
+      FreeAndNil(RelE[i]);
+      End;
+  End;
+
+{ SET RELATION TO expr INTO alias [, expr INTO alias] [ADDITIVE] ; SET RELATION TO clears }
+Procedure TXInterp.SetRelation(S: TXStmt);
+  Var
+    i, n: Integer;
+    C: TArea;
+
+  Begin
+  If Pos(' ADDITIVE ', S.Opts) = 0 Then
+    Begin
+    For i := 1 to 250 Do
+      If RelOn[i] and (RelParent[i] = CurArea) Then
+        Begin
+        RelOn[i] := False;
+        FreeAndNil(RelE[i]);
+        End;
+    End;
+  For i := 0 to (Length(S.Names) - 1) div 2 - 1 Do
+    Begin
+    C := AreaFor(S.Names[2 * i + 1]);
+    If (C = Nil) or Not C.Used Then
+      XError('Alias does not exist: ' + S.Names[2 * i + 1], 1002);
+    n := C.Num;
+    If n = CurArea Then
+      XError('A work area cannot be related to itself', 1);
+    RelOn[n] := True;
+    RelParent[n] := CurArea;
+    RelAlias[n] := C.Alias;
+    FreeAndNil(RelE[n]);
+    RelE[n] := ParseExpression(S.Names[2 * i + 2]);       { its own copy: the statement may run again }
+    RelLast[n] := -1;
+    End;
   End;
 
 Function TXInterp.AreaFor(Const Alias: String): TArea;
+  Begin
+  Result := AreaRaw(Alias);
+  If (Result <> Nil) and RelOn[Result.Num] Then
+    SyncRel(Result);
+  End;
+
+Function TXInterp.AreaRaw(Const Alias: String): TArea;
   Var
     i, n: Integer;
     U: String;
@@ -378,6 +534,24 @@ Function TXInterp.LookupAlias(Const Alias, Fld: String; Out V: TXVal): Boolean;
     Exit;
   V := A.GetFieldVal(k);
   Result := True;
+  End;
+
+Function TXInterp.EvalIn(Const Alias: String; N: TXNode): TXVal;
+  Var
+    A: TArea;
+    Saved: Integer;
+
+  Begin
+  A := AreaFor(Alias);
+  If A = Nil Then
+    XError('Alias does not exist: ' + Alias, 1002);
+  Saved := CurArea;
+  CurArea := A.Num;
+  Try
+    Result := Eval(N, Self);
+  Finally
+    CurArea := Saved;
+  End;
   End;
 
 Function TXInterp.EvalN(N: TXNode): TXVal;
@@ -586,6 +760,8 @@ Function TXInterp.LoadText(Const Text, Name: String): TXProc;
     St: TXStmt;
     Nm: String;
     HasMain: Boolean;
+    FileSt: TXStatics;
+    k: Integer;
 
   Procedure Finish;
     Begin
@@ -603,6 +779,7 @@ Function TXInterp.LoadText(Const Text, Name: String): TXProc;
     Cur_.Name := UpperCase(PNm);
     Cur_.FileName := Name;
     Cur_.IsFunc := IsFunc;
+    Cur_.FileStatics := FileSt;
     Procs.AddObject(Cur_.Name, Cur_);
     End;
 
@@ -615,10 +792,11 @@ Function TXInterp.LoadText(Const Text, Name: String): TXProc;
   Begin
   Lines := TStringList.Create;
   Try
-    Lines.Text := Text;
+    Lines.Text := Preprocess(Text, Name, PreDefs, SearchPath + PathSeparator + GetEnvironmentVariable('XB_INCLUDE'));
     Main := TXProc.Create;
     Main.Name := UpperCase(ChangeFileExt(ExtractFileName(Name), ''));
     Main.FileName := Name;
+    FileSt := Nil;
     Cur_ := Main;
     HasMain := False;
     BC := False;
@@ -693,6 +871,35 @@ Function TXInterp.LoadText(Const Text, Name: String): TXProc;
         Continue;
         End;
       St := ParseStatement(Logical, Toks, StartLine);
+      If (St.Kind = skDecl) and ((St.Cmd = 'MEMVAR') or (St.Cmd = 'FIELD')) and (Cur_ = Main) and (Length(Main.Stmts) = 0) Then
+        Begin
+        St.Free;                                    { a declaration outside any procedure: nothing to run }
+        Continue;
+        End;
+      If (St.Kind = skDecl) and (St.Cmd = 'STATIC') and (Cur_ = Main) and (Length(Main.Stmts) = 0) Then
+        Begin
+        { a STATIC outside every procedure belongs to the file: set up now, seen by all its procedures }
+        If FileSt = Nil Then
+          Begin
+          FileSt := TXStatics.Create;
+          Main.FileStatics := FileSt;
+          FileStatics.Add(FileSt);
+          End;
+        For k := 0 to High(St.Names) Do
+          Begin
+          SetLength(FileSt.Vals, FileSt.Names.Count + 1);
+          If (k <= High(St.E2)) and (St.E2[k] <> Nil) Then
+            FileSt.Vals[FileSt.Names.Count] := DimArray(St.E2[k])
+          Else
+            If St.E[k] <> Nil Then
+              FileSt.Vals[FileSt.Names.Count] := EvalN(St.E[k])
+            Else
+              FileSt.Vals[FileSt.Names.Count] := VNil;
+          FileSt.Names.Add(UpperCase(St.Names[k]));
+          End;
+        St.Free;
+        Continue;
+        End;
       If Cur_ = Nil Then
         StartProc('$' + IntToStr(Procs.Count), False);
       AddStmt(St);

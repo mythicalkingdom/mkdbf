@@ -58,6 +58,30 @@ Procedure TXInterp.ExecStmt(S: TXStmt);
       Begin
       If (S.Cmd = 'MEMVAR') or (S.Cmd = 'FIELD') Then
         Exit;
+      If (S.Cmd = 'STATIC') and (CurProc <> Nil) Then
+        Begin
+        { the first time round the value is made, after that it is the one kept from the last call }
+        If CurProc.Statics = Nil Then
+          CurProc.Statics := TXStatics.Create;
+        For i := 0 to High(S.Names) Do
+          Begin
+          k := CurProc.Statics.IndexOf(S.Names[i]);
+          If k < 0 Then
+            Begin
+            If (i <= High(S.E2)) and (S.E2[i] <> Nil) Then
+              V := DimArray(S.E2[i])
+            Else
+              If S.E[i] <> Nil Then
+                V := EvalN(S.E[i])
+              Else
+                V := VNil;
+            k := CurProc.Statics.Names.Add(UpperCase(S.Names[i]));
+            SetLength(CurProc.Statics.Vals, k + 1);
+            CurProc.Statics.Vals[k] := V;
+            End;
+          End;
+        Exit;
+        End;
       For i := 0 to High(S.Names) Do
         Begin
         If (i <= High(S.E2)) and (S.E2[i] <> Nil) Then
@@ -112,7 +136,7 @@ Function InArea(I: TXInterp; S: TXStmt): TArea;
 
   Begin
   If S.InE = Nil Then
-    Result := I.Areas[I.CurArea]
+    Result := I.Cur
   Else
     Begin
     V := I.EvalN(S.InE);
@@ -676,6 +700,31 @@ Procedure TXInterp.ExecCmd(S: TXStmt);
       ErrorCmd := S.ToName;
     Exit;
     End;
+  If S.Cmd = 'JOIN' Then
+    Begin
+    JoinWith(S);
+    Exit;
+    End;
+  If S.Cmd = 'UPDATE' Then
+    Begin
+    UpdateFrom(S);
+    Exit;
+    End;
+  If (S.Cmd = 'CREATE') and (S.ExtraE <> Nil) Then
+    Begin
+    CreateFrom(S);
+    Exit;
+    End;
+  If S.Cmd = 'SAVE' Then
+    Begin
+    SaveMemory(S);
+    Exit;
+    End;
+  If S.Cmd = 'RESTORE' Then
+    Begin
+    RestoreMemory(S);
+    Exit;
+    End;
   If S.Cmd = 'RELEASE' Then
     Begin
     If S.Opts <> '' Then
@@ -966,6 +1015,8 @@ Procedure TXInterp.ExecSet(S: TXStmt);
     Else
       SearchPath := '';
     End
+  Else If W = 'RELATION' Then
+    SetRelation(S)
   Else If W = 'FILTER' Then
     Begin
     A := Cur;

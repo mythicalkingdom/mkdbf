@@ -94,7 +94,13 @@ Roughly in the order we mean to do them.
   with scripted keys and the printed grid, not against Harbour. Open: tested only in a pty by hand on Unix and not at all on a real
   Windows console; `BROWSE` needs scrolling by column / field type tuning, `EDIT` is limited to one screen of fields, memo fields cannot be
   edited, `SET FORMAT`, `@ GET` colours per state, `SET KEY`, mouse. The text-mode browser (DOS Alpha Four style) would build on this.
-- [ ] `JOIN`, `UPDATE`, `CREATE` / `MODIFY STRUCTURE`, `COPY STRUCTURE EXTENDED`, `SET RELATION`, `SET SKIP`, report and label forms.
-- [ ] Lexical `LOCAL`, blocks that keep their variables, `ErrorBlock`, `TRY/CATCH`, `STATIC` that lives between calls, `DO ... WITH` by reference.
-- [ ] Clipper parts: more of its functions (`DBF*` family, `AFIELDS`, `HB_*`), `#include` / `#define`, `SET KEY`, `MEMOREAD/MEMOWRITE`, `SAVE/RESTORE`.
+- [x] Phase 3 (checked against Harbour): `SET RELATION` (record number or indexed, chained, followed lazily when a child is used),
+  `alias->(expr)`, `UPDATE FROM ... ON ... REPLACE`, `JOIN WITH`, `COPY STRUCTURE EXTENDED`, `CREATE ... FROM`, `DBCREATE`, `DBSTRUCT`,
+  `FIELDTYPE/FIELDSIZE/FIELDDECI`, `STATIC` (file level and in a procedure, kept between calls), the preprocessor (`#define` with and without
+  parameters, `#undef`, `#ifdef` / `#ifndef` / `#else` / `#endif`, `#include`), `SAVE TO` / `RESTORE FROM` (Clipper `.mem` layout, reads
+  Harbour's files), `MEMOREAD`, `MEMOWRIT`, `FERASE`, `FRENAME`.
+- [ ] `SET SKIP` (one parent to many children), `MODIFY STRUCTURE`, interactive `CREATE`, report and label forms. `JOIN` follows dBase (fields from both
+  tables); Harbour's own `JOIN` keeps only fields of the current table, so the test uses those. `SAVE` also saves `LOCAL`s (xb has no lexical scope).
+- [ ] Lexical `LOCAL`, blocks that keep their variables, `ErrorBlock`, `DO ... WITH` by reference. (Harbour 3.0 has no `TRY/CATCH` either.)
+- [ ] Clipper parts: more of its functions (`DBF*` family, `AFIELDS`, `HB_*`), `#command` / `#translate`, `SET KEY`.
 - [ ] Check `LIST` / `DISPLAY` layout and number display in `?` against dBase itself (Harbour's differ in places).

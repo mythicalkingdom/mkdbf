@@ -10,7 +10,7 @@ Unit XBRun;
 
 Interface
 
-Uses SysUtils, Classes, XBVal, XBLex, XBExpr, XBFunc, XBData, XBScr;
+Uses SysUtils, Classes, XBVal, XBLex, XBExpr, XBFunc, XBData, XBScr, XBPre;
 
 Type
   TXStmtKind = (skNop, skAssign, skStore, skPrint, skIf, skElseIf, skElse, skEndIf, skWhile, skEndDo,
@@ -37,7 +37,17 @@ Type
     Destructor Destroy; Override;
     End;
 
+  { the STATIC variables of a procedure, or of a whole file: they live between the calls }
+  TXStatics = Class
+    Names: TStringList;
+    Vals: Array of TXVal;
+    Constructor Create;
+    Destructor Destroy; Override;
+    Function IndexOf(Const Nm: String): Integer;
+    End;
+
   TXProc = Class
+    Statics, FileStatics: TXStatics;
     Name: String;
     FileName: String;
     Params: Array of String;
@@ -62,6 +72,8 @@ Type
     OldVal: TXVal;
     End;
 
+  TIntArr = Array of Integer;
+
   EXQuit = Class(Exception);
   EXBreak = Class(Exception)
     Val: TXVal;
@@ -70,7 +82,15 @@ Type
   TXInterp = Class(TXContext)
     Procs: TStringList;              { name -> TXProc }
     MainProcs: TList;
+    PreDefs: TPreDefs;                        { #define names, kept from file to file }
+    FileStatics: TList;                       { the STATIC stores of the files, owned here }
     Areas: Array[1..250] of TArea;
+    RelOn: Array[1..250] of Boolean;          { SET RELATION: the child area has a parent }
+    RelBusy: Array[1..250] of Boolean;
+    RelParent: Array[1..250] of Integer;
+    RelAlias: Array[1..250] of String;
+    RelE: Array[1..250] of TXNode;
+    RelLast: Array[1..250] of LongInt;        { the parent record when the child was last positioned }
     CurArea: Integer;
     Level: Integer;
     CurProc: TXProc;
@@ -124,6 +144,7 @@ Type
     { TXContext }
     Function LookupName(Const Nm: String; Out V: TXVal): Boolean; Override;
     Function LookupAlias(Const Alias, Fld: String; Out V: TXVal): Boolean; Override;
+    Function EvalIn(Const Alias: String; N: TXNode): TXVal; Override;
     Function CallFunction(Const Nm: String; Var Args: Array of TXVal; Out R: TXVal): Boolean; Override;
     Function RunBlock(B: TXBlock; Var Args: Array of TXVal): TXVal; Override;
     Procedure SetName(Const Nm: String; Const V: TXVal); Override;
@@ -142,7 +163,12 @@ Type
     Procedure ReleaseVar(Const Nm: String);
     Procedure ReleaseAll(Const Mask: String; Except_: Boolean; All: Boolean);
     Function Cur: TArea;
+    Function FindStatic(Const Nm: String; Out St: TXStatics): Integer;
+    Procedure SyncRel(A: TArea);
+    Procedure SetRelation(S: TXStmt);
+    Procedure ClearRelations(Parent: Integer);
     Function AreaFor(Const Alias: String): TArea;
+    Function AreaRaw(Const Alias: String): TArea;
     Procedure ExecStmt(S: TXStmt);
     Procedure ExecCmd(S: TXStmt);
     Function EvalN(N: TXNode): TXVal;
@@ -153,6 +179,12 @@ Type
     Procedure AppendFromFile(S: TXStmt);
     Procedure SortTo(S: TXStmt);
     Procedure TotalTo(S: TXStmt);
+    Procedure CopyStructExt(A: TArea; Const Idx: TIntArr; Const Nm: String);
+    Procedure CreateFrom(S: TXStmt);
+    Procedure UpdateFrom(S: TXStmt);
+    Procedure JoinWith(S: TXStmt);
+    Procedure SaveMemory(S: TXStmt);
+    Procedure RestoreMemory(S: TXStmt);
     Procedure BrowseCmd(S: TXStmt);
     Procedure EditCmd(S: TXStmt);
     Procedure ExecAt(S: TXStmt);
@@ -189,5 +221,7 @@ Uses MKExpr, MKIdxAbs, MKIdxOpn, MKFile, MKDBF, XBTerm, XBPict;
 {$I xbcopy.inc}
 {$I xbscreen.inc}
 {$I xbbrowse.inc}
+{$I xbmem.inc}
+{$I xbjoin.inc}
 
 End.

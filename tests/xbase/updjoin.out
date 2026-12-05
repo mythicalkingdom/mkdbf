@@ -1,0 +1,23 @@
+
+         2 NAME SALARY         31
+         1: Ithz 1   7316.78
+         2: Ixme 3   5784.62
+         3: Ojun 4   6747.20
+         4: Mjjg 6   3589.48
+         5: Muvj 7   5629.68
+         6: Qrim 8   4762.19
+         2: ADM     8     39624.60
+         1: ENG    11     72921.14
+         3: HR    12     50483.31
+         4: ZZZ     0         0.00
+         2: ADM    16
+         1: ENG    22
+         3: HR    24
+         4: ZZZ     0
+         1: NAME C  12   0
+         2: DEPT C   3   0
+         3: SALARY N   9   2
+         4: AGE N   3   0
+         5: HIRED D   8   0
+         6: ACTIVE L   1   0
+NEWTAB          6 DEPT N          0          6

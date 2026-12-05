@@ -83,6 +83,7 @@ call :scratch
 pushd "!SCR!"
 for %%T in ("%ROOT%tests\xbase\*.out") do (
   copy /y "%ROOT%tests\xbase\*.dbf" . >nul
+  copy /y "%ROOT%tests\xbase\*.ch" . >nul
   copy /y "%ROOT%tests\xbase\%%~nT.prg" . >nul
   "%ROOT%build\xb.exe" %%~nT.prg > %%~nT.got 2>&1
   powershell -NoProfile -Command "if ((Get-Content '%%~nT.got' -Raw).Replace([string][char]13,'') -ceq (Get-Content '%%T' -Raw).Replace([string][char]13,'')) { exit 0 } else { exit 1 }"

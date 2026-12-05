@@ -1,0 +1,6 @@
+
+        14         11 hello LIMIT stays in a string NAME in hello
+debug on
+not release
+debug gone
+         6

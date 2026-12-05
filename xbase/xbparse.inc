@@ -27,12 +27,29 @@ Destructor TXStmt.Destroy;
   Inherited Destroy;
   End;
 
+Constructor TXStatics.Create;
+  Begin
+  Names := TStringList.Create;
+  End;
+
+Destructor TXStatics.Destroy;
+  Begin
+  Names.Free;
+  Inherited Destroy;
+  End;
+
+Function TXStatics.IndexOf(Const Nm: String): Integer;
+  Begin
+  Result := Names.IndexOf(UpperCase(Nm));
+  End;
+
 Destructor TXProc.Destroy;
   Var
     i: Integer;
 
   Begin
   For i := 0 to High(Stmts) Do Stmts[i].Free;
+  Statics.Free;
   Inherited Destroy;
   End;
 
@@ -43,7 +60,7 @@ Type
     End;
 
 Const
-  CmdTable: Array[1..49] of TCmdDef = (
+  CmdTable: Array[1..53] of TCmdDef = (
     (Nm: 'USE'; Min: 3), (Nm: 'SELECT'; Min: 4), (Nm: 'GOTO'; Min: 4), (Nm: 'GO'; Min: 2),
     (Nm: 'SKIP'; Min: 4), (Nm: 'APPEND'; Min: 4), (Nm: 'REPLACE'; Min: 4), (Nm: 'DELETE'; Min: 4),
     (Nm: 'RECALL'; Min: 4), (Nm: 'LIST'; Min: 4), (Nm: 'DISPLAY'; Min: 4), (Nm: 'LOCATE'; Min: 4),
@@ -55,7 +72,8 @@ Const
     (Nm: 'RUN'; Min: 3), (Nm: 'RENAME'; Min: 4), (Nm: 'COMMIT'; Min: 4), (Nm: 'UNLOCK'; Min: 4),
     (Nm: 'CREATE'; Min: 4), (Nm: 'BROWSE'; Min: 4), (Nm: 'ON'; Min: 2), (Nm: 'SORT'; Min: 4), (Nm: 'RELEASE'; Min: 4),
     (Nm: 'TOTAL'; Min: 4), (Nm: 'CLS'; Min: 3), (Nm: 'READ'; Min: 4), (Nm: 'MENU'; Min: 4), (Nm: 'KEYBOARD'; Min: 4),
-    (Nm: 'SCREENDUMP'; Min: 10), (Nm: 'EDIT'; Min: 4), (Nm: 'CHANGE'; Min: 4));
+    (Nm: 'SCREENDUMP'; Min: 10), (Nm: 'EDIT'; Min: 4), (Nm: 'CHANGE'; Min: 4),
+    (Nm: 'SAVE'; Min: 4), (Nm: 'RESTORE'; Min: 4), (Nm: 'JOIN'; Min: 4), (Nm: 'UPDATE'; Min: 4));
 
   { words that end a list of expressions in a command }
   ClauseWords: Array[1..22] of String = ('FOR', 'WHILE', 'ALL', 'NEXT', 'REST', 'RECORD', 'TO', 'OFF', 'FIELDS',
@@ -1117,6 +1135,33 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
         Begin
         Inc(Ps.P);
         S.Opts := ' TO ';
+        If PMore(Ps) and (S.Names[0] = 'RELATION') Then
+          Begin
+          While PMore(Ps) Do
+            Begin
+            If PKw(Ps, 'ADDITIVE', 4) Then
+              Begin
+              S.Opts := S.Opts + 'ADDITIVE ';
+              Inc(Ps.P);
+              Continue;
+              End;
+            A := Ps.P;
+            PExpr(Ps).Free;
+            B := Ps.P;
+            If Not PKw(Ps, 'INTO', 4) Then
+              XError('syntax error: INTO expected', 1);
+            Inc(Ps.P);
+            If PTok(Ps).Kind <> tkIdent Then
+              XError('syntax error: alias expected', 1);
+            AddName(S, PTok(Ps).Text);
+            AddName(S, Trim(Copy(Ps.Line, Ps.Toks[A].Pos, Ps.Toks[B].Pos - Ps.Toks[A].Pos)));
+            Inc(Ps.P);
+            If PIsOp(Ps, ',') Then
+              Inc(Ps.P);
+            End;
+          S.Opts := ' TO ' + S.Opts;
+          End
+        Else
         If PMore(Ps) and ((S.Names[0] = 'COLOR') or (S.Names[0] = 'COLOUR')) Then
           Begin
           If PTok(Ps).Kind = tkStr Then
@@ -1214,6 +1259,37 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
     If Cmd = 'KEYBOARD' Then
       Begin
       AddE(S, PExpr(Ps));
+      Exit;
+      End;
+    If Cmd = 'SAVE' Then
+      Begin
+      If PKw(Ps, 'TO', 2) Then
+        Inc(Ps.P);
+      S.ToE := PFileSpec(Ps);
+      If PKw(Ps, 'ALL', 3) Then
+        Begin
+        S.Opts := ' ALL ';
+        Inc(Ps.P);
+        If PKw(Ps, 'LIKE', 4) or PKw(Ps, 'EXCEPT', 6) Then
+          Begin
+          S.Opts := S.Opts + UpperCase(PTok(Ps).Text) + ' ';
+          Inc(Ps.P);
+          S.ToName := UpperCase(Trim(Copy(Ps.Line, PTok(Ps).Pos, Length(Ps.Line))));
+          Ps.P := Length(Ps.Toks);
+          End;
+        End;
+      Exit;
+      End;
+    If Cmd = 'RESTORE' Then
+      Begin
+      If PKw(Ps, 'FROM', 4) Then
+        Inc(Ps.P);
+      S.ToE := PFileSpec(Ps);
+      If PKw(Ps, 'ADDITIVE', 4) Then
+        Begin
+        S.Opts := ' ADDITIVE ';
+        Inc(Ps.P);
+        End;
       Exit;
       End;
     If Cmd = 'RELEASE' Then
@@ -1356,9 +1432,68 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
         S.Cmd := 'EDIT';
       Exit;
       End;
+    If Cmd = 'JOIN' Then
+      Begin
+      PClauses(Ps, S, False);
+      Exit;
+      End;
+    If Cmd = 'UPDATE' Then
+      Begin
+      { UPDATE [ON key] FROM alias [ON key] REPLACE f WITH e [, ...] [RANDOM] }
+      While PMore(Ps) Do
+        Begin
+        If PKw(Ps, 'ON', 2) Then
+          Begin
+          Inc(Ps.P);
+          S.ExtraE := PExpr(Ps);
+          End
+        Else
+        If PKw(Ps, 'FROM', 4) Then
+          Begin
+          Inc(Ps.P);
+          S.TargetName := PTok(Ps).Text;
+          Inc(Ps.P);
+          End
+        Else
+        If PKw(Ps, 'RANDOM', 4) Then
+          Begin
+          S.Opts := ' RANDOM ';
+          Inc(Ps.P);
+          End
+        Else
+        If PKw(Ps, 'REPLACE', 4) Then
+          Begin
+          Inc(Ps.P);
+          Repeat
+            AddName(S, PTok(Ps).Text);
+            Inc(Ps.P);
+            If Not PKw(Ps, 'WITH', 4) Then
+              XError('syntax error: WITH expected', 1);
+            Inc(Ps.P);
+            AddE(S, PExpr(Ps));
+            If PIsOp(Ps, ',') Then
+              Begin
+              Inc(Ps.P);
+              Continue;
+              End;
+            Break;
+          Until False;
+          End
+        Else
+          XError('syntax error at ' + PTok(Ps).Text, 1);
+        End;
+      Exit;
+      End;
     If (Cmd = 'CREATE') Then
       Begin
       S.Opts := ' ' + Cmd + ' ';
+      If PMore(Ps) Then
+        S.ToE := PFileSpec(Ps);
+      If PKw(Ps, 'FROM', 4) Then
+        Begin
+        Inc(Ps.P);
+        S.ExtraE := PFileSpec(Ps);
+        End;
       While PMore(Ps) Do
         Inc(Ps.P);
       Exit;

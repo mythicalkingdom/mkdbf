@@ -352,6 +352,75 @@ Function FieldShown(A: TArea; k: Integer): String;
 
 { ---------------- the database functions ---------------- }
 
+{ DBCREATE(file, { {name, type, len, dec}, ... }) : a dBase III table }
+Procedure DBCreateFromArray(Const Nm: String; Const Struct: TXVal);
+  Var
+    DBO: DataBase;
+    Arr: TXArray;
+    Row: TXArray;
+    i, e: Integer;
+    Base: String;
+
+  Begin
+  Base := Nm;
+  If (Length(Base) > 4) and (UpperCase(Copy(Base, Length(Base) - 3, 4)) = '.DBF') Then
+    Base := Copy(Base, 1, Length(Base) - 4);
+  Arr := TXArray(Struct.Obj.Instance);
+  DBO.Init(Base);
+  For i := 0 to High(Arr.Items) Do
+    Begin
+    Row := TXArray(Arr.Items[i].Obj.Instance);
+    e := 0;
+    If High(Row.Items) >= 3 Then e := Round(Row.Items[3].N);
+    DBO.AddField(UpperCase(Row.Items[0].S), UpCase(Row.Items[1].S[1]), Round(Row.Items[2].N), e);
+    End;
+  DBO.DBCreate;
+  e := DBO.DBError;
+  DBO.Done;
+  If e <> 0 Then
+    XError('Cannot create ' + Nm + ' (error ' + IntToStr(e) + ')', 1);
+  End;
+
+Function ReadWholeFile(Const Fn: String): AnsiString;
+  Var
+    F: File;
+
+  Begin
+  Result := '';
+  If Not FileExists(Fn) Then
+    Exit;
+  AssignFile(F, Fn);
+  FileMode := 0;
+  {$I-}
+  Reset(F, 1);
+  {$I+}
+  If IOResult <> 0 Then
+    Exit;
+  SetLength(Result, FileSize(F));
+  If Length(Result) > 0 Then
+    BlockRead(F, Result[1], Length(Result));
+  CloseFile(F);
+  If (Length(Result) > 0) and (Result[Length(Result)] = #26) Then
+    SetLength(Result, Length(Result) - 1);          { the Ctrl-Z that ends a DOS text file }
+  End;
+
+Function WriteWholeFile(Const Fn, Text: String): Boolean;
+  Var
+    F: File;
+
+  Begin
+  AssignFile(F, Fn);
+  {$I-}
+  Rewrite(F, 1);
+  {$I+}
+  Result := IOResult = 0;
+  If Not Result Then
+    Exit;
+  If Length(Text) > 0 Then
+    BlockWrite(F, Text[1], Length(Text));
+  CloseFile(F);
+  End;
+
 Function TXInterp.DbFunc(Const Nm: String; Var A: Array of TXVal; Out R: TXVal): Boolean;
   Var
     Ar: TArea;
@@ -420,6 +489,39 @@ Function TXInterp.DbFunc(Const Nm: String; Var A: Array of TXVal; Out R: TXVal):
     Else
       R := VChar('');
     End
+  Else If (Nm = 'FIELDTYPE') or (Nm = 'FIELDSIZE') or (Nm = 'FIELDDECI') Then
+    Begin
+    Ar := AreaArg(1);
+    k := Round(A[0].N);
+    If (Ar <> Nil) and Ar.Used and (k >= 1) and (k <= Ar.FieldCount) Then
+      Begin
+      If Nm = 'FIELDTYPE' Then R := VChar(Ar.FieldType(k))
+      Else If Nm = 'FIELDSIZE' Then R := VInt(Ar.FieldLen(k))
+      Else R := VInt(Ar.FieldDec(k));
+      End
+    Else
+      If Nm = 'FIELDTYPE' Then R := VChar('') Else R := VInt(0);
+    End
+  Else If Nm = 'DBSTRUCT' Then
+    Begin
+    Ar := AreaArg(0);
+    R := VArray(0);
+    If (Ar <> Nil) and Ar.Used Then
+      Begin
+      R := VArray(Ar.FieldCount);
+      For k := 1 to Ar.FieldCount Do
+        Begin
+        TXArray(R.Obj.Instance).Items[k - 1] := VArray(4);
+        With TXArray(TXArray(R.Obj.Instance).Items[k - 1].Obj.Instance) Do
+          Begin
+          Items[0] := VChar(UpperS(Ar.FieldNameOf(k)));
+          Items[1] := VChar(Ar.FieldType(k));
+          Items[2] := VInt(Ar.FieldLen(k));
+          Items[3] := VInt(Ar.FieldDec(k));
+          End;
+        End;
+      End;
+    End
   Else If Nm = 'FIELDNAME' Then
     Begin
     Ar := AreaArg(1);
@@ -450,6 +552,25 @@ Function TXInterp.DbFunc(Const Nm: String; Var A: Array of TXVal; Out R: TXVal):
       R := A[1];
       End;
     End
+  Else If (Nm = 'DBCREATE') and (Length(A) >= 2) and (A[1].Kind = xkArray) Then
+    Begin
+    DBCreateFromArray(A[0].S, A[1]);
+    R := VLogic(True);
+    End
+  Else If (Nm = 'FERASE') and (Length(A) >= 1) Then
+    Begin
+    If DeleteFile(A[0].S) Then R := VNum(0) Else R := VNum(-1);
+    End
+  Else If (Nm = 'FRENAME') and (Length(A) >= 2) Then
+    Begin
+    If RenameFile(A[0].S, A[1].S) Then R := VNum(0) Else R := VNum(-1);
+    End
+  Else If (Nm = 'MEMOREAD') and (Length(A) >= 1) Then
+    Begin
+    R := VChar(ReadWholeFile(A[0].S));
+    End
+  Else If ((Nm = 'MEMOWRIT') or (Nm = 'MEMOWRITE')) and (Length(A) >= 2) Then
+    R := VLogic(WriteWholeFile(A[0].S, A[1].S))
   Else If Nm = 'ALIAS' Then
     Begin
     Ar := AreaArg(0);

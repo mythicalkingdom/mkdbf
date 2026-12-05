@@ -1,9 +1,6 @@
 { xbcopy.inc - COPY TO, COPY STRUCTURE, COPY FILE, APPEND FROM, SORT, TOTAL: tables and text files.
   Included by XBRun. }
 
-Type
-  TIntArr = Array of Integer;
-
 Function WithExt(Const Nm, Ext: String): String;
   Begin
   If Pos('.', ExtractFileName(Nm)) > 0 Then
@@ -131,6 +128,11 @@ Procedure TXInterp.CopyTo(S: TXStmt);
   Sdf := Pos(' SDF ', S.Opts) > 0;
   Del := Pos(' DELIMITED ', S.Opts) > 0;
   Idx := FieldSubset(A, S);
+  If (Pos(' STRUCTURE ', S.Opts) > 0) and (Pos(' EXTENDED ', S.Opts) > 0) Then
+    Begin
+    CopyStructExt(A, Idx, Nm);
+    Exit;
+    End;
   If Pos(' STRUCTURE ', S.Opts) > 0 Then
     Begin
     Dst := MakeTable(WithExt(Nm, 'dbf'), A, Idx);
