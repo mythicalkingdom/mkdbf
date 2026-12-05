@@ -35,7 +35,7 @@ Const
 Procedure SetScheme(N: Integer);
 { a left click comes back from Scr.Key as a code above 100000: this unpicks it }
 Function IsClick(K: Integer; Var R, C: Integer): Boolean;
-{ the key behind the hotkey item at column C of a HotBar (F-keys, Esc, Enter, Ctrl-W), 0 when none }
+{ the key behind the hotkey item at column C of a HotBar (F-keys, Esc, Enter, Ctrl-W, ^O), 0 when none }
 Function HotBarKey(Scr: TXScreen; Const Items: Array of String; C: Integer): Integer;
 
 Procedure PutPad(Scr: TXScreen; R, C, W: Integer; Const S: String; Attr: Byte);   { S cut or padded to W }
@@ -111,7 +111,8 @@ Function HotBarKey(Scr: TXScreen; Const Items: Array of String; C: Integer): Int
         End
       Else If K = 'Esc' Then Result := 27
       Else If K = 'Enter' Then Result := 13
-      Else If K = 'Ctrl-W' Then Result := 23;
+      Else If K = 'Ctrl-W' Then Result := 23
+      Else If (K = '^O') or (K = '^O/F10') Then Result := 15;
       Exit;
       End;
     Inc(c0, w);

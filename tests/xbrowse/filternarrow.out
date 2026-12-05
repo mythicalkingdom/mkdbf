@@ -22,4 +22,4 @@
 
 
  W   Record 9 of 40   filter: (UPPER(RTRIM(DEPT)) == "HR") .    3 records match
- F1 Help  F2 Form  F3 Goto  F4 Find  F5 Add  F6 Del  F7 Sort  F9 Filter
+ F1 Help  F2 Form  F3 Goto  F4 Find  F5 Add  F6 Del  F7 Sort  F9 Filter  ^O Menu

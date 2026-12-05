@@ -127,7 +127,7 @@ Function ParseEdit(A: TArea; k: Integer; Const Txt: String; Out V: TXVal; Out Er
   End;
 
 { keys fed to the screen from a text: letters as they are, <Enter> <Esc> <Up> <Down> <Left> <Right> <Home> <End>
-  <PgUp> <PgDn> <Del> <Ins> <Tab> <BTab> <Bksp> <F1> .. <F10>, <Ctrl-P>, <Ctrl-W>, and << for a < }
+  <PgUp> <PgDn> <Del> <Ins> <Tab> <BTab> <Bksp> <F1> .. <F10>, <Ctrl-O>, <Ctrl-P>, <Ctrl-W>, and << for a < }
 { the colour scheme is kept in a small file: $XBROWSE_INI, else .xbrowse in the home folder (xbrowse.ini in APPDATA) }
 Function SettingsFile: String;
   Begin
@@ -188,9 +188,9 @@ Procedure SaveSettings(Colours: Integer);
 
 Procedure FeedKeys(Scr: TXScreen; Const T: String);
   Const
-    Names: Array[0..26] of String = ('ENTER', 'ESC', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'HOME', 'END', 'PGUP', 'PGDN',
-      'DEL', 'INS', 'TAB', 'BTAB', 'BKSP', 'CTRL-P', 'CTRL-W', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10');
-    Codes: Array[0..26] of Integer = (13, 27, 5, 24, 19, 4, 1, 6, 18, 3, 7, 22, 9, 271, 8, 16, 23, 28, -1, -2, -3, -4, -5, -6, -7, -8, -9);
+    Names: Array[0..27] of String = ('ENTER', 'ESC', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'HOME', 'END', 'PGUP', 'PGDN',
+      'DEL', 'INS', 'TAB', 'BTAB', 'BKSP', 'CTRL-O', 'CTRL-P', 'CTRL-W', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10');
+    Codes: Array[0..27] of Integer = (13, 27, 5, 24, 19, 4, 1, 6, 18, 3, 7, 22, 9, 271, 8, 15, 16, 23, 28, -1, -2, -3, -4, -5, -6, -7, -8, -9);
   Var
     i, p, k: Integer;
     N: String;
@@ -422,6 +422,12 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         Inc(Result, Wid[j] + 1);
       End;
 
+    { both keys when the line has room (84 columns), else just Ctrl-O }
+    Function MenuLabel: String;
+      Begin
+      If S.Cols >= 84 Then Result := '^O/F10 Menu' Else Result := '^O Menu';
+      End;
+
     Procedure StatusBars;
       Var
         T: String;
@@ -448,9 +454,9 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Else
         PutPad(S, S.Rows - 2, 0, S.Cols, T, AttrBar);
       If FormMode Then
-        HotBar(S, S.Rows - 1, ['F1 Help', 'F2 Table', 'F3 Goto', 'F4 Find', 'F5 Add', 'F6 Del', 'F7 Sort', 'F9 Filter', 'F10 Menu'])
+        HotBar(S, S.Rows - 1, ['F1 Help', 'F2 Table', 'F3 Goto', 'F4 Find', 'F5 Add', 'F6 Del', 'F7 Sort', 'F9 Filter', MenuLabel])
       Else
-        HotBar(S, S.Rows - 1, ['F1 Help', 'F2 Form', 'F3 Goto', 'F4 Find', 'F5 Add', 'F6 Del', 'F7 Sort', 'F9 Filter', 'F10 Menu']);
+        HotBar(S, S.Rows - 1, ['F1 Help', 'F2 Form', 'F3 Goto', 'F4 Find', 'F5 Add', 'F6 Del', 'F7 Sort', 'F9 Filter', MenuLabel]);
       End;
 
     { ---- the columns: the fields of the table, then fields of related tables ---- }
@@ -1416,7 +1422,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
     { a click on the key bar is the key it shows }
     Function BarKey(C: Integer): Integer;
       Begin
-      Result := HotBarKey(S, ['F1 Help', 'F2 Form', 'F3 Goto', 'F4 Find', 'F5 Add', 'F6 Del', 'F7 Sort', 'F9 Filter', 'F10 Menu'], C);
+      Result := HotBarKey(S, ['F1 Help', 'F2 Form', 'F3 Goto', 'F4 Find', 'F5 Add', 'F6 Del', 'F7 Sort', 'F9 Filter', MenuLabel], C);
       End;
 
     Procedure Help;
@@ -1440,10 +1446,10 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         L.Add('Ctrl-P          print or save the records shown');
         L.Add('Mouse           click a cell to go there, click it again to change it,');
         L.Add('                click a key on the bottom line, the wheel scrolls');
-        L.Add('F10 menu        also: fields from a related table (shown to the right,');
+        L.Add('Ctrl-O / F10    the menu, also: fields from a related table (shown to the right,');
         L.Add('                and changeable), change the fields of the table, colours');
         L.Add('F6              mark the record deleted / bring it back');
-        L.Add('F10             menu');
+        L.Add('Ctrl-O or F10   the menu (F10 is taken by some terminals)');
         L.Add('Esc             stop changing, or go back to the table list');
         PickList(S, 'Help - press Esc', L, 0);
       Finally
@@ -1929,7 +1935,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         16: PrintMenu;
         KF5: AddRecord;
         KF6: ToggleDelete;
-        KF10: Menu;
+        KF10, 15: Menu;
       Else
         If FormMode Then FormKey(Key) Else GridKey(Key);
       End;

@@ -22,7 +22,7 @@
 
 
  W   Record 9 of 40   filter: UPPER(RTRIM(DEPT)) == "HR"   [   Saved w_copy.txt
- F1 Help  F2 Form  F3 Goto  F4 Find  F5 Add  F6 Del  F7 Sort  F9 Filter
+ F1 Help  F2 Form  F3 Goto  F4 Find  F5 Add  F6 Del  F7 Sort  F9 Filter  ^O Menu
 --
 
 Qrsg 9      HR   5593.35 5220120707F
