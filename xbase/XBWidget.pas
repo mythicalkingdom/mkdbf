@@ -38,6 +38,12 @@ Function PickList(Scr: TXScreen; Const Title: String; Items: TStringList; Start:
   accepted, False when Esc.  Key is the key that ended it (Enter, Up, Down, Tab ...). }
 Function LineEdit(Scr: TXScreen; R, C, W: Integer; Var Text: String; First: Integer; Var EndKey: Integer): Boolean;
 
+{ a small box with a question and a line to type the answer in; False when Esc }
+Function Prompt(Scr: TXScreen; Const Title, Question: String; Var Text: String; W: Integer): Boolean;
+{ a text of several lines: arrows, Enter, Backspace, Del, PgUp/PgDn, Home/End; F10 or Ctrl-W keeps it, Esc leaves it.
+  True when the text was kept and is different. Lines end with CR LF. }
+Function MemoEdit(Scr: TXScreen; Const Title: String; Var Text: String): Boolean;
+
 Implementation
 
 Uses SysUtils;
@@ -306,6 +312,177 @@ Function LineEdit(Scr: TXScreen; R, C, W: Integer; Var Text: String; First: Inte
         End;
     End;
   Until False;
+  End;
+
+Function Prompt(Scr: TXScreen; Const Title, Question: String; Var Text: String; W: Integer): Boolean;
+  Var
+    BW, R1, C1, R2, C2, EndK: Integer;
+    Saved: AnsiString;
+
+  Begin
+  BW := Length(Question) + 6;
+  If BW < W + 6 Then BW := W + 6;
+  If BW < Length(Title) + 8 Then BW := Length(Title) + 8;
+  If BW > Scr.Cols - 2 Then BW := Scr.Cols - 2;
+  R1 := (Scr.Rows - 5) div 2;
+  C1 := (Scr.Cols - BW) div 2;
+  R2 := R1 + 4;
+  C2 := C1 + BW - 1;
+  Saved := Scr.Save(R1, C1, R2, C2);
+  BoxDraw(Scr, R1, C1, R2, C2, AttrEdit, Title);
+  PutPad(Scr, R1 + 1, C1 + 3, BW - 6, Question, AttrEdit);
+  If W > BW - 6 Then W := BW - 6;
+  Result := LineEdit(Scr, R1 + 2, C1 + 3, W, Text, 0, EndK);
+  Scr.Restore(R1, C1, R2, C2, Saved);
+  End;
+
+Function MemoEdit(Scr: TXScreen; Const Title: String; Var Text: String): Boolean;
+  Var
+    L: TStringList;
+    Row, Col, Top, Left, K, H, W, i: Integer;
+    Changed: Boolean;
+    Orig, T: String;
+    Saved: AnsiString;
+
+  Procedure Draw;
+    Var
+      r: Integer;
+
+    Begin
+    If Row < Top Then Top := Row;
+    If Row >= Top + H Then Top := Row - H + 1;
+    If Col < Left Then Left := Col;
+    If Col >= Left + W Then Left := Col - W + 1;
+    For r := 0 to H - 1 Do
+      If Top + r < L.Count Then
+        PutPad(Scr, 2 + r, 2, W, Copy(L[Top + r], Left + 1, W), AttrEdit)
+      Else
+        PutPad(Scr, 2 + r, 2, W, '', AttrEdit);
+    PutPad(Scr, Scr.Rows - 2, 2, W, 'Line ' + IntToStr(Row + 1) + ' of ' + IntToStr(L.Count) + '   column ' + IntToStr(Col + 1), AttrBox);
+    Scr.GoTo_(2 + Row - Top, 2 + Col - Left);
+    End;
+
+  Function Joined: String;
+    Var
+      j: Integer;
+
+    Begin
+    Result := '';
+    For j := 0 to L.Count - 1 Do
+      Begin
+      If j > 0 Then Result := Result + #13#10;
+      Result := Result + L[j];
+      End;
+    End;
+
+  Begin
+  Result := False;
+  Orig := Text;
+  L := TStringList.Create;
+  Saved := Scr.Save(0, 0, Scr.Rows - 1, Scr.Cols - 1);
+  Begin
+    T := StringReplace(Text, #13#10, #10, [rfReplaceAll]);
+    T := StringReplace(T, #13, #10, [rfReplaceAll]);
+    i := Pos(#10, T);
+    While i > 0 Do
+      Begin
+      L.Add(Copy(T, 1, i - 1));
+      T := Copy(T, i + 1, Length(T));
+      i := Pos(#10, T);
+      End;
+    L.Add(T);
+    H := Scr.Rows - 5;
+    W := Scr.Cols - 4;
+    BoxDraw(Scr, 0, 0, Scr.Rows - 3, Scr.Cols - 1, AttrBox, Title);
+    HotBar(Scr, Scr.Rows - 1, ['F10 Keep', 'Ctrl-W Keep', 'Esc Leave']);
+    Row := 0;
+    Col := 0;
+    Top := 0;
+    Left := 0;
+    Changed := False;
+    Repeat
+      Draw;
+      K := Scr.Key(-1);
+      Case K Of
+        KUp: If Row > 0 Then Dec(Row);
+        KDown: If Row < L.Count - 1 Then Inc(Row);
+        KLeft:
+          If Col > 0 Then Dec(Col)
+          Else If Row > 0 Then Begin Dec(Row); Col := Length(L[Row]); End;
+        KRight:
+          If Col < Length(L[Row]) Then Inc(Col)
+          Else If Row < L.Count - 1 Then Begin Inc(Row); Col := 0; End;
+        KHome: Col := 0;
+        KEnd: Col := Length(L[Row]);
+        KPgUp: Begin Row := Row - H + 1; If Row < 0 Then Row := 0; End;
+        KPgDn: Begin Row := Row + H - 1; If Row > L.Count - 1 Then Row := L.Count - 1; End;
+        KEnter:
+          Begin
+          L.Insert(Row + 1, Copy(L[Row], Col + 1, Length(L[Row])));
+          L[Row] := Copy(L[Row], 1, Col);
+          Inc(Row);
+          Col := 0;
+          Changed := True;
+          End;
+        KBack:
+          If Col > 0 Then
+            Begin
+            L[Row] := Copy(L[Row], 1, Col - 1) + Copy(L[Row], Col + 1, Length(L[Row]));
+            Dec(Col);
+            Changed := True;
+            End
+          Else If Row > 0 Then
+            Begin
+            Col := Length(L[Row - 1]);
+            L[Row - 1] := L[Row - 1] + L[Row];
+            L.Delete(Row);
+            Dec(Row);
+            Changed := True;
+            End;
+        KDel:
+          If Col < Length(L[Row]) Then
+            Begin
+            L[Row] := Copy(L[Row], 1, Col) + Copy(L[Row], Col + 2, Length(L[Row]));
+            Changed := True;
+            End
+          Else If Row < L.Count - 1 Then
+            Begin
+            L[Row] := L[Row] + L[Row + 1];
+            L.Delete(Row + 1);
+            Changed := True;
+            End;
+        KF10, 23:
+          Begin
+          T := Joined;
+          If T <> Orig Then
+            Begin
+            Text := T;
+            Result := True;
+            End;
+          Break;
+          End;
+        KEsc:
+          Begin
+          If Changed Then
+            Begin
+            If Ask(Scr, 'Throw away what you typed?') Then Break;
+            End
+          Else
+            Break;
+          End;
+      Else
+        If (K >= 32) and (K < 256) Then
+          Begin
+          L[Row] := Copy(L[Row], 1, Col) + Chr(K) + Copy(L[Row], Col + 1, Length(L[Row]));
+          Inc(Col);
+          Changed := True;
+          End;
+      End;
+      If Col > Length(L[Row]) Then Col := Length(L[Row]);
+    Until False;
+  Scr.Restore(0, 0, Scr.Rows - 1, Scr.Cols - 1, Saved);
+  L.Free;
+  End;
   End;
 
 End.

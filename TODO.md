@@ -116,7 +116,7 @@ Roughly in the order we mean to do them.
 
 ## xbrowse (text-mode browser, `xbase/xbrowse.pas`, `xbase/xbbrowser.inc`, widgets in `XBWidget.pas`)
 - [x] Phase 1: table chooser, grid and form views (F2 switches), change values in both (Enter or just type), add (F5), delete/recall (F6), go to record (F3), help (F1), menu (F10). Tests `tests/xbrowse/` feed keys with `-k` and compare the screen (`<Enter> <Esc> <Down> <F2> ...`).
-- [ ] Phase 2: find, sort / indexes, record form details, memo editing.
+- [x] Phase 2: find (F4, F8 next, any field incl. memo text), order/sort (F7: existing indexes, or make an index on a field, either way), field hints in the form, memo editing (Enter on a memo field, F10/Ctrl-W keeps).
 - [ ] Phase 3: filters ("show only records where"), global change.
 - [ ] Phase 4: print / export, reports and labels.
 - [ ] Phase 5: design screen, settings file, mouse, polish.

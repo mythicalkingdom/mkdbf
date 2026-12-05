@@ -22,6 +22,20 @@ Function DbfRecordCount(Const Fn: String): Int64;
   End;
   End;
 
+{ what a field takes, for the form }
+Function FieldHintOf(A: TArea; k: Integer): String;
+  Begin
+  Case A.FieldType(k) Of
+    'C': Result := 'text, up to ' + IntToStr(A.FieldLen(k)) + ' characters';
+    'N', 'F': If A.FieldDec(k) > 0 Then Result := 'number, ' + IntToStr(A.FieldDec(k)) + ' decimals' Else Result := 'whole number';
+    'D': Result := 'date, like ' + DateToText(CivilToJD(2001, 2, 3));
+    'L': Result := 'T or F (yes or no)';
+    'M': Result := 'memo: Enter to read or write';
+  Else
+    Result := '';
+  End;
+  End;
+
 { the text a field starts with when it is edited }
 Function EditText(A: TArea; k: Integer): String;
   Var
@@ -110,12 +124,12 @@ Function ParseEdit(A: TArea; k: Integer; Const Txt: String; Out V: TXVal; Out Er
   End;
 
 { keys fed to the screen from a text: letters as they are, <Enter> <Esc> <Up> <Down> <Left> <Right> <Home> <End>
-  <PgUp> <PgDn> <Del> <Ins> <Tab> <BTab> <Bksp> <F1> .. <F10>, and << for a < }
+  <PgUp> <PgDn> <Del> <Ins> <Tab> <BTab> <Bksp> <F1> .. <F10>, <Ctrl-W>, and << for a < }
 Procedure FeedKeys(Scr: TXScreen; Const T: String);
   Const
-    Names: Array[0..21] of String = ('ENTER', 'ESC', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'HOME', 'END', 'PGUP', 'PGDN',
-      'DEL', 'INS', 'TAB', 'BTAB', 'BKSP', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F10');
-    Codes: Array[0..21] of Integer = (13, 27, 5, 24, 19, 4, 1, 6, 18, 3, 7, 22, 9, 271, 8, 28, -1, -2, -3, -4, -5, -9);
+    Names: Array[0..25] of String = ('ENTER', 'ESC', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'HOME', 'END', 'PGUP', 'PGDN',
+      'DEL', 'INS', 'TAB', 'BTAB', 'BKSP', 'CTRL-W', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10');
+    Codes: Array[0..25] of Integer = (13, 27, 5, 24, 19, 4, 1, 6, 18, 3, 7, 22, 9, 271, 8, 23, 28, -1, -2, -3, -4, -5, -6, -7, -8, -9);
   Var
     i, p, k: Integer;
     N: String;
@@ -236,6 +250,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       CurRow, ColIdx, FirstCol, H, nVis, FormTop: Integer;
       FormMode, Leave: Boolean;
       Msg: String;
+      FindCol: Integer;
+      FindText: String;
       i, Key: Integer;
 
     Function NextRec(Rec: LongInt): LongInt;
@@ -310,16 +326,19 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       If A.Ord > 0 Then T := T + '   in order of ' + A.Orders[A.Ord - 1].Name;
       If A.FilterText <> '' Then T := T + '   filter on';
       If FormMode Then T := T + '   [Form]' Else T := T + '   [Table]';
-      PutPad(S, S.Rows - 2, 0, S.Cols, T, AttrBar);
       If Msg <> '' Then
         Begin
+        If Length(T) > S.Cols - Length(Msg) - 4 Then T := Copy(T, 1, S.Cols - Length(Msg) - 4);
+        PutPad(S, S.Rows - 2, 0, S.Cols, T, AttrBar);
         PutPad(S, S.Rows - 2, S.Cols - Length(Msg) - 2, Length(Msg) + 2, ' ' + Msg, AttrWarn);
         Msg := '';
-        End;
-      If FormMode Then
-        HotBar(S, S.Rows - 1, ['F1 Help', 'F2 Table', 'F3 Go to', 'F5 Add', 'F6 Delete', 'F10 Menu', 'PgUp/PgDn Record', 'Esc Back'])
+        End
       Else
-        HotBar(S, S.Rows - 1, ['F1 Help', 'F2 Form', 'F3 Go to', 'F5 Add', 'F6 Delete', 'F10 Menu', 'Enter Change', 'Esc Back']);
+        PutPad(S, S.Rows - 2, 0, S.Cols, T, AttrBar);
+      If FormMode Then
+        HotBar(S, S.Rows - 1, ['F1 Help', 'F2 Table', 'F3 Go to', 'F4 Find', 'F5 Add', 'F6 Delete', 'F7 Sort', 'F10 Menu', 'Esc Back'])
+      Else
+        HotBar(S, S.Rows - 1, ['F1 Help', 'F2 Form', 'F3 Go to', 'F4 Find', 'F5 Add', 'F6 Delete', 'F7 Sort', 'F10 Menu', 'Esc Back']);
       End;
 
     Procedure DrawGrid;
@@ -375,6 +394,26 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
 
     { ---- changing a value ---- }
     { edit field k of the current record at the screen place R, C; the key that ended it comes back, 0 for none }
+    Function EditMemo(k: Integer): Integer;
+      Var
+        Txt: String;
+
+      Begin
+      Result := 0;
+      A.GoRec(CurRec);
+      Txt := A.MemoText(k);
+      If MemoEdit(S, 'Memo ' + UpperCase(A.FieldNameOf(k)) + '  (record ' + IntToStr(CurRec) + ')', Txt) Then
+        Try
+          StoreField(A, k, VChar(Txt));
+          Msg := 'The memo was saved';
+          Result := KEnter;
+        Except
+          On E: Exception Do
+            Notice(S, E.Message, True);
+        End;
+      A.GoRec(CurRec);
+      End;
+
     Function EditAt(k, R, C, W: Integer; First: Integer): Integer;
       Var
         Txt, Err: String;
@@ -383,12 +422,14 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
 
       Begin
       Result := 0;
-      If (CurRec = 0) or (A.FieldType(k) in ['M', 'G', 'P', 'B', '0']) Then
+      If (CurRec <> 0) and (A.FieldType(k) = 'M') Then
         Begin
-        If (CurRec <> 0) and (A.FieldType(k) in ['M', 'G', 'P']) Then
-          Msg := 'Memo fields are shown here, not changed';
+        If (First = 0) or (First = -1) Then
+          Result := EditMemo(k);
         Exit;
         End;
+      If (CurRec = 0) or (A.FieldType(k) in ['G', 'P', 'B', '0']) Then
+        Exit;
       A.GoRec(CurRec);
       Txt := EditText(A, k);
       Repeat
@@ -546,6 +587,145 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       A.GoRec(CurRec);
       End;
 
+    { does field k of the record we stand on hold this text? }
+    Function Holds(k: Integer; Const What: String): Boolean;
+      Var
+        T: String;
+
+      Begin
+      If A.FieldType(k) in ['M', 'G', 'P'] Then
+        T := A.MemoText(k)
+      Else
+        T := CellText(A, k);
+      Result := Pos(UpperCase(What), UpperCase(T)) > 0;
+      End;
+
+    Procedure FindRecord(Again: Boolean);
+      Var
+        L: TStringList;
+        Sel, j: Integer;
+        Txt: String;
+        r, Stop: LongInt;
+        Wrapped: Boolean;
+
+      Begin
+      If CurRec = 0 Then Exit;
+      If Not Again Then
+        Begin
+        L := TStringList.Create;
+        Try
+          For j := 1 to A.FieldCount Do
+            L.Add(UpperCase(A.FieldNameOf(j)));
+          Sel := PickList(S, 'Look in which field?', L, ColIdx);
+        Finally
+          L.Free;
+        End;
+        If Sel < 0 Then Exit;
+        Txt := FindText;
+        If Not Prompt(S, 'Find', 'Find records containing (any part of the value):', Txt, 30) Then Exit;
+        If Trim(Txt) = '' Then Exit;
+        FindCol := Sel;
+        FindText := Trim(Txt);
+        End
+      Else
+        If FindText = '' Then
+          Begin
+          Msg := 'Nothing to find again: use F4 first';
+          Exit;
+          End;
+      Stop := CurRec;
+      r := CurRec;
+      Wrapped := False;
+      Repeat
+        r := NextRec(r);
+        If r = 0 Then
+          Begin
+          If Wrapped Then Break;
+          Wrapped := True;
+          GoTopF(Self, A);
+          If A.Eof Then Break;
+          r := A.RecNo;
+          End;
+        A.GoRec(r);
+        If Holds(FindCol + 1, FindText) Then
+          Begin
+          ShowRecord(r);
+          ColIdx := FindCol;
+          If Wrapped Then Msg := 'Found (went round from the top)' Else Msg := 'Found';
+          Exit;
+          End;
+        If Wrapped and (r = Stop) Then Break;
+      Until False;
+      A.GoRec(CurRec);
+      Msg := 'Not found';
+      End;
+
+    Procedure SortMenu;
+      Var
+        L, F: TStringList;
+        Sel, k, j, Dir_: Integer;
+        Key, Fn, Cmd: String;
+
+      Begin
+      L := TStringList.Create;
+      Try
+        L.Add('Original order (the order they were typed in)');
+        For j := 0 to High(A.Orders) Do
+          L.Add('Index: ' + A.Orders[j].Name);
+        L.Add('Sort by a field...');
+        Sel := PickList(S, 'Show the records in which order?', L, A.Ord);
+      Finally
+        L.Free;
+      End;
+      If Sel < 0 Then Exit;
+      Try
+        If Sel <= Length(A.Orders) Then
+          Begin
+          ExecLine('SET ORDER TO ' + IntToStr(Sel));
+          End
+        Else
+          Begin
+          F := TStringList.Create;
+          Try
+            For j := 1 to A.FieldCount Do
+              F.Add(UpperCase(A.FieldNameOf(j)));
+            k := PickList(S, 'Sort by which field?', F, ColIdx);
+          Finally
+            F.Free;
+          End;
+          If k < 0 Then Exit;
+          If A.FieldType(k + 1) in ['M', 'G', 'P', 'L', 'B', '0'] Then
+            Begin
+            Notice(S, 'Records cannot be sorted on this kind of field', True);
+            Exit;
+            End;
+          L := TStringList.Create;
+          Try
+            L.Add('Smallest first  (A to Z, oldest first)');
+            L.Add('Largest first   (Z to A, newest first)');
+            Dir_ := PickList(S, 'Which way?', L, 0);
+          Finally
+            L.Free;
+          End;
+          If Dir_ < 0 Then Exit;
+          Key := UpperCase(A.FieldNameOf(k + 1));
+          If A.FieldType(k + 1) = 'C' Then Key := 'UPPER(' + Key + ')';
+          Fn := ChangeFileExt(Path, '') + '_' + LowerCase(A.FieldNameOf(k + 1));
+          If Dir_ = 1 Then Fn := Fn + '_desc';
+          Fn := Fn + '.ndx';
+          Cmd := 'INDEX ON ' + Key + ' TO "' + Fn + '" ADDITIVE';
+          If Dir_ = 1 Then Cmd := Cmd + ' DESCENDING';
+          ExecLine(Cmd);
+          Msg := 'Made ' + ExtractFileName(Fn);
+          End;
+      Except
+        On E: Exception Do
+          Notice(S, E.Message, True);
+      End;
+      A := Cur;
+      If CurRec > 0 Then ShowRecord(CurRec) Else FirstRecord;
+      End;
+
     Procedure Help;
       Var
         L: TStringList;
@@ -560,7 +740,9 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         L.Add('Tab             next column (Shift-Tab: previous)');
         L.Add('F2              switch between the table and the form');
         L.Add('F3              go to a record number');
+        L.Add('F4              find a record (F8 finds the next one)');
         L.Add('F5              add a record');
+        L.Add('F7              choose the order the records are shown in');
         L.Add('F6              mark the record deleted / bring it back');
         L.Add('F10             menu');
         L.Add('Esc             stop changing, or go back to the table list');
@@ -580,6 +762,9 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Try
         L.Add('Change the table to a form / back');
         L.Add('Go to record');
+        L.Add('Find a record');
+        L.Add('Find the next one');
+        L.Add('Order of the records (sort)');
         L.Add('Add a record');
         L.Add('Delete / bring back this record');
         L.Add('Choose another table');
@@ -591,10 +776,13 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Case Sel Of
         0: FormMode := Not FormMode;
         1: GoToRecord;
-        2: AddRecord;
-        3: ToggleDelete;
-        4: Leave := True;
-        5: Begin Leave := True; Done := True; End;
+        2: FindRecord(False);
+        3: FindRecord(True);
+        4: SortMenu;
+        5: AddRecord;
+        6: ToggleDelete;
+        7: Leave := True;
+        8: Begin Leave := True; Done := True; End;
       End;
       End;
 
@@ -669,6 +857,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
           If A.FieldType(j) in ['M', 'G', 'P'] Then
             T := Trim(Copy(A.MemoText(j), 1, 200));
           PutPad(S, row + 2, LW + 4, VW, StringReplace(T, #13#10, ' ', [rfReplaceAll]), Att);
+          If LW + 4 + VW + 3 < S.Cols Then
+            PutPad(S, row + 2, LW + 4 + VW + 2, S.Cols - (LW + 4 + VW + 3), FieldHintOf(A, j), AttrDim);
           End;
         End
       Else
@@ -749,6 +939,9 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         KF1: Help;
         KF2: FormMode := Not FormMode;
         KF3: GoToRecord;
+        KF4: FindRecord(False);
+        KF8: FindRecord(True);
+        KF7: SortMenu;
         KF5: AddRecord;
         KF6: ToggleDelete;
         KF10: Menu;

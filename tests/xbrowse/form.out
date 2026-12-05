@@ -1,11 +1,11 @@
  W  in <dir>
 
-  NAME
-  DEPT
-  SALARY       0.00
-  AGE       0
-  HIRED     /  /
-  ACTIVE  F
+  NAME                  text, up to 12 characters
+  DEPT         text, up to 3 characters
+  SALARY       0.00  number, 2 decimals
+  AGE       0  whole number
+  HIRED     /  /      date, like 02/03/2001
+  ACTIVE  F  T or F (yes or no)
 
 
 
@@ -22,7 +22,7 @@
 
 
  W   Record 41 of 41   [Form]                            A new record was added
- F1 Help  F2 Table  F3 Go to  F5 Add  F6 Delete  F10 Menu  PgUp/PgDn Record
+ F1 Help  F2 Table  F3 Go to  F4 Find  F5 Add  F6 Delete  F7 Sort  F10 Menu
 --
 
 Ithz 1       HR       3.50
