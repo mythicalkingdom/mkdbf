@@ -44,6 +44,9 @@ Function Prompt(Scr: TXScreen; Const Title, Question: String; Var Text: String; 
   True when the text was kept and is different. Lines end with CR LF. }
 Function MemoEdit(Scr: TXScreen; Const Title: String; Var Text: String): Boolean;
 
+{ read a text a screen at a time: arrows, PgUp/PgDn, Home/End; Esc closes }
+Procedure TextView(Scr: TXScreen; Const Title: String; Lines: TStringList);
+
 Implementation
 
 Uses SysUtils;
@@ -483,6 +486,52 @@ Function MemoEdit(Scr: TXScreen; Const Title: String; Var Text: String): Boolean
   Scr.Restore(0, 0, Scr.Rows - 1, Scr.Cols - 1, Saved);
   L.Free;
   End;
+  End;
+
+
+Procedure TextView(Scr: TXScreen; Const Title: String; Lines: TStringList);
+  Var
+    Top, Left, H, W, K, r, Mx, i: Integer;
+    Saved: AnsiString;
+    L: String;
+
+  Begin
+  Saved := Scr.Save(0, 0, Scr.Rows - 1, Scr.Cols - 1);
+  H := Scr.Rows - 4;
+  W := Scr.Cols - 4;
+  Mx := 0;
+  For i := 0 to Lines.Count - 1 Do
+    If Length(Lines[i]) > Mx Then Mx := Length(Lines[i]);
+  Top := 0;
+  Left := 0;
+  Repeat
+    BoxDraw(Scr, 0, 0, Scr.Rows - 3, Scr.Cols - 1, AttrBox, Title + '  (' + IntToStr(Lines.Count) + ' lines)');
+    For r := 0 to H - 1 Do
+      Begin
+      If Top + r < Lines.Count Then
+        Begin
+        L := StringReplace(Lines[Top + r], #12, '', [rfReplaceAll]);
+        PutPad(Scr, 1 + r, 2, W, Copy(L, Left + 1, W), AttrBody);
+        End
+      Else
+        PutPad(Scr, 1 + r, 2, W, '', AttrBody);
+      End;
+    HotBar(Scr, Scr.Rows - 1, ['Arrows PgUp PgDn Home End', 'Esc Close']);
+    Scr.GoTo_(Scr.Rows - 1, Scr.Cols - 1);
+    K := Scr.Key(-1);
+    Case K Of
+      KUp: If Top > 0 Then Dec(Top);
+      KDown: If Top < Lines.Count - H Then Inc(Top);
+      KPgUp: Begin Top := Top - H + 1; If Top < 0 Then Top := 0; End;
+      KPgDn: Begin Top := Top + H - 1; If Top > Lines.Count - H Then Top := Lines.Count - H; If Top < 0 Then Top := 0; End;
+      KHome: Begin Top := 0; Left := 0; End;
+      KEnd: Begin Top := Lines.Count - H; If Top < 0 Then Top := 0; End;
+      KLeft: If Left > 0 Then Dec(Left, 8);
+      KRight: If Left + W < Mx Then Inc(Left, 8);
+    End;
+  Until (K = KEsc) or (K = KEnter);
+  If Left < 0 Then Left := 0;
+  Scr.Restore(0, 0, Scr.Rows - 1, Scr.Cols - 1, Saved);
   End;
 
 End.

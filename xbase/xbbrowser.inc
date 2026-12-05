@@ -127,12 +127,12 @@ Function ParseEdit(A: TArea; k: Integer; Const Txt: String; Out V: TXVal; Out Er
   End;
 
 { keys fed to the screen from a text: letters as they are, <Enter> <Esc> <Up> <Down> <Left> <Right> <Home> <End>
-  <PgUp> <PgDn> <Del> <Ins> <Tab> <BTab> <Bksp> <F1> .. <F10>, <Ctrl-W>, and << for a < }
+  <PgUp> <PgDn> <Del> <Ins> <Tab> <BTab> <Bksp> <F1> .. <F10>, <Ctrl-P>, <Ctrl-W>, and << for a < }
 Procedure FeedKeys(Scr: TXScreen; Const T: String);
   Const
-    Names: Array[0..25] of String = ('ENTER', 'ESC', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'HOME', 'END', 'PGUP', 'PGDN',
-      'DEL', 'INS', 'TAB', 'BTAB', 'BKSP', 'CTRL-W', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10');
-    Codes: Array[0..25] of Integer = (13, 27, 5, 24, 19, 4, 1, 6, 18, 3, 7, 22, 9, 271, 8, 23, 28, -1, -2, -3, -4, -5, -6, -7, -8, -9);
+    Names: Array[0..26] of String = ('ENTER', 'ESC', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'HOME', 'END', 'PGUP', 'PGDN',
+      'DEL', 'INS', 'TAB', 'BTAB', 'BKSP', 'CTRL-P', 'CTRL-W', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10');
+    Codes: Array[0..26] of Integer = (13, 27, 5, 24, 19, 4, 1, 6, 18, 3, 7, 22, 9, 271, 8, 16, 23, 28, -1, -2, -3, -4, -5, -6, -7, -8, -9);
   Var
     i, p, k: Integer;
     N: String;
@@ -950,6 +950,273 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       ShowRecord(Back);
       End;
 
+    { ---- print and export ---- }
+    { show lines on the screen, or keep them in a text file }
+    Procedure Deliver(Const What: String; Lines: TStringList);
+      Var
+        L: TStringList;
+        Sel: Integer;
+        Fn: String;
+
+      Begin
+      L := TStringList.Create;
+      Try
+        L.Add('Look at it on the screen');
+        L.Add('Save it in a text file');
+        Sel := PickList(S, What, L, 0);
+      Finally
+        L.Free;
+      End;
+      If Sel = 0 Then
+        TextView(S, What, Lines)
+      Else If Sel = 1 Then
+        Begin
+        Fn := LowerCase(ChangeFileExt(TableName, '')) + '.txt';
+        If Not Prompt(S, 'Save as', 'File name (in ' + Fit(Dir, 30) + '):', Fn, 30) Then Exit;
+        If Trim(Fn) = '' Then Exit;
+        If ExtractFilePath(Fn) = '' Then Fn := IncludeTrailingPathDelimiter(Dir) + Fn;
+        If FileExists(Fn) and Not Ask(S, 'Replace ' + ExtractFileName(Fn) + '?') Then Exit;
+        Try
+          Lines.SaveToFile(Fn);
+          Msg := 'Saved ' + ExtractFileName(Fn);
+        Except
+          On E: Exception Do
+            Notice(S, E.Message, True);
+        End;
+        End;
+      End;
+
+    { a table of the shown records, columns as wide as their widest value }
+    Procedure QuickList;
+      Var
+        R: TLongIntArray;
+        Lines: TStringList;
+        Wd: Array of Integer;
+        j, n: Integer;
+        T, Row: String;
+
+      Begin
+      ShownRecs(R);
+      SetLength(Wd, A.FieldCount);
+      For j := 1 to A.FieldCount Do
+        Begin
+        Wd[j - 1] := Length(A.FieldNameOf(j));
+        If A.FieldType(j) in ['M', 'G', 'P'] Then
+          Begin
+          If Wd[j - 1] < 4 Then Wd[j - 1] := 4;
+          End
+        Else
+          If A.FieldLen(j) > Wd[j - 1] Then Wd[j - 1] := A.FieldLen(j);
+        If A.FieldType(j) = 'D' Then
+          If Wd[j - 1] < 10 Then Wd[j - 1] := 10;
+        End;
+      Lines := TStringList.Create;
+      Try
+        Row := '';
+        For j := 1 to A.FieldCount Do
+          Row := Row + PadRight(UpperCase(A.FieldNameOf(j)), Wd[j - 1]) + ' ';
+        Lines.Add(TrimRight(Row));
+        For n := 0 to High(R) Do
+          Begin
+          A.GoRec(R[n]);
+          Row := '';
+          For j := 1 to A.FieldCount Do
+            Begin
+            T := StringReplace(CellText(A, j), #13#10, ' ', [rfReplaceAll]);
+            If A.FieldType(j) in ['N', 'F'] Then
+              Row := Row + StringOfChar(' ', Wd[j - 1] - Length(T)) + T + ' '
+            Else
+              Row := Row + PadRight(T, Wd[j - 1]) + ' ';
+            End;
+          Lines.Add(TrimRight(Row));
+          End;
+        A.GoRec(CurRec);
+        Deliver('List of ' + IntToStr(Length(R)) + ' records', Lines);
+      Finally
+        Lines.Free;
+      End;
+      End;
+
+    { a report or label layout from the folder, run on the shown records }
+    Procedure RunLayout(Ext: String);
+      Var
+        L, Files: TStringList;
+        SR: TSearchRec;
+        Sel: Integer;
+        Tmp, Nm: String;
+        Out_: TStringList;
+
+      Begin
+      Files := TStringList.Create;
+      L := TStringList.Create;
+      Try
+        If FindFirst(IncludeTrailingPathDelimiter(Dir) + '*' + Ext, faAnyFile, SR) = 0 Then
+          Repeat
+            Files.Add(SR.Name);
+          Until FindNext(SR) <> 0;
+        FindClose(SR);
+        Files.Sort;
+        If Files.Count = 0 Then
+          Begin
+          Notice(S, 'There are no ' + Ext + ' files in this folder', False);
+          Exit;
+          End;
+        Sel := PickList(S, 'Which layout?', Files, 0);
+        If Sel < 0 Then Exit;
+        Nm := Files[Sel];
+      Finally
+        Files.Free;
+        L.Free;
+      End;
+      Tmp := GetTempFileName(Dir, 'xbr');
+      Out_ := TStringList.Create;
+      Try
+        Try
+          GoTopF(Self, A);
+          If Ext = '.frm' Then
+            ExecLine('REPORT FORM "' + IncludeTrailingPathDelimiter(Dir) + Nm + '" TO FILE "' + Tmp + '" NOCONSOLE')
+          Else
+            ExecLine('LABEL FORM "' + IncludeTrailingPathDelimiter(Dir) + Nm + '" TO FILE "' + Tmp + '" NOCONSOLE');
+          If FileExists(Tmp) Then Out_.LoadFromFile(Tmp);
+        Except
+          On E: Exception Do
+            Begin
+            Notice(S, E.Message, True);
+            Exit;
+            End;
+        End;
+        A := Cur;
+        If CurRec > 0 Then A.GoRec(CurRec);
+        Deliver(Nm, Out_);
+      Finally
+        Out_.Free;
+        If FileExists(Tmp) Then DeleteFile(Tmp);
+      End;
+      End;
+
+    { a copy of the shown records, as a table or a comma-separated file }
+    Procedure SaveCopy(Kind: Integer);
+      Var
+        Fn, Ext: String;
+        R: TLongIntArray;
+        Lines: TStringList;
+        j, n: Integer;
+        Row, T: String;
+        V: TXVal;
+        Y, M, D: Integer;
+
+      Begin
+      ShownRecs(R);
+      Case Kind Of
+        0: Ext := '.dbf';
+        1: Ext := '.csv';
+      Else
+        Ext := '.txt';
+      End;
+      Fn := LowerCase(ChangeFileExt(TableName, '')) + '_copy' + Ext;
+      If Not Prompt(S, 'Save ' + IntToStr(Length(R)) + ' records', 'File name (in ' + Fit(Dir, 30) + '):', Fn, 30) Then Exit;
+      If Trim(Fn) = '' Then Exit;
+      If ExtractFilePath(Fn) = '' Then Fn := IncludeTrailingPathDelimiter(Dir) + Fn;
+      If SameText(ExpandFileName(Fn), ExpandFileName(Path)) Then
+        Begin
+        Notice(S, 'That is the table you are looking at', True);
+        Exit;
+        End;
+      If FileExists(Fn) and Not Ask(S, 'Replace ' + ExtractFileName(Fn) + '?') Then Exit;
+      Try
+        If Kind = 0 Then
+          Begin
+          GoTopF(Self, A);
+          ExecLine('COPY TO "' + Fn + '"');
+          End
+        Else If Kind = 2 Then
+          Begin
+          GoTopF(Self, A);
+          ExecLine('COPY TO "' + Fn + '" SDF');
+          End
+        Else
+          Begin
+          Lines := TStringList.Create;
+          Try
+            Row := '';
+            For j := 1 to A.FieldCount Do
+              Begin
+              If j > 1 Then Row := Row + ',';
+              Row := Row + '"' + UpperCase(A.FieldNameOf(j)) + '"';
+              End;
+            Lines.Add(Row);
+            For n := 0 to High(R) Do
+              Begin
+              A.GoRec(R[n]);
+              Row := '';
+              For j := 1 to A.FieldCount Do
+                Begin
+                If j > 1 Then Row := Row + ',';
+                V := A.GetFieldVal(j);
+                If A.FieldType(j) in ['M', 'G', 'P'] Then
+                  T := '"' + StringReplace(A.MemoText(j), '"', '""', [rfReplaceAll]) + '"'
+                Else
+                  Case V.Kind Of
+                    xkChar: T := '"' + StringReplace(TrimRight(V.S), '"', '""', [rfReplaceAll]) + '"';
+                    xkNum: T := Trim(NumToText(V.N, A.FieldLen(j), A.FieldDec(j)));
+                    xkDate:
+                      If Round(V.N) = 0 Then T := ''
+                      Else
+                        Begin
+                        JDToCivil(Round(V.N), Y, M, D);
+                        T := Format('%.4d-%.2d-%.2d', [Y, M, D]);
+                        End;
+                    xkLogic: If V.B Then T := 'true' Else T := 'false';
+                  Else
+                    T := '';
+                  End;
+                Row := Row + T;
+                End;
+              Lines.Add(Row);
+              End;
+            Lines.SaveToFile(Fn);
+          Finally
+            Lines.Free;
+          End;
+          End;
+        A := Cur;
+        A.GoRec(CurRec);
+        Msg := 'Saved ' + ExtractFileName(Fn);
+      Except
+        On E: Exception Do
+          Notice(S, E.Message, True);
+      End;
+      End;
+
+    Procedure PrintMenu;
+      Var
+        L: TStringList;
+        Sel: Integer;
+
+      Begin
+      If CurRec = 0 Then Exit;
+      L := TStringList.Create;
+      Try
+        L.Add('A list of the records shown');
+        L.Add('A report (a .frm layout from this folder)');
+        L.Add('Labels (a .lbl layout from this folder)');
+        L.Add('Save the records shown as a new table');
+        L.Add('Save them as a comma-separated file (for a spreadsheet)');
+        L.Add('Save them as a fixed-width text file');
+        Sel := PickList(S, 'Print or save', L, 0);
+      Finally
+        L.Free;
+      End;
+      Case Sel Of
+        0: QuickList;
+        1: RunLayout('.frm');
+        2: RunLayout('.lbl');
+        3: SaveCopy(0);
+        4: SaveCopy(1);
+        5: SaveCopy(2);
+      End;
+      End;
+
     Procedure Help;
       Var
         L: TStringList;
@@ -968,6 +1235,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         L.Add('F5              add a record');
         L.Add('F7              choose the order the records are shown in');
         L.Add('F9              show only some records (a filter)');
+        L.Add('Ctrl-P          print or save the records shown');
         L.Add('F6              mark the record deleted / bring it back');
         L.Add('F10             menu');
         L.Add('Esc             stop changing, or go back to the table list');
@@ -994,6 +1262,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         L.Add('Change a field in every shown record');
         L.Add('Delete every shown record');
         L.Add('Bring back every shown record');
+        L.Add('Print or save the records shown');
         L.Add('Add a record');
         L.Add('Delete / bring back this record');
         L.Add('Choose another table');
@@ -1012,10 +1281,11 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         6: GlobalChange(0);
         7: GlobalChange(1);
         8: GlobalChange(2);
-        9: AddRecord;
-        10: ToggleDelete;
-        11: Leave := True;
-        12: Begin Leave := True; Done := True; End;
+        9: PrintMenu;
+        10: AddRecord;
+        11: ToggleDelete;
+        12: Leave := True;
+        13: Begin Leave := True; Done := True; End;
       End;
       End;
 
@@ -1176,6 +1446,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         KF8: FindRecord(True);
         KF7: SortMenu;
         KF9: FilterMenu;
+        16: PrintMenu;
         KF5: AddRecord;
         KF6: ToggleDelete;
         KF10: Menu;

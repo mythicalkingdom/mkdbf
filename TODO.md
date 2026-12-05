@@ -118,5 +118,5 @@ Roughly in the order we mean to do them.
 - [x] Phase 1: table chooser, grid and form views (F2 switches), change values in both (Enter or just type), add (F5), delete/recall (F6), go to record (F3), help (F1), menu (F10). Tests `tests/xbrowse/` feed keys with `-k` and compare the screen (`<Enter> <Esc> <Down> <F2> ...`).
 - [x] Phase 2: find (F4, F8 next, any field incl. memo text), order/sort (F7: existing indexes, or make an index on a field, either way), field hints in the form, memo editing (Enter on a memo field, F10/Ctrl-W keeps).
 - [x] Phase 3: filters (F9: contains / is / more / less / empty, narrow further, clear), change a field / delete / bring back in every shown record (menu).
-- [ ] Phase 4: print / export, reports and labels.
+- [x] Phase 4: Ctrl-P / menu "Print or save": list of the shown records, a report (.frm) or labels (.lbl) from the folder (view on screen or save as text), save the shown records as a table, a CSV with headings and ISO dates, or fixed-width text. Sending to a real printer is not done.
 - [ ] Phase 5: design screen, settings file, mouse, polish.

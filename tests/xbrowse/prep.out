@@ -1,0 +1,25 @@
++- rep1.frm  (34 lines) -------------------------------------------------------+
+|                                                                              |
+|      Page No.     1                                                          |
+|      <date> |
+|                             Employee                                         |
+|                              Report                                          |
+|                                                                              |
+|      Last         Age     Salary                                             |
+|      Name                                                                    |
+|                                                                              |
+|                                                                              |
+|      Qrsg 9        52    5593.35                                             |
+|      Scqb12        20    9455.58                                             |
+|      Eiqr16        20    3612.91                                             |
+|      Qglr17        36    4681.79                                             |
+|      Qniv18        20    2609.43                                             |
+|      Ydza22        28    4810.13                                             |
+|      Eaat24        52    1916.43                                             |
+|      Sroj26        28    2111.86                                             |
+|      Wsdq28        28    8244.37                                             |
+|      Uviz29        44    1749.98                                             |
+|      Imob30        20    4105.22                                             |
++------------------------------------------------------------------------------+
+ W   Record 9 of 40   filter: UPPER(RTRIM(DEPT)) == "HR"   [   12 records match
+ Arrows PgUp PgDn Home End  Esc Close

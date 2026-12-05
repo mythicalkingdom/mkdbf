@@ -1,0 +1,25 @@
++- lab1.lbl  (37 lines) -------------------------------------------------------+
+| Qrsg 9                                                                       |
+| HR   52                                                                      |
+|                                                                              |
+| Scqb12                                                                       |
+| HR   20                                                                      |
+|                                                                              |
+| Eiqr16                                                                       |
+| HR   20                                                                      |
+|                                                                              |
+| Qglr17                                                                       |
+| HR   36                                                                      |
+|                                                                              |
+| Qniv18                                                                       |
+| HR   20                                                                      |
+|                                                                              |
+| Ydza22                                                                       |
+| HR   28                                                                      |
+|                                                                              |
+| Eaat24                                                                       |
+| HR   52                                                                      |
+|                                                                              |
++------------------------------------------------------------------------------+
+ W   Record 9 of 40   filter: UPPER(RTRIM(DEPT)) == "HR"   [   12 records match
+ Arrows PgUp PgDn Home End  Esc Close

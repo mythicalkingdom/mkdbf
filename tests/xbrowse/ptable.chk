@@ -1,0 +1,4 @@
+USE w_copy
+? RecCount()
+GO 1
+? Name
