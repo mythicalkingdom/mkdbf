@@ -1,0 +1,633 @@
+
+== rep1
+     Page No.     1
+     <date>
+                            Employee
+                             Report
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     Ithz 1        56    7316.78
+     Iera 2        20    8865.02
+     Ixme 3        20    5784.62
+     Ojun 4        52    6747.20
+     Sgwc 5        20    7015.38
+     Mjjg 6        36    3589.48
+     Muvj 7        36    5629.68
+     Qrim 8        36    4762.19
+     Qrsg 9        52    5593.35
+     Ojvh10        36    4116.04
+     Adlv11        36    7632.16
+     Page No.     2
+     <date>
+                            Employee
+                             Report
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     Scqb12        20    9455.58
+     Kubw13        28    7087.05
+     Gtvt14        44    5907.30
+     Eeng15        20    4012.91
+     Eiqr16        20    3612.91
+     Qglr17        36    4681.79
+     Qniv18        20    2609.43
+     Snmk19        52    8760.10
+     Aavh20        44    5168.84
+     Asmb21        20    8520.60
+     Ydza22        28    4810.13
+     Page No.     3
+     <date>
+                            Employee
+                             Report
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     Ieyn23        44    3673.06
+     Eaat24        52    1916.43
+     Oywt25        36    5235.64
+     Sroj26        28    2111.86
+     Wodp27        20    8828.29
+     Wsdq28        28    8244.37
+     Uviz29        44    1749.98
+     Imob30        20    4105.22
+     Cwfz31        44    8454.19
+     Oupc32        52    2147.20
+     Imwa33        44    9032.86
+     Page No.     4
+     <date>
+                            Employee
+                             Report
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     Skaq34        28    1592.26
+     Cefw35        44    7254.19
+     Onhr36        52    4547.20
+     Qcrv37        20    4569.23
+     Aamj38        52    4344.72
+     Gepq39        44    2907.30
+     Imrm40        52    9889.14
+     *** Total ***
+                 1436  222281.68
+
+== rep1 FOR age > 40 SUMMARY
+     Page No.     1
+     <date>
+                            Employee
+                             Report
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     *** Total ***
+                  824   95409.84
+
+== rep1 PLAIN NEXT 5 HEADING
+                            Employee
+                             Report
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     *** Total ***
+                    0       0.00
+
+== rep1 nothing
+     Page No.     1
+     <date>
+                            Employee
+                             Report
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     *** Total ***
+                    0       0.00
+
+== rep2 groups
+     Page No.     1
+     <date>
+                               Rpt
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     
+     ** Over 35 T
+     
+     * Over 45 T
+     Ithz 1        56    7316.78
+     * Subsubtotal *
+                   56    7316.78
+     ** Subtotal **
+                   56    7316.78
+     
+     ** Over 35 F
+     
+     * Over 45 F
+     Iera 2        20    8865.02
+     Ixme 3        20    5784.62
+     Page No.     2
+     <date>
+                               Rpt
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     * Subsubtotal *
+                   40   14649.64
+     ** Subtotal **
+                   40   14649.64
+     
+     ** Over 35 T
+     
+     * Over 45 T
+     Ojun 4        52    6747.20
+     Page No.     3
+     <date>
+                               Rpt
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     * Subsubtotal *
+                   52    6747.20
+     ** Subtotal **
+                   52    6747.20
+     
+     ** Over 35 F
+     
+     * Over 45 F
+     Sgwc 5        20    7015.38
+     * Subsubtotal *
+                   20    7015.38
+     ** Subtotal **
+                   20    7015.38
+     
+     ** Over 35 T
+     Mjjg 6        36    3589.48
+     Page No.     4
+     <date>
+                               Rpt
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     Muvj 7        36    5629.68
+     Qrim 8        36    4762.19
+     * Subsubtotal *
+                  108   13981.35
+     
+     * Over 45 T
+     Qrsg 9        52    5593.35
+     * Subsubtotal *
+                   52    5593.35
+     
+     * Over 45 F
+     Ojvh10        36    4116.04
+     Adlv11        36    7632.16
+     Page No.     5
+     <date>
+                               Rpt
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     * Subsubtotal *
+                   72   11748.20
+     ** Subtotal **
+                  232   31322.90
+     
+     ** Over 35 F
+     Scqb12        20    9455.58
+     Kubw13        28    7087.05
+     * Subsubtotal *
+                   48   16542.63
+     ** Subtotal **
+                   48   16542.63
+     
+     ** Over 35 T
+     Gtvt14        44    5907.30
+     Page No.     6
+     <date>
+                               Rpt
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     * Subsubtotal *
+                   44    5907.30
+     ** Subtotal **
+                   44    5907.30
+     
+     ** Over 35 F
+     Eeng15        20    4012.91
+     Eiqr16        20    3612.91
+     * Subsubtotal *
+                   40    7625.82
+     ** Subtotal **
+                   40    7625.82
+     
+     ** Over 35 T
+     Qglr17        36    4681.79
+     Page No.     7
+     <date>
+                               Rpt
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     * Subsubtotal *
+                   36    4681.79
+     ** Subtotal **
+                   36    4681.79
+     
+     ** Over 35 F
+     Qniv18        20    2609.43
+     * Subsubtotal *
+                   20    2609.43
+     ** Subtotal **
+                   20    2609.43
+     
+     ** Over 35 T
+     
+     * Over 45 T
+     Snmk19        52    8760.10
+     Page No.     8
+     <date>
+                               Rpt
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     * Subsubtotal *
+                   52    8760.10
+     
+     * Over 45 F
+     Aavh20        44    5168.84
+     * Subsubtotal *
+                   44    5168.84
+     ** Subtotal **
+                   96   13928.94
+     
+     ** Over 35 F
+     Asmb21        20    8520.60
+     Ydza22        28    4810.13
+     Page No.     9
+     <date>
+                               Rpt
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     * Subsubtotal *
+                   48   13330.73
+     ** Subtotal **
+                   48   13330.73
+     
+     ** Over 35 T
+     Ieyn23        44    3673.06
+     * Subsubtotal *
+                   44    3673.06
+     
+     * Over 45 T
+     Eaat24        52    1916.43
+     * Subsubtotal *
+                   52    1916.43
+     
+     * Over 45 F
+     Page No.    10
+     <date>
+                               Rpt
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     Oywt25        36    5235.64
+     * Subsubtotal *
+                   36    5235.64
+     ** Subtotal **
+                  132   10825.13
+     
+     ** Over 35 F
+     Sroj26        28    2111.86
+     Wodp27        20    8828.29
+     Wsdq28        28    8244.37
+     * Subsubtotal *
+                   76   19184.52
+     ** Subtotal **
+                   76   19184.52
+     
+     ** Over 35 T
+     Page No.    11
+     <date>
+                               Rpt
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     Uviz29        44    1749.98
+     * Subsubtotal *
+                   44    1749.98
+     ** Subtotal **
+                   44    1749.98
+     
+     ** Over 35 F
+     Imob30        20    4105.22
+     * Subsubtotal *
+                   20    4105.22
+     ** Subtotal **
+                   20    4105.22
+     
+     ** Over 35 T
+     Cwfz31        44    8454.19
+     Page No.    12
+     <date>
+                               Rpt
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     * Subsubtotal *
+                   44    8454.19
+     
+     * Over 45 T
+     Oupc32        52    2147.20
+     * Subsubtotal *
+                   52    2147.20
+     
+     * Over 45 F
+     Imwa33        44    9032.86
+     * Subsubtotal *
+                   44    9032.86
+     ** Subtotal **
+                  140   19634.25
+     
+     ** Over 35 F
+     Page No.    13
+     <date>
+                               Rpt
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     Skaq34        28    1592.26
+     * Subsubtotal *
+                   28    1592.26
+     ** Subtotal **
+                   28    1592.26
+     
+     ** Over 35 T
+     Cefw35        44    7254.19
+     * Subsubtotal *
+                   44    7254.19
+     
+     * Over 45 T
+     Onhr36        52    4547.20
+     Page No.    14
+     <date>
+                               Rpt
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     * Subsubtotal *
+                   52    4547.20
+     ** Subtotal **
+                   96   11801.39
+     
+     ** Over 35 F
+     
+     * Over 45 F
+     Qcrv37        20    4569.23
+     Page No.    15
+     <date>
+                               Rpt
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     * Subsubtotal *
+                   20    4569.23
+     ** Subtotal **
+                   20    4569.23
+     
+     ** Over 35 T
+     
+     * Over 45 T
+     Aamj38        52    4344.72
+     * Subsubtotal *
+                   52    4344.72
+     
+     * Over 45 F
+     Gepq39        44    2907.30
+     Page No.    16
+     <date>
+                               Rpt
+     
+     Last         Age     Salary
+     Name                       
+     
+     
+     * Subsubtotal *
+                   44    2907.30
+     
+     * Over 45 T
+     Imrm40        52    9889.14
+     * Subsubtotal *
+                   52    9889.14
+     ** Subtotal **
+                  148   17141.16
+     *** Total ***
+                 1436  222281.68
+
+== rep3
+  Page No.     1
+  <date>
+                   Double spaced
+  
+  Name         Age        Pay
+  
+  
+  *** Total ***
+                         0.00
+
+== rep4 no totals
+     Page No.     1
+     <date>
+     
+     A              B          C
+     
+     
+     
+     ** Letter I
+     Ithz 1        56    7316.78
+     Iera 2        20    8865.02
+     Ixme 3        20    5784.62
+     
+     ** Letter O
+     Ojun 4        52    6747.20
+     
+     ** Letter S
+     Sgwc 5        20    7015.38
+     
+     ** Letter M
+     Mjjg 6        36    3589.48
+     Muvj 7        36    5629.68
+     
+     ** Letter Q
+     Qrim 8        36    4762.19
+     Qrsg 9        52    5593.35
+     
+     ** Letter O
+     Ojvh10        36    4116.04
+     
+     ** Letter A
+     Page No.     2
+     <date>
+     
+     A              B          C
+     
+     
+     Adlv11        36    7632.16
+     
+     ** Letter S
+     Scqb12        20    9455.58
+     
+     ** Letter K
+     Kubw13        28    7087.05
+     
+     ** Letter G
+     Gtvt14        44    5907.30
+     
+     ** Letter E
+     Eeng15        20    4012.91
+     Eiqr16        20    3612.91
+     
+     ** Letter Q
+     Qglr17        36    4681.79
+     Qniv18        20    2609.43
+     
+     ** Letter S
+     Snmk19        52    8760.10
+     
+     ** Letter A
+     Aavh20        44    5168.84
+     Page No.     3
+     <date>
+     
+     A              B          C
+     
+     
+     Asmb21        20    8520.60
+     
+     ** Letter Y
+     Ydza22        28    4810.13
+     
+     ** Letter I
+     Ieyn23        44    3673.06
+     
+     ** Letter E
+     Eaat24        52    1916.43
+     
+     ** Letter O
+     Oywt25        36    5235.64
+     
+     ** Letter S
+     Sroj26        28    2111.86
+     
+     ** Letter W
+     Wodp27        20    8828.29
+     Wsdq28        28    8244.37
+     
+     ** Letter U
+     Uviz29        44    1749.98
+     Page No.     4
+     <date>
+     
+     A              B          C
+     
+     
+     
+     ** Letter I
+     Imob30        20    4105.22
+     
+     ** Letter C
+     Cwfz31        44    8454.19
+     
+     ** Letter O
+     Oupc32        52    2147.20
+     
+     ** Letter I
+     Imwa33        44    9032.86
+     
+     ** Letter S
+     Skaq34        28    1592.26
+     
+     ** Letter C
+     Cefw35        44    7254.19
+     
+     ** Letter O
+     Onhr36        52    4547.20
+     
+     ** Letter Q
+     Qcrv37        20    4569.23
+     Page No.     5
+     <date>
+     
+     A              B          C
+     
+     
+     
+     ** Letter A
+     Aamj38        52    4344.72
+     
+     ** Letter G
+     Gepq39        44    2907.30
+     
+     ** Letter I
+     Imrm40        52    9889.14
+
+== console
+  Page No.     1
+  12/05/26
+                   Double spaced
+  
+  Name         Age        Pay
+  
+  
+  Ixme 3        20    5784.62
+
+  Ojun 4        52    6747.20
+
+  *** Total ***
+                     12531.82
+
+end

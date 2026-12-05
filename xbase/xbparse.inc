@@ -60,7 +60,7 @@ Type
     End;
 
 Const
-  CmdTable: Array[1..55] of TCmdDef = (
+  CmdTable: Array[1..56] of TCmdDef = (
     (Nm: 'USE'; Min: 3), (Nm: 'SELECT'; Min: 4), (Nm: 'GOTO'; Min: 4), (Nm: 'GO'; Min: 2),
     (Nm: 'SKIP'; Min: 4), (Nm: 'APPEND'; Min: 4), (Nm: 'REPLACE'; Min: 4), (Nm: 'DELETE'; Min: 4),
     (Nm: 'RECALL'; Min: 4), (Nm: 'LIST'; Min: 4), (Nm: 'DISPLAY'; Min: 4), (Nm: 'LOCATE'; Min: 4),
@@ -74,7 +74,7 @@ Const
     (Nm: 'TOTAL'; Min: 4), (Nm: 'CLS'; Min: 3), (Nm: 'READ'; Min: 4), (Nm: 'MENU'; Min: 4), (Nm: 'KEYBOARD'; Min: 4),
     (Nm: 'SCREENDUMP'; Min: 10), (Nm: 'EDIT'; Min: 4), (Nm: 'CHANGE'; Min: 4),
     (Nm: 'SAVE'; Min: 4), (Nm: 'RESTORE'; Min: 4), (Nm: 'JOIN'; Min: 4), (Nm: 'UPDATE'; Min: 4),
-    (Nm: 'FIND'; Min: 4), (Nm: 'EJECT'; Min: 4));
+    (Nm: 'FIND'; Min: 4), (Nm: 'EJECT'; Min: 4), (Nm: 'REPORT'; Min: 4));
 
   { words that end a list of expressions in a command }
   ClauseWords: Array[1..22] of String = ('FOR', 'WHILE', 'ALL', 'NEXT', 'REST', 'RECORD', 'TO', 'OFF', 'FIELDS',
@@ -326,6 +326,12 @@ Procedure PClauses(Var Ps: TParse; S: TXStmt; ToVars: Boolean);
                       End;
                     End
                   Else
+                    If (T.Text = 'HEADING') and (S.Cmd = 'REPORT') Then
+                      Begin
+                      Inc(Ps.P);
+                      S.ExtraE := PExpr(Ps);
+                      End
+                    Else
                     If T.Text = 'FIELDS' Then
                       Begin
                       Inc(Ps.P);
@@ -1101,6 +1107,14 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
       End;
     If Cmd = 'EJECT' Then
       Exit;
+    If Cmd = 'REPORT' Then
+      Begin
+      If PKw(Ps, 'FORM', 4) Then
+        Inc(Ps.P);
+      AddE(S, PFileSpec(Ps));
+      PClauses(Ps, S, False);
+      Exit;
+      End;
     If Cmd = 'FIND' Then
       Begin
       { FIND text  /  FIND "text"  /  FIND &macro : bare text is the key }

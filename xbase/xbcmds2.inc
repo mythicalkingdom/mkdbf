@@ -608,6 +608,11 @@ Procedure TXInterp.ExecCmd(S: TXStmt);
     End;
   If S.Cmd = 'EJECT' Then
     Exit;
+  If S.Cmd = 'REPORT' Then
+    Begin
+    ReportForm(S);
+    Exit;
+    End;
   If (S.Cmd = 'SEEK') or (S.Cmd = 'FIND') Then
     Begin
     A := NeedUsed(Cur);

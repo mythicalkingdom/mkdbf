@@ -203,6 +203,7 @@ Type
     Procedure CopyStructExt(A: TArea; Const Idx: TIntArr; Const Nm: String);
     Procedure CreateFrom(S: TXStmt);
     Procedure UpdateFrom(S: TXStmt);
+    Procedure ReportForm(S: TXStmt);
     Procedure JoinWith(S: TXStmt);
     Procedure SaveMemory(S: TXStmt);
     Procedure RestoreMemory(S: TXStmt);
@@ -244,6 +245,7 @@ Uses MKExpr, MKIdxAbs, MKIdxOpn, MKFile, MKDBF, XBTerm, XBPict;
 {$I xbbrowse.inc}
 {$I xbmem.inc}
 {$I xbjoin.inc}
+{$I xbreport.inc}
 {$I xblib.inc}
 
 End.

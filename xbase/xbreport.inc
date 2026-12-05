@@ -1,0 +1,531 @@
+{ xbreport.inc - REPORT FORM: reads a dBase III / Clipper .FRM report form and prints it.  Included by XBRun.
+
+  The .FRM file is 1990 bytes:
+     1  signature 2 (word)           1989  the same signature again
+     5  lengths of the expressions, 55 words     (a length counts the closing NUL, 0 = no expression)
+   115  offsets of the expressions, 55 words
+   225  the expressions, 1440 bytes, NUL ended
+  1665  field records, 12 bytes each, the first one is not used:
+          +0 width, +4 totals (Y), +6 decimals, +8 content expression, +10 heading expression
+  1965  parameters: words 1 page header, 3 group expression, 5 subgroup expression, 7 group header,
+          9 subgroup header (all expression numbers, from 0), 11 page width, 13 lines per page,
+          15 left margin, 17 right margin, 19 number of columns; bytes 21 double space (Y), 22 summary (Y),
+          23 eject before, 24 option bits (4 = plain page)                                                  }
+
+Type
+  TRepCol = Record
+    W, D: Integer;
+    Tot: Boolean;
+    Expr: TXNode;
+    Hdr: Array of String;
+    IsNum: Boolean;
+    End;
+
+Function FrmWord(Const B: AnsiString; Pos1: Integer): Integer;       { Pos1 counts from 1 }
+  Begin
+  If (Pos1 < 1) or (Pos1 + 1 > Length(B)) Then
+    Result := 0
+  Else
+    Result := Ord(B[Pos1]) + 256 * Ord(B[Pos1 + 1]);
+  End;
+
+Function SplitSemi(Const S: String): TStringList;
+  Var
+    p: Integer;
+    T: String;
+
+  Begin
+  Result := TStringList.Create;
+  T := S;
+  Repeat
+    p := Pos(';', T);
+    If p = 0 Then
+      Begin
+      Result.Add(T);
+      Break;
+      End;
+    Result.Add(Copy(T, 1, p - 1));
+    T := Copy(T, p + 1, Length(T));
+  Until False;
+  End;
+
+Function PadRight(Const S: String; W: Integer): String;
+  Begin
+  If Length(S) >= W Then
+    Result := Copy(S, 1, W)
+  Else
+    Result := S + StringOfChar(' ', W - Length(S));
+  End;
+
+{ words fitted into lines of at most W characters }
+Function WrapWords(Const S: String; W: Integer): TStringList;
+  Var
+    Words: TStringList;
+    i: Integer;
+    Cur: String;
+
+  Begin
+  Result := TStringList.Create;
+  Words := TStringList.Create;
+  Try
+    Words.Delimiter := ' ';
+    Words.StrictDelimiter := True;
+    Words.DelimitedText := Trim(S);
+    Cur := '';
+    For i := 0 to Words.Count - 1 Do
+      Begin
+      If Words[i] = '' Then
+        Continue;
+      If Cur = '' Then
+        Cur := Words[i]
+      Else
+        If Length(Cur) + 1 + Length(Words[i]) <= W Then
+          Cur := Cur + ' ' + Words[i]
+        Else
+          Begin
+          Result.Add(Cur);
+          Cur := Words[i];
+          End;
+      End;
+    If Cur <> '' Then
+      Result.Add(Cur);
+  Finally
+    Words.Free;
+  End;
+  End;
+
+Function PadCentre(Const S: String; W: Integer): String;
+  Var
+    n: Integer;
+
+  Begin
+  If Length(S) >= W Then
+    Result := Copy(S, 1, W)
+  Else
+    Begin
+    n := (W - Length(S)) div 2;
+    Result := StringOfChar(' ', n) + S + StringOfChar(' ', W - Length(S) - n);
+    End;
+  End;
+
+{ a number in a column; an overflow is stars around the decimal point, as TRANSFORM shows it }
+Function RepNum(N: Double; W, D: Integer): String;
+  Begin
+  Result := NumToText(N, W, D);
+  If (Result <> '') and (Result[1] = '*') and (D > 0) and (W > D + 1) Then
+    Result := StringOfChar('*', W - D - 1) + '.' + StringOfChar('*', D);
+  End;
+
+Function PadLeft(Const S: String; W: Integer): String;
+  Begin
+  If Length(S) >= W Then
+    Result := Copy(S, 1, W)
+  Else
+    Result := StringOfChar(' ', W - Length(S)) + S;
+  End;
+
+{ the value of a group expression as the group header shows it }
+Function GroupText(Const V: TXVal): String;
+  Begin
+  Case V.Kind Of
+    xkChar: Result := V.S;
+    xkNum: Result := NumToText(V.N, V.W, V.D);
+    xkDate: Result := DateToText(Round(V.N));
+    xkLogic: If V.B Then Result := 'T' Else Result := 'F';
+  Else
+    Result := '';
+  End;
+  End;
+
+Procedure TXInterp.ReportForm(S: TXStmt);
+  Var
+    A: TArea;
+    It: TIter;
+    Fn, Frm, Txt, Buf, Margin, Heading, RowS: String;
+    Exprs: Array of String;
+    Cols: Array of TRepCol;
+    Tot: Array[0..2] of Array of Double;       { 0 report, 1 group, 2 subgroup }
+    PageHdr: TStringList;
+    GExpr, SExpr: TXNode;
+    GHdr, SHdr: String;
+    Width, Lpp, LMargin, RMargin, NCols, Page, Left, i, k, p, nExpr: Integer;
+    Dbl, Summary, Plain, NoCon, ToPrinter, Any, ToFile, FirstPass: Boolean;
+    GKey, SKey, NewG, NewS: String;
+    Pre: TStringList;
+    GChg, SChg, HasTot: Boolean;
+    V: TXVal;
+    Ofs, Len: Integer;
+    LineW: Integer;
+    HasGroup: Boolean;
+    Today: TDateTime;
+    yy, mm, dd: Word;
+
+  Procedure Emit(Const L: String);
+    Begin
+    Buf := Buf + #10 + L;
+    Dec(Left);
+    End;
+
+  Function ExprAt(n: Integer): String;
+    Begin
+    If (n >= 0) and (n < Length(Exprs)) Then
+      Result := Exprs[n]
+    Else
+      Result := '';
+    End;
+
+  Function Centre(Const L: String; W: Integer): String;
+    Var
+      n: Integer;
+
+    Begin
+    n := (W - Length(L)) div 2;
+    If n < 0 Then
+      n := 0;
+    Result := StringOfChar(' ', n) + L;
+    End;
+
+  Procedure PageTop;
+    Var
+      r, h, j, c: Integer;
+      L: String;
+      HL: TStringList;
+
+    Begin
+    Inc(Page);
+    Left := Lpp;
+    If Not Plain Then
+      Begin
+      HL := WrapWords(Heading, Width - LMargin - 30);
+      Try
+        If HL.Count = 0 Then
+          HL.Add('');
+        For j := 0 to HL.Count - 1 Do
+          Begin
+          If j = 0 Then
+            L := 'Page No.' + PadLeft(IntToStr(Page), 6)
+          Else
+            L := StringOfChar(' ', 14);
+          If Heading <> '' Then
+            L := L + ' ' + PadCentre(HL[j], Width - LMargin - 30);
+          Emit(Margin + L);
+          End;
+      Finally
+        HL.Free;
+      End;
+      Emit(Margin + DateToText(CivilToJD(yy, mm, dd)));
+      End;
+    For j := 0 to PageHdr.Count - 1 Do
+      Emit(Margin + Centre(PageHdr[j], Width - LMargin));
+    Emit(Margin);
+    h := 0;
+    For c := 0 to High(Cols) Do
+      If Length(Cols[c].Hdr) > h Then
+        h := Length(Cols[c].Hdr);
+    For r := 0 to h - 1 Do
+      Begin
+      L := '';
+      For c := 0 to High(Cols) Do
+        Begin
+        If c > 0 Then
+          L := L + ' ';
+        If r < Length(Cols[c].Hdr) Then
+          Txt := Cols[c].Hdr[r]
+        Else
+          Txt := '';
+        If Cols[c].IsNum Then
+          L := L + PadLeft(Txt, Cols[c].W)
+        Else
+          L := L + PadRight(Txt, Cols[c].W);
+        End;
+      Emit(Margin + L);
+      End;
+    Emit(Margin);
+    Emit(Margin);
+    End;
+
+  Procedure Need(n: Integer);
+    Begin
+    If (Left < n) and Not Plain Then
+      PageTop;
+    End;
+
+  Function RowText: String;
+    Var
+      c, j: Integer;
+      T: String;
+      Vv: TXVal;
+
+    Begin
+    Result := '';
+    For c := 0 to High(Cols) Do
+      Begin
+      If c > 0 Then
+        Result := Result + ' ';
+      Vv := EvalN(Cols[c].Expr);
+      Case Vv.Kind Of
+        xkNum: T := RepNum(Vv.N, Cols[c].W, Cols[c].D);
+        xkDate: T := DateToText(Round(Vv.N));
+        xkLogic: If Vv.B Then T := 'T' Else T := 'F';
+        xkChar: T := Vv.S;
+      Else
+        T := '';
+      End;
+      If Vv.Kind = xkNum Then
+        Result := Result + PadLeft(T, Cols[c].W)
+      Else
+        Result := Result + PadRight(T, Cols[c].W);
+      If Cols[c].Tot and (Vv.Kind = xkNum) Then
+        For j := 0 to 2 Do
+          Tot[j][c] := Tot[j][c] + Vv.N;
+      End;
+    End;
+
+  Function TotLine(Lv: Integer): String;
+    Var
+      c: Integer;
+
+    Begin
+    Result := '';
+    For c := 0 to High(Cols) Do
+      Begin
+      If c > 0 Then
+        Result := Result + ' ';
+      If Cols[c].Tot Then
+        Result := Result + PadLeft(RepNum(Tot[Lv][c], Cols[c].W, Cols[c].D), Cols[c].W)
+      Else
+        Result := Result + StringOfChar(' ', Cols[c].W);
+      End;
+    End;
+
+  Procedure ClearTot(Lv: Integer);
+    Var
+      c: Integer;
+
+    Begin
+    For c := 0 to High(Cols) Do
+      Tot[Lv][c] := 0;
+    End;
+
+  Procedure AddSub;
+    Begin
+    If HasTot Then
+      Begin
+      Pre.Add(Margin + '* Subsubtotal *');
+      Pre.Add(Margin + TotLine(2));
+      End;
+    ClearTot(2);
+    End;
+
+  Procedure AddGroup;
+    Begin
+    If HasTot Then
+      Begin
+      Pre.Add(Margin + '** Subtotal **');
+      Pre.Add(Margin + TotLine(1));
+      End;
+    ClearTot(1);
+    End;
+
+  { the lines in Pre go out together: a page is started first when they do not fit }
+  Procedure FlushPre(Extra: Integer);
+    Var
+      j: Integer;
+
+    Begin
+    Need(Pre.Count + Extra);
+    For j := 0 to Pre.Count - 1 Do
+      Emit(Pre[j]);
+    Pre.Clear;
+    End;
+
+  Begin
+  A := NeedUsed(Cur);
+  Fn := EvalStr(S.E[0]);
+  If (DefaultDir <> '') and (ExtractFilePath(Fn) = '') Then
+    Fn := IncludeTrailingPathDelimiter(DefaultDir) + Fn;
+  Frm := ReadWholeFile(Fn);
+  If Frm = '' Then
+    Frm := ReadWholeFile(Fn + '.frm');
+  If Frm = '' Then
+    Frm := ReadWholeFile(Fn + '.FRM');
+  If Frm = '' Then
+    XError('Cannot open the report form ' + Fn, 1);
+  If (Length(Frm) < 1990) or (FrmWord(Frm, 1) <> 2) Then
+    XError('Not a report form: ' + Fn, 1);
+  { the expressions }
+  nExpr := 0;
+  SetLength(Exprs, 55);
+  For i := 0 to 54 Do
+    Begin
+    Len := FrmWord(Frm, 5 + 2 * i);
+    Ofs := FrmWord(Frm, 115 + 2 * i);
+    If Len > 0 Then
+      Begin
+      Txt := Copy(Frm, 225 + Ofs, Len);
+      p := Pos(#0, Txt);
+      If p > 0 Then
+        Txt := Copy(Txt, 1, p - 1);
+      Exprs[i] := Txt;
+      End
+    Else
+      Exprs[i] := '';
+    End;
+  Width := FrmWord(Frm, 1965 + 10);
+  Lpp := FrmWord(Frm, 1965 + 12);
+  LMargin := FrmWord(Frm, 1965 + 14);
+  RMargin := FrmWord(Frm, 1965 + 16);
+  NCols := FrmWord(Frm, 1965 + 18);
+  Dbl := UpCase(Frm[1965 + 20]) = 'Y';
+  Summary := (UpCase(Frm[1965 + 21]) = 'Y') or (Pos(' SUMMARY ', S.Opts) > 0);
+  Plain := ((Ord(Frm[1965 + 23]) and 4) <> 0) or (Pos(' PLAIN ', S.Opts) > 0);
+  NoCon := Pos(' NOCONSOLE ', S.Opts) > 0;
+  ToPrinter := Pos(' PRINTER ', S.Opts) > 0;
+  ToFile := S.ToE <> Nil;
+  Margin := StringOfChar(' ', LMargin);
+  PageHdr := SplitSemi(ExprAt(FrmWord(Frm, 1965)));
+  If (PageHdr.Count = 1) and (PageHdr[0] = '') Then
+    PageHdr.Clear;
+  Heading := '';
+  If S.ExtraE <> Nil Then
+    Heading := EvalStr(S.ExtraE);
+  GHdr := ExprAt(FrmWord(Frm, 1965 + 6));
+  SHdr := ExprAt(FrmWord(Frm, 1965 + 8));
+  GExpr := Nil;
+  SExpr := Nil;
+  If ExprAt(FrmWord(Frm, 1965 + 2)) <> '' Then
+    GExpr := ParseExpression(ExprAt(FrmWord(Frm, 1965 + 2)));
+  If ExprAt(FrmWord(Frm, 1965 + 4)) <> '' Then
+    SExpr := ParseExpression(ExprAt(FrmWord(Frm, 1965 + 4)));
+  HasGroup := GExpr <> Nil;
+  { the columns }
+  SetLength(Cols, 0);
+  For i := 1 to 24 Do
+    Begin
+    p := 1665 + 12 * i;
+    If FrmWord(Frm, p) = 0 Then
+      Continue;
+    k := Length(Cols);
+    SetLength(Cols, k + 1);
+    Cols[k].W := FrmWord(Frm, p);
+    Cols[k].D := FrmWord(Frm, p + 6);
+    Cols[k].Tot := UpCase(Frm[p + 5]) = 'Y';
+    Cols[k].Expr := ParseExpression(ExprAt(FrmWord(Frm, p + 8)));
+    With SplitSemi(ExprAt(FrmWord(Frm, p + 10))) Do
+      Begin
+      SetLength(Cols[k].Hdr, Count);
+      For p := 0 to Count - 1 Do
+        Cols[k].Hdr[p] := Strings[p];
+      Free;
+      End;
+    End;
+  HasTot := False;
+  For k := 0 to High(Cols) Do
+    If Cols[k].Tot Then
+      HasTot := True;
+  For k := 0 to 2 Do
+    Begin
+    SetLength(Tot[k], Length(Cols));
+    ClearTot(k);
+    End;
+  DecodeDate(Date, yy, mm, dd);
+  Pre := TStringList.Create;
+  Buf := '';
+  Page := 0;
+  Left := 0;
+  Any := False;
+  GKey := '';
+  SKey := '';
+  IterStart(Self, S, A, True, It);
+  { the type of a column is known from its value in the first record }
+  For k := 0 to High(Cols) Do
+    Cols[k].IsNum := EvalN(Cols[k].Expr).Kind = xkNum;
+  While IterNext(Self, S, A, It) Do
+    Begin
+    If Not Any Then
+      PageTop;
+    NewG := '';
+    NewS := '';
+    If GExpr <> Nil Then
+      NewG := GroupText(EvalN(GExpr));
+    If SExpr <> Nil Then
+      NewS := GroupText(EvalN(SExpr));
+    GChg := (GExpr <> Nil) and (Not Any or (NewG <> GKey));
+    SChg := (SExpr <> Nil) and (Not Any or (NewS <> SKey));
+    If Any Then
+      Begin
+      If (SExpr <> Nil) and (GChg or SChg) Then
+        AddSub;
+      If GChg Then
+        AddGroup;
+      End;
+    If GChg Then
+      Begin
+      Pre.Add(Margin);
+      Pre.Add(Margin + '** ' + GHdr + ' ' + NewG);
+      End;
+    If SChg Then
+      Begin
+      Pre.Add(Margin);
+      Pre.Add(Margin + '* ' + SHdr + ' ' + NewS);
+      End;
+    GKey := NewG;
+    SKey := NewS;
+    Any := True;
+    RowS := RowText;
+    FlushPre(0);
+    If Not Summary Then
+      Begin
+      Need(1);
+      Emit(Margin + RowS);
+      If Dbl and (Left > 0) Then
+        Emit('');
+      End;
+    End;
+  If Not Any Then
+    PageTop
+  Else
+    Begin
+    If SExpr <> Nil Then
+      AddSub;
+    If GExpr <> Nil Then
+      AddGroup;
+    End;
+  If HasTot Then
+    Begin
+    Pre.Add(Margin + '*** Total ***');
+    Pre.Add(Margin + TotLine(0));
+    End;
+  Need(2);                                       { the end of the report is not held to the page length }
+  For i := 0 to Pre.Count - 1 Do
+    Emit(Pre[i]);
+  Pre.Clear;
+  Buf := Buf + #10;
+  If Not NoCon Then
+    Begin
+    Txt := Buf;
+    While Txt <> '' Do
+      Begin
+      p := Pos(#10, Txt);
+      If p = 0 Then
+        Begin
+        PutText(Txt);
+        Break;
+        End;
+      PutText(Copy(Txt, 1, p - 1));
+      NewLine;
+      Txt := Copy(Txt, p + 1, Length(Txt));
+      End;
+    End;
+  If ToFile Then
+    Begin
+    Txt := EvalStr(S.ToE);
+    If ExtractFileExt(Txt) = '' Then
+      Txt := Txt + '.txt';
+    If (DefaultDir <> '') and (ExtractFilePath(Txt) = '') Then
+      Txt := IncludeTrailingPathDelimiter(DefaultDir) + Txt;
+    WriteWholeFile(Txt, Buf + #26);
+    End;
+  PageHdr.Free;
+  Pre.Free;
+  End;
