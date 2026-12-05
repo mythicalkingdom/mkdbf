@@ -13,12 +13,28 @@ Program xbrowse;
 
 Uses SysUtils, XBRun;
 
+{$I xbver.inc}
+
 Var
   I: TXInterp;
   Start, Keys: String;
   n: Integer;
 
 Begin
+  If (ParamCount >= 1) and ((ParamStr(1) = '--version') or (ParamStr(1) = '-V')) Then
+    Begin
+    WriteLn('xbrowse ', XBVersion);
+    Halt(0);
+    End;
+  If (ParamCount >= 1) and ((ParamStr(1) = '--help') or (ParamStr(1) = '-h')) Then
+    Begin
+    WriteLn('xbrowse ', XBVersion, ' - a text-mode browser for dBase / xBase tables');
+    WriteLn('usage: xbrowse             the tables in the current folder');
+    WriteLn('       xbrowse folder      the tables in a folder');
+    WriteLn('       xbrowse table.dbf   that table');
+    WriteLn('Inside: F1 is the help, Ctrl-O (or F10) the menu, Esc goes back.');
+    Halt(0);
+  End;
   Start := '';
   Keys := '';
   n := 1;

@@ -1,0 +1,24 @@
+.TH XB 1 "" "mkdbf" "User Commands"
+.SH NAME
+xb \- xBase (dBase, Clipper, Harbour style) interpreter
+.SH SYNOPSIS
+.B xb
+.I program.prg
+.br
+.B xb
+.SH DESCRIPTION
+Runs an xBase program, or with no argument gives a dot prompt where commands are typed one at a time
+(QUIT leaves). It reads and writes dBase III/IV, FoxPro and Clipper tables (DBF with DBT or FPT memos)
+and the NDX, MDX, CDX, NTX and NSX index formats, through the MKDBF library.
+.PP
+The language, its commands and functions, REPORT FORM / LABEL FORM, and the differences from Harbour
+are described in the README under /usr/share/doc/mkdbf.
+.SH OPTIONS
+.TP
+.B \-\-version
+Print the version.
+.TP
+.B \-\-help
+Print a short help.
+.SH SEE ALSO
+.BR xbrowse (1)

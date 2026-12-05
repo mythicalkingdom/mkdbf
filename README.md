@@ -15,6 +15,7 @@ Everything is written in the Turbo Pascal dialect (`{$MODE TP}`, `Object` types,
 | `src/` | the units (below) and `MKB.Def`, the common compiler switches |
 | `xbase/` | **`xb`, a text-mode xBase interpreter** built on the units here: runs `.PRG` programs and has a dot prompt (see [The xBase interpreter](#the-xbase-interpreter)) |
 | `tests/` | test programs, a dump tool, and Python helpers; `tests/xbase/` holds the interpreter's programs and expected output |
+| `tools/`, `packaging/`, `installer/` | the Debian package (`mkdeb.sh`, man pages, menu entry) and the Windows installer (Inno Setup script, `mkinstaller.sh`) |
 | `build.bat` | the same on Windows (`build.bat`, `build.bat test`, `build.bat clean`) |
 | `build.sh` | builds everything; `./build.sh test` runs the whole suite, `./build.sh win` the Windows build under wine |
 | `TODO.md` | what is planned: the gaps listed below |
@@ -42,6 +43,21 @@ the win64 RTL (`FPCUP`, default `~/fpcupdeluxe`), `binutils-mingw-w64-x86-64` an
 test gives the same results as the Linux build; it has not been run on Windows itself.
 On Windows, `build.bat` (fpc on the PATH) builds and `build.bat test` runs the same tests, with the Python
 structure checks when python is on the PATH; it was tried under wine's `cmd` with the cross-compiled programs.
+
+**Packages.** `xb` and `xbrowse` come as a Debian package and a Windows installer (version in `xbase/xbver.inc`):
+
+```sh
+tools/mkdeb.sh          # build/mkdbf_<version>_<arch>.deb   (fpc, fakeroot, dpkg-deb; lintian clean)
+tools/mkinstaller.sh    # installer/Output/mkdbf-<version>-setup.exe   (cross compiler + wine with Inno Setup)
+tools/release.sh -n     # tests, both packages, publish nothing (without -n: tag, push the tag, GitHub release with both files)
+installer\build-installer.bat    # the same on Windows (64 bit fpc and Inno Setup 6 or 7 on the PATH)
+```
+
+The `.deb` puts `xb`, `xbrowse`, their manual pages, a menu entry for `xbrowse`, the README and some example
+tables (`/usr/share/doc/mkdbf/examples`) on the system. The installer (per user by default, no administrator
+needed) installs the two programs and the same examples, adds Start menu entries, and can add the folder to the
+`PATH`; the uninstaller takes it out again. See [`installer/README.md`](installer/README.md). The installer was
+installed, run and uninstalled under wine; it has not been tried on Windows itself, and it is not signed.
 
 In your own program:
 

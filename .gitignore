@@ -4,3 +4,4 @@ build/
 *.ppu
 *.a
 original/
+installer/Output/

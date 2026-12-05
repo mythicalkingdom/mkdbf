@@ -11,12 +11,27 @@ Program xb;
 
 Uses SysUtils, XBVal, XBExpr, XBRun;
 
+{$I xbver.inc}
+
 Var
   I: TXInterp;
   Line: String;
   Code: Integer;
 
 Begin
+  If (ParamCount >= 1) and ((ParamStr(1) = '--version') or (ParamStr(1) = '-V')) Then
+    Begin
+    WriteLn('xb ', XBVersion);
+    Halt(0);
+    End;
+  If (ParamCount >= 1) and ((ParamStr(1) = '--help') or (ParamStr(1) = '-h')) Then
+    Begin
+    WriteLn('xb ', XBVersion, ' - an xBase (dBase / Clipper / Harbour style) interpreter');
+    WriteLn('usage: xb program.prg     run a program');
+    WriteLn('       xb                 the dot prompt (QUIT leaves)');
+    WriteLn('       xb --version');
+    Halt(0);
+    End;
   I := TXInterp.Create;
   Code := 0;
   Try

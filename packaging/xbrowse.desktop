@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=xbrowse
+GenericName=Table browser
+Comment=Browse and edit dBase / xBase tables in a terminal
+Exec=xbrowse
+Terminal=true
+Categories=Utility;Database;

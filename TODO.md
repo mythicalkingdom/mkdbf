@@ -122,3 +122,8 @@ Roughly in the order we mean to do them.
 - [x] Phase 5: mouse (clicks in the table/form/lists/key bar, wheel; xterm SGR on Unix, console events on Windows - test with a real terminal), change structure (menu, MODIFY STRUCTURE), make a new table (chooser), colour schemes saved in ~/.xbrowse (APPDATA\\xbrowse.ini), help updated.
 - [x] Related tables: Ctrl-O (or F10) menu "Show fields from another table": pick the table, the field here and the field there (an index on it is made next to the table, `<table>_<field>_rel.ndx`), then the fields to show; they appear to the right in the table and the form, can be changed, and "Stop showing related tables" removes them. Many-to-one only; the related fields are not in find/sort/filter/print yet.
 - [ ] Ideas left: one-to-many (the matching records of a child table), related fields in print/export, index creation by name, printer output, undo.
+
+## Packaging
+- [x] `.deb` (`tools/mkdeb.sh`) and Windows installer (`installer/mkdbf.iss`, `tools/mkinstaller.sh`, `installer/build-installer.bat`).
+- [x] `tools/release.sh` (tests, both packages, tag, GitHub release).
+- [ ] A GitHub Actions check that both still build; code signing.
