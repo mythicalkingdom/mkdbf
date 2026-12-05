@@ -2,6 +2,9 @@
   change them in either place.  Included by XBRun, after xbbrowse.inc.  The pieces it draws with are in XBWidget. }
 
 { the number of records a .dbf says it has, -1 when the file cannot be read }
+Type
+  TLongIntArray = Array of LongInt;
+
 Function DbfRecordCount(Const Fn: String): Int64;
   Var
     F: TFileStream;
@@ -324,7 +327,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Else
         T := ' ' + TableName + '   no records';
       If A.Ord > 0 Then T := T + '   in order of ' + A.Orders[A.Ord - 1].Name;
-      If A.FilterText <> '' Then T := T + '   filter on';
+      If A.FilterText <> '' Then T := T + '   filter: ' + Copy(A.FilterText, 1, 30);
       If FormMode Then T := T + '   [Form]' Else T := T + '   [Table]';
       If Msg <> '' Then
         Begin
@@ -336,9 +339,9 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Else
         PutPad(S, S.Rows - 2, 0, S.Cols, T, AttrBar);
       If FormMode Then
-        HotBar(S, S.Rows - 1, ['F1 Help', 'F2 Table', 'F3 Go to', 'F4 Find', 'F5 Add', 'F6 Delete', 'F7 Sort', 'F10 Menu', 'Esc Back'])
+        HotBar(S, S.Rows - 1, ['F1 Help', 'F2 Table', 'F3 Goto', 'F4 Find', 'F5 Add', 'F6 Del', 'F7 Sort', 'F9 Filter', 'F10 Menu'])
       Else
-        HotBar(S, S.Rows - 1, ['F1 Help', 'F2 Form', 'F3 Go to', 'F4 Find', 'F5 Add', 'F6 Delete', 'F7 Sort', 'F10 Menu', 'Esc Back']);
+        HotBar(S, S.Rows - 1, ['F1 Help', 'F2 Form', 'F3 Goto', 'F4 Find', 'F5 Add', 'F6 Del', 'F7 Sort', 'F9 Filter', 'F10 Menu']);
       End;
 
     Procedure DrawGrid;
@@ -726,6 +729,227 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       If CurRec > 0 Then ShowRecord(CurRec) Else FirstRecord;
       End;
 
+    { the records the filter lets through, as record numbers }
+    Procedure ShownRecs(Out R: TLongIntArray);
+      Var
+        r1: LongInt;
+        n: Integer;
+
+      Begin
+      SetLength(R, 0);
+      GoTopF(Self, A);
+      n := 0;
+      While Not A.Eof Do
+        Begin
+        If n >= Length(R) Then SetLength(R, n + 256);
+        R[n] := A.RecNo;
+        Inc(n);
+        r1 := A.RecNo;
+        SkipF(Self, A, 1);
+        If (Not A.Eof) and (A.RecNo = r1) Then Break;
+        End;
+      SetLength(R, n);
+      End;
+
+    Procedure FilterMenu;
+      Const
+        Ops: Array[0..8] of String = ('contains', 'is', 'is not', 'is more than', 'is less than', 'is at least',
+          'is at most', 'is empty', 'is not empty');
+      Var
+        L: TStringList;
+        Sel, k, Op: Integer;
+        Txt, Lit, Fld, E, Err: String;
+        V: TXVal;
+        R: TLongIntArray;
+        T: Char;
+        Narrow: Boolean;
+
+      Begin
+      Narrow := False;
+      L := TStringList.Create;
+      Try
+        L.Add('Show only records where a field ...');
+        If A.FilterText <> '' Then
+          Begin
+          L.Add('Narrow it further: also require ...');
+          L.Add('Show all the records again');
+          End;
+        Sel := PickList(S, 'Filter', L, 0);
+      Finally
+        L.Free;
+      End;
+      If Sel < 0 Then Exit;
+      If (Sel = 2) and (A.FilterText <> '') Then
+        Begin
+        ExecLine('SET FILTER TO');
+        FirstRecord;
+        Msg := 'All the records are shown';
+        Exit;
+        End;
+      Narrow := (Sel = 1) and (A.FilterText <> '');
+      L := TStringList.Create;
+      Try
+        For k := 1 to A.FieldCount Do
+          L.Add(UpperCase(A.FieldNameOf(k)));
+        k := PickList(S, 'Which field?', L, ColIdx);
+      Finally
+        L.Free;
+      End;
+      If k < 0 Then Exit;
+      Inc(k);
+      T := A.FieldType(k);
+      If T in ['M', 'G', 'P', 'B', '0'] Then
+        Begin
+        Notice(S, 'Records cannot be chosen by this kind of field', True);
+        Exit;
+        End;
+      L := TStringList.Create;
+      Try
+        If T = 'C' Then
+          For Op := 0 to 8 Do
+            L.Add(Ops[Op])
+        Else If T = 'L' Then
+          Begin
+          L.Add(Ops[1]);
+          L.Add(Ops[2]);
+          End
+        Else
+          For Op := 1 to 8 Do
+            L.Add(Ops[Op]);
+        Op := PickList(S, UpperCase(A.FieldNameOf(k)) + ' ...', L, 0);
+      Finally
+        L.Free;
+      End;
+      If Op < 0 Then Exit;
+      If T = 'C' Then Op := Op Else If T = 'L' Then Op := Op + 1 Else Op := Op + 1;
+      Fld := UpperCase(A.FieldNameOf(k));
+      If Op >= 7 Then
+        Begin
+        E := 'EMPTY(' + Fld + ')';
+        If Op = 8 Then E := '!' + E;
+        End
+      Else
+        Begin
+        Txt := '';
+        If Not Prompt(S, 'Filter', UpperCase(A.FieldNameOf(k)) + ' ' + Ops[Op] + ' ...', Txt, 30) Then Exit;
+        If Op = 0 Then
+          Begin
+          If (Pos('"', Txt) > 0) Then Begin Notice(S, 'Leave the quote marks out', True); Exit; End;
+          E := 'AT("' + UpperCase(Txt) + '", UPPER(' + Fld + ')) > 0';
+          End
+        Else
+          Begin
+          If T <> 'C' Then
+            If Not ParseEdit(A, k, Txt, V, Err) Then
+              Begin
+              Notice(S, Err, True);
+              Exit;
+              End;
+          Case T Of
+            'C':
+              Begin
+              If Pos('"', Txt) > 0 Then Begin Notice(S, 'Leave the quote marks out', True); Exit; End;
+              Lit := '"' + UpperCase(Trim(Txt)) + '"';
+              Fld := 'UPPER(RTRIM(' + Fld + '))';
+              End;
+            'N', 'F': Lit := Trim(Txt);
+            'D': Lit := 'CTOD("' + Trim(Txt) + '")';
+            'L': If Pos(Copy(UpperCase(Trim(Txt)) + ' ', 1, 1), 'TY') > 0 Then Lit := '.T.' Else Lit := '.F.';
+          Else
+            Lit := '"' + Trim(Txt) + '"';
+          End;
+          Case Op Of
+            1: E := Fld + ' == ' + Lit;
+            2: E := Fld + ' != ' + Lit;
+            3: E := Fld + ' > ' + Lit;
+            4: E := Fld + ' < ' + Lit;
+            5: E := Fld + ' >= ' + Lit;
+            6: E := Fld + ' <= ' + Lit;
+          End;
+          End;
+        End;
+      If Narrow Then E := '(' + A.FilterText + ') .AND. (' + E + ')';
+      Try
+        ExecLine('SET FILTER TO ' + E);
+      Except
+        On Ex: Exception Do
+          Begin
+          Notice(S, Ex.Message, True);
+          Exit;
+          End;
+      End;
+      A := Cur;
+      ShownRecs(R);
+      FirstRecord;
+      Msg := IntToStr(Length(R)) + ' records match';
+      End;
+
+    { change a field, or delete / bring back, in every record that is shown }
+    Procedure GlobalChange(What: Integer);
+      Var
+        L: TStringList;
+        k, j: Integer;
+        Txt, Err: String;
+        V: TXVal;
+        R: TLongIntArray;
+        Back: LongInt;
+
+      Begin
+      If CurRec = 0 Then Exit;
+      ShownRecs(R);
+      If What = 0 Then
+        Begin
+        L := TStringList.Create;
+        Try
+          For j := 1 to A.FieldCount Do
+            L.Add(UpperCase(A.FieldNameOf(j)));
+          k := PickList(S, 'Change which field?', L, ColIdx);
+        Finally
+          L.Free;
+        End;
+        If k < 0 Then Exit;
+        Inc(k);
+        If A.FieldType(k) in ['M', 'G', 'P', 'B', '0'] Then
+          Begin
+          Notice(S, 'Change memos one at a time', True);
+          Exit;
+          End;
+        Txt := '';
+        If Not Prompt(S, 'Change ' + UpperCase(A.FieldNameOf(k)), 'New value for all ' + IntToStr(Length(R)) + ' records shown:', Txt, 30) Then Exit;
+        If Not ParseEdit(A, k, Txt, V, Err) Then
+          Begin
+          Notice(S, Err, True);
+          Exit;
+          End;
+        If Not Ask(S, 'Change ' + IntToStr(Length(R)) + ' records?') Then Exit;
+        Try
+          For j := 0 to High(R) Do
+            Begin
+            A.GoRec(R[j]);
+            StoreField(A, k, V);
+            End;
+        Except
+          On E: Exception Do
+            Notice(S, E.Message, True);
+        End;
+        Msg := IntToStr(Length(R)) + ' records changed';
+        End
+      Else
+        Begin
+        If What = 1 Then Txt := 'Delete' Else Txt := 'Bring back';
+        If Not Ask(S, Txt + ' ' + IntToStr(Length(R)) + ' records?') Then Exit;
+        For j := 0 to High(R) Do
+          Begin
+          A.GoRec(R[j]);
+          If What = 1 Then ExecLine('DELETE') Else ExecLine('RECALL');
+          End;
+        Msg := IntToStr(Length(R)) + ' records done';
+        End;
+      Back := CurRec;
+      A := Cur;
+      ShowRecord(Back);
+      End;
+
     Procedure Help;
       Var
         L: TStringList;
@@ -743,6 +967,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         L.Add('F4              find a record (F8 finds the next one)');
         L.Add('F5              add a record');
         L.Add('F7              choose the order the records are shown in');
+        L.Add('F9              show only some records (a filter)');
         L.Add('F6              mark the record deleted / bring it back');
         L.Add('F10             menu');
         L.Add('Esc             stop changing, or go back to the table list');
@@ -765,6 +990,10 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         L.Add('Find a record');
         L.Add('Find the next one');
         L.Add('Order of the records (sort)');
+        L.Add('Filter: show only some records');
+        L.Add('Change a field in every shown record');
+        L.Add('Delete every shown record');
+        L.Add('Bring back every shown record');
         L.Add('Add a record');
         L.Add('Delete / bring back this record');
         L.Add('Choose another table');
@@ -779,10 +1008,14 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         2: FindRecord(False);
         3: FindRecord(True);
         4: SortMenu;
-        5: AddRecord;
-        6: ToggleDelete;
-        7: Leave := True;
-        8: Begin Leave := True; Done := True; End;
+        5: FilterMenu;
+        6: GlobalChange(0);
+        7: GlobalChange(1);
+        8: GlobalChange(2);
+        9: AddRecord;
+        10: ToggleDelete;
+        11: Leave := True;
+        12: Begin Leave := True; Done := True; End;
       End;
       End;
 
@@ -942,6 +1175,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         KF4: FindRecord(False);
         KF8: FindRecord(True);
         KF7: SortMenu;
+        KF9: FilterMenu;
         KF5: AddRecord;
         KF6: ToggleDelete;
         KF10: Menu;

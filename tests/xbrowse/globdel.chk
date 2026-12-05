@@ -1,0 +1,5 @@
+USE w
+COUNT FOR Deleted() .AND. Trim(Dept) == "HR" TO n
+? n
+COUNT FOR Deleted() TO m
+? m

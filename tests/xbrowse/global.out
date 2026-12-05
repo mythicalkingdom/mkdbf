@@ -1,0 +1,29 @@
+ W  in <dir>
+   NAME         DEPT SALARY    AGE HIRED      ACTIVE
+   Qrsg 9       HR     5593.35   1 07/07/2012 F
+   Scqb12       HR     9455.58   1 11/02/2013 F
+   Eiqr16       HR     3612.91   1 08/13/2015 F
+   Qglr17       HR     4681.79   1 01/21/2012 T
+   Qniv18       HR     2609.43   1 08/25/2009 T
+   Ydza22       HR     4810.13   1 07/12/2006 T
+   Eaat24       HR     1916.43   1 01/11/2013 F
+   Sroj26       HR     2111.86   1 01/09/2011 F
+   Wsdq28       HR     8244.37   1 11/19/2008 T
+   Uviz29       HR     1749.98   1 07/27/2001 T
+   Imob30       HR     4105.22   1 10/12/2012 T
+   Skaq34       HR     1592.26   1 03/19/2016 T
+
+
+
+
+
+
+
+
+
+ W   Record 9 of 40   filter: UPPER(RTRIM(DEPT)) == "HR"     12 records changed
+ F1 Help  F2 Form  F3 Goto  F4 Find  F5 Add  F6 Del  F7 Sort  F9 Filter
+--
+
+        12
+        12

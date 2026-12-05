@@ -1,0 +1,5 @@
+USE w
+COUNT FOR Trim(Dept) == "HR" .AND. Age == 1 TO n
+? n
+COUNT FOR Age == 1 TO m
+? m

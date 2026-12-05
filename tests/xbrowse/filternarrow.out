@@ -1,0 +1,25 @@
+ W  in <dir>
+   NAME         DEPT SALARY    AGE HIRED      ACTIVE
+   Qrsg 9       HR     5593.35  52 07/07/2012 F
+   Eaat24       HR     1916.43  52 01/11/2013 F
+   Uviz29       HR     1749.98  44 07/27/2001 T
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ W   Record 9 of 40   filter: (UPPER(RTRIM(DEPT)) == "HR") .    3 records match
+ F1 Help  F2 Form  F3 Goto  F4 Find  F5 Add  F6 Del  F7 Sort  F9 Filter
