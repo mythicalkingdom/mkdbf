@@ -1015,6 +1015,18 @@ Procedure TXInterp.ExecSet(S: TXStmt);
     Else
       SearchPath := '';
     End
+  Else If W = 'SKIP' Then
+    Begin
+    For i := 1 to 250 Do
+      If RelOn[i] and (RelParent[i] = CurArea) Then
+        RelSkip[i] := False;
+    For i := 0 to High(S.E) Do
+      Begin
+      A := AreaFor(EvalStr(S.E[i]));
+      If (A <> Nil) and RelOn[A.Num] and (RelParent[A.Num] = CurArea) Then
+        RelSkip[A.Num] := True;
+      End;
+    End
   Else If W = 'RELATION' Then
     SetRelation(S)
   Else If W = 'FILTER' Then

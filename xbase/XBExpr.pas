@@ -17,7 +17,7 @@ Type
     Code: Integer;
     End;
 
-  TXNodeKind = (nkLit, nkName, nkAlias, nkCall, nkBin, nkUn, nkMacro, nkRef, nkArr, nkBlock, nkIndex, nkAssign, nkIncr);
+  TXNodeKind = (nkLit, nkName, nkAlias, nkCall, nkBin, nkUn, nkMacro, nkRef, nkArr, nkBlock, nkIndex, nkAssign, nkIncr, nkMsg);
 
   TXNode = Class
     Kind: TXNodeKind;
@@ -39,6 +39,9 @@ Type
   TXBlock = Class(TXObj)
     Params: Array of String;
     Body: TXNode;
+    CapNames: Array of String;       { variables of the procedure that made the block, kept for when it has ended }
+    CapVals: Array of TXVal;
+    Origin: Int64;                   { the activation that made it }
     End;
 
   TXContext = Class
@@ -47,6 +50,8 @@ Type
     Procedure SetName(Const Nm: String; Const V: TXVal); Virtual; Abstract;
     Function LookupName(Const Nm: String; Out V: TXVal): Boolean; Virtual; Abstract;
     Function LookupAlias(Const Alias, Fld: String; Out V: TXVal): Boolean; Virtual; Abstract;
+    Function Activation: Int64; Virtual; Abstract;               { the running procedure call }
+    Function IsActive(Id: Int64): Boolean; Virtual; Abstract;    { is that call still on the stack }
     Function EvalIn(Const Alias: String; N: TXNode): TXVal; Virtual; Abstract;     { alias->(expr) }
     Function CallFunction(Const Nm: String; Var Args: Array of TXVal; Out R: TXVal): Boolean; Virtual; Abstract;
     End;
@@ -293,8 +298,18 @@ Function TParser.ParsePostfix: TXNode;
 
   Begin
   Result := ParsePrimary;
-  While AtOp('[') Do
+  While AtOp('[') or (AtOp(':') and (P + 1 < Length(Toks)) and (Toks[P + 1].Kind = tkIdent)) Do
     Begin
+    If AtOp(':') Then
+      Begin
+      Inc(P);
+      N := NewNode(nkMsg);
+      N.L := Result;
+      N.Name := UpperS(Cur.Text);
+      Inc(P);
+      Result := N;
+      Continue;
+      End;
     Inc(P);
     N := NewNode(nkIndex);
     N.L := Result;
@@ -629,7 +644,7 @@ Function ValEqual(Const A, B: TXVal; Exact: Boolean): Boolean;
       End;
     xkNum, xkDate: Result := A.N = B.N;
     xkLogic: Result := A.B = B.B;
-    xkArray, xkBlock: Result := A.Obj = B.Obj;
+    xkArray, xkBlock, xkObject: Result := A.Obj = B.Obj;
   Else
     Result := True;
   End;
@@ -802,6 +817,14 @@ Procedure StoreTo(T: TXNode; Const V: TXVal; Ctx: TXContext);
     Ctx.SetName(T.Name, V);
     Exit;
     End;
+  If T.Kind = nkMsg Then
+    Begin
+    Arr := Eval(T.L, Ctx);
+    If Arr.Kind <> xkObject Then
+      XError('No exported method: ' + T.Name, 1005);
+    TXRecord(Arr.Obj.Instance).SetMember(T.Name, V);
+    Exit;
+    End;
   Arr := Eval(T.L, Ctx);
   For i := 0 to High(T.Args) Do
     Begin
@@ -815,6 +838,38 @@ Procedure StoreTo(T: TXNode; Const V: TXVal; Ctx: TXContext);
     Else
       Arr := VArrayOf(Arr).Items[n - 1];
     End;
+  End;
+
+{ the variables a block body names, with their values now }
+Procedure CaptureNames(N: TXNode; Const Params: Array of String; Blk: TXBlock; Ctx: TXContext);
+  Var
+    i: Integer;
+    V: TXVal;
+    Known: Boolean;
+
+  Begin
+  If N = Nil Then
+    Exit;
+  If N.Kind = nkName Then
+    Begin
+    Known := False;
+    For i := 0 to High(Params) Do
+      If Params[i] = N.Name Then Known := True;
+    For i := 0 to High(Blk.CapNames) Do
+      If Blk.CapNames[i] = N.Name Then Known := True;
+    If Not Known Then
+      If Ctx.LookupName(N.Name, V) Then
+        Begin
+        SetLength(Blk.CapNames, Length(Blk.CapNames) + 1);
+        SetLength(Blk.CapVals, Length(Blk.CapVals) + 1);
+        Blk.CapNames[High(Blk.CapNames)] := N.Name;
+        Blk.CapVals[High(Blk.CapVals)] := V;
+        End;
+    End;
+  CaptureNames(N.L, Params, Blk, Ctx);
+  CaptureNames(N.R, Params, Blk, Ctx);
+  For i := 0 to High(N.Args) Do
+    CaptureNames(N.Args[i], Params, Blk, Ctx);
   End;
 
 Function Eval(N: TXNode; Ctx: TXContext): TXVal;
@@ -848,7 +903,15 @@ Function Eval(N: TXNode; Ctx: TXContext): TXVal;
       Blk := TXBlock.Create;
       Blk.Params := N.Params;
       Blk.Body := N.L;
+      Blk.Origin := Ctx.Activation;
+      CaptureNames(N.L, N.Params, Blk, Ctx);
       Result.Obj := Blk;
+      End;
+    nkMsg:
+      Begin
+      A := Eval(N.L, Ctx);
+      If (A.Kind <> xkObject) or Not TXRecord(A.Obj.Instance).GetMember(N.Name, Result) Then
+        XError('No exported method: ' + N.Name, 1005);
       End;
     nkAssign:
       Begin

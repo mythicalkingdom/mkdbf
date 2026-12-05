@@ -85,8 +85,11 @@ Type
     PreDefs: TPreDefs;                        { #define names, kept from file to file }
     FileStatics: TList;                       { the STATIC stores of the files, owned here }
     Areas: Array[1..250] of TArea;
+    ActSerial: Int64;                         { numbers the procedure calls }
+    ActStack: Array[0..201] of Int64;         { the call running at each level }
     RelOn: Array[1..250] of Boolean;          { SET RELATION: the child area has a parent }
     RelBusy: Array[1..250] of Boolean;
+    RelSkip: Array[1..250] of Boolean;        { SET SKIP: the parent steps through the child's matching records }
     RelParent: Array[1..250] of Integer;
     RelAlias: Array[1..250] of String;
     RelE: Array[1..250] of TXNode;
@@ -101,6 +104,8 @@ Type
     ExitCode: Integer;
     HaltOnError: Boolean;
     LastErr: String;
+    ErrBlock: TXVal;                          { ErrorBlock(): called with the error object when a runtime error happens }
+    InErrBlock: Boolean;
     ErrCode, ErrLine: Integer;
     ErrProc: String;
     ErrorCmd: String;                { ON ERROR command, '' for none }
@@ -145,6 +150,8 @@ Type
     Function LookupName(Const Nm: String; Out V: TXVal): Boolean; Override;
     Function LookupAlias(Const Alias, Fld: String; Out V: TXVal): Boolean; Override;
     Function EvalIn(Const Alias: String; N: TXNode): TXVal; Override;
+    Function Activation: Int64; Override;
+    Function IsActive(Id: Int64): Boolean; Override;
     Function CallFunction(Const Nm: String; Var Args: Array of TXVal; Out R: TXVal): Boolean; Override;
     Function RunBlock(B: TXBlock; Var Args: Array of TXVal): TXVal; Override;
     Procedure SetName(Const Nm: String; Const V: TXVal); Override;
@@ -166,6 +173,8 @@ Type
     Function FindStatic(Const Nm: String; Out St: TXStatics): Integer;
     Procedure SyncRel(A: TArea);
     Procedure SetRelation(S: TXStmt);
+    Function SkipChild(Parent: TArea): Boolean;
+    Function MakeErrObj(E: EXError): TXVal;
     Procedure ClearRelations(Parent: Integer);
     Function AreaFor(Const Alias: String): TArea;
     Function AreaRaw(Const Alias: String): TArea;

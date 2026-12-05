@@ -99,8 +99,10 @@ Roughly in the order we mean to do them.
   `FIELDTYPE/FIELDSIZE/FIELDDECI`, `STATIC` (file level and in a procedure, kept between calls), the preprocessor (`#define` with and without
   parameters, `#undef`, `#ifdef` / `#ifndef` / `#else` / `#endif`, `#include`), `SAVE TO` / `RESTORE FROM` (Clipper `.mem` layout, reads
   Harbour's files), `MEMOREAD`, `MEMOWRIT`, `FERASE`, `FRENAME`.
-- [ ] `SET SKIP` (one parent to many children), `MODIFY STRUCTURE`, interactive `CREATE`, report and label forms. `JOIN` follows dBase (fields from both
+- [x] `SET SKIP` (one child per parent, forward `SKIP` only) and blocks that keep the variables of the procedure that made them (the live variable is used while that procedure runs, afterwards the kept copy).
+- [ ] `MODIFY STRUCTURE`, interactive `CREATE`, report and label forms. `JOIN` follows dBase (fields from both
   tables); Harbour's own `JOIN` keeps only fields of the current table, so the test uses those. `SAVE` also saves `LOCAL`s (xb has no lexical scope).
-- [ ] Lexical `LOCAL`, blocks that keep their variables, `ErrorBlock`, `DO ... WITH` by reference. (Harbour 3.0 has no `TRY/CATCH` either.)
+- [x] `ErrorBlock()`, `BREAK()`, error objects (`oErr:description`, `:operation`, `:genCode`, `:subCode`, `:severity`, `:filename`, `:osCode`, `:canDefault` ...) for `RECOVER USING`; `obj:member` reads (an object value type `O`).
+- [ ] Lexical `LOCAL` (variables are still found by name down the call chain), `DO ... WITH` by reference, `obj:member :=`, method calls, `Error():New()`, `Eval(ErrorBlock(), oErr)` as a default handler. (Harbour 3.0 has no `TRY/CATCH` either.)
 - [ ] Clipper parts: more of its functions (`DBF*` family, `AFIELDS`, `HB_*`), `#command` / `#translate`, `SET KEY`.
 - [ ] Check `LIST` / `DISPLAY` layout and number display in `?` against dBase itself (Harbour's differ in places).

@@ -9,11 +9,12 @@ xBase interpreter tests (run by ./build.sh test, ./build.sh win and build.bat te
   onerror    ON ERROR DO - NOT from Harbour (it has no ON ERROR); the expected output was checked by hand
   relation   SET RELATION and alias->(expr)    static    STATIC variables    preproc   #define / #ifdef / #include (inc_defs.ch)
   memfile    SAVE / RESTORE / MEMOREAD / MEMOWRIT    updjoin   UPDATE, JOIN, COPY STRUCTURE EXTENDED, CREATE FROM
+  errobj     ErrorBlock, Break, error objects    closure    blocks keeping the variables of the procedure that made them    skiprel   SET SKIP (NOT Harbour: it has no SET SKIP; read by hand)
   screen_get / screen_menu / screen_browse   the screen layer (@ SAY / GET, READ, MENU TO, ACHOICE, BROWSE, EDIT) with keys
              fed by KEYBOARD; without a terminal the screen is a grid in memory and is printed when the program ends
              (or at SCREENDUMP).  NOT from Harbour: the expected output was read through by hand.
 
-  *.out      the expected output.  Except onerror and the screen_* ones, these were made by Harbour 3.0.0 (hbmk2 -gtcgi) from the same
+  *.out      the expected output.  Except onerror, skiprel and the screen_* ones, these were made by Harbour 3.0.0 (hbmk2 -gtcgi) from the same
              .prg and are identical to what xb prints.  emp.dbf is made by make_emp.prg (under Harbour).
 
 To check a new script against Harbour:  hbmk2 -static -gtcgi file.prg ; ./file > file.out ; xb file.prg | diff - file.out

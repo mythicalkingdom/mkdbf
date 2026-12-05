@@ -11,7 +11,7 @@ Unit XBVal;
 Interface
 
 Type
-  TXKind = (xkNil, xkChar, xkNum, xkDate, xkLogic, xkArray, xkBlock);
+  TXKind = (xkNil, xkChar, xkNum, xkDate, xkLogic, xkArray, xkBlock, xkObject);
 
   { arrays and code blocks are shared by reference, counted by the interface }
   IXObj = Interface
@@ -35,6 +35,14 @@ Type
 
   TXArray = Class(TXObj)
     Items: Array of TXVal;
+    End;
+
+  { an object with named members (the error object) }
+  TXRecord = Class(TXObj)
+    Names: Array of String;          { upper case }
+    Vals: Array of TXVal;
+    Procedure SetMember(Const Nm: String; Const V: TXVal);
+    Function GetMember(Const Nm: String; Out V: TXVal): Boolean;
     End;
 
   { the SET environment the values depend on }
@@ -110,6 +118,38 @@ Function VArray(N: Integer): TXVal;
   Result.Obj := A;
   End;
 
+Procedure TXRecord.SetMember(Const Nm: String; Const V: TXVal);
+  Var
+    i: Integer;
+
+  Begin
+  For i := 0 to High(Names) Do
+    If Names[i] = Nm Then
+      Begin
+      Vals[i] := V;
+      Exit;
+      End;
+  SetLength(Names, Length(Names) + 1);
+  SetLength(Vals, Length(Vals) + 1);
+  Names[High(Names)] := Nm;
+  Vals[High(Vals)] := V;
+  End;
+
+Function TXRecord.GetMember(Const Nm: String; Out V: TXVal): Boolean;
+  Var
+    i: Integer;
+
+  Begin
+  For i := 0 to High(Names) Do
+    If Names[i] = Nm Then
+      Begin
+      V := Vals[i];
+      Result := True;
+      Exit;
+      End;
+  Result := False;
+  End;
+
 Function VArrayOf(Const A: TXVal): TXArray;
   Begin
   If (A.Kind <> xkArray) or (A.Obj = Nil) Then
@@ -172,6 +212,7 @@ Function KindChar(Const V: TXVal): Char;
     xkLogic: Result := 'L';
     xkArray: Result := 'A';
     xkBlock: Result := 'B';
+    xkObject: Result := 'O';
   Else
     Result := 'U';
   End;

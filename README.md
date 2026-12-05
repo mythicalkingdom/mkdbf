@@ -615,6 +615,7 @@ It leans towards dBase; Harbour 3.0.0 is the yardstick for what an expression or
 | Tables | `USE` (`SHARED`, `ALIAS`, `INDEX`, `IN`), `SELECT`, `GO`, `SKIP`, `APPEND BLANK`, `REPLACE`, `DELETE`, `RECALL`, `PACK`, `ZAP`, `LOCATE` / `CONTINUE`, `SEEK`, `COUNT` / `SUM` / `AVERAGE` (`FOR`, `WHILE`, `ALL`, `NEXT`, `REST`, `RECORD`), `LIST` / `DISPLAY`, `INDEX ON ... TO` / `REINDEX`, `SET INDEX`, `SET ORDER`, `SET FILTER`, `SET DELETED`, `SET SOFTSEEK`, `SET EXACT`, `SET DECIMALS`, `SET DATE`, `SET CENTURY` |
 | Screen | `CLS`, `@ r,c SAY [PICTURE]`, `@ r,c GET` (`PICTURE` with `@!` `@R` `@E` and templates, `VALID`, `WHEN`, `RANGE`, `COLOR`), `READ`, `@ ... TO` boxes, `@ ... CLEAR`, `@ r,c PROMPT` / `MENU TO`, `ACHOICE`, `BROWSE`, `EDIT` / `CHANGE`, `SET COLOR`, `SET CURSOR`, `SET MESSAGE`, `SET CONFIRM`, `INKEY`, `KEYBOARD`, `LASTKEY`, `UPDATED`, `ROW` `COL` `MAXROW` `MAXCOL`, `SETPOS`, `DEVOUT`, `DISPBOX`, `SCROLL`, `SAVESCREEN` / `RESTSCREEN`; `?` and `WAIT` / `ACCEPT` / `INPUT` use the screen once it is in use |
 | Tables | `SET RELATION TO expr INTO alias [ADDITIVE]` (the child follows its parent whenever it is used), `alias->(expr)`, `UPDATE FROM alias ON key REPLACE f WITH e [RANDOM]`, `JOIN WITH alias TO file [FOR] [FIELDS]`, `COPY STRUCTURE EXTENDED`, `CREATE file FROM struct`, `DBCREATE`, `DBSTRUCT`, `FIELDTYPE` / `FIELDSIZE` / `FIELDDECI` |
+| Errors | `ErrorBlock()`, `BREAK()`, `BEGIN SEQUENCE ... RECOVER USING oErr` with Harbour's error object members (`oErr:description`, `operation`, `genCode`, `subCode`, `severity`, `filename`, `osCode`, `canDefault`), checked against Harbour |
 | Programs | `STATIC` (file level and inside a procedure), `#define` (also with parameters), `#undef`, `#ifdef` / `#ifndef` / `#else` / `#endif`, `#include`, `SAVE TO` / `RESTORE FROM` (`.mem` files as Clipper and Harbour write them), `MEMOREAD`, `MEMOWRIT`, `FERASE`, `FRENAME` |
 | Files | `COPY TO` (table, `SDF`, `DELIMITED [WITH]`), `COPY STRUCTURE`, `COPY FILE`, `APPEND FROM` (table, `SDF`, `DELIMITED`), `SORT TO ... ON f/D/C`, `TOTAL ON ... TO` |
 
@@ -626,8 +627,7 @@ hang. `XB_VIRTUAL=1` forces that mode on a terminal. The cells hold PC (CP437) l
 terminal and as `+-|=` in the printed grid. Not yet: `READ` with `SET FORMAT`, `@ GET` of memo fields, full windows (`WINDOW`, `DEFINE`).
 
 Not there yet: `SET SKIP`, report and label forms, `MODIFY STRUCTURE`, `#command` / `#translate`, lexical
-`LOCAL` scope (a code block does not keep the variables of the procedure that made it), `ErrorBlock` and error objects,
-object syntax, `LIST` is dBase III style (a `Record#` heading) and not checked against dBase.
+`LOCAL` scope (a code block does not keep the variables of the procedure that made it), object syntax beyond `obj:member` reads, `LIST` is dBase III style (a `Record#` heading) and not checked against dBase.
 
 ## Error codes
 

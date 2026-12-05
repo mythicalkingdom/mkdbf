@@ -80,6 +80,8 @@ Procedure SkipF(I: TXInterp; A: TArea; N: LongInt);
     For k := 1 to N Do
       Begin
       If A.Eof Then Break;
+      If I.SkipChild(A) Then
+        Continue;
       A.SkipRaw(1);
       SkipPassing(I, A, 1);
       End;
@@ -423,6 +425,7 @@ Function WriteWholeFile(Const Fn, Text: String): Boolean;
 
 Function TXInterp.DbFunc(Const Nm: String; Var A: Array of TXVal; Out R: TXVal): Boolean;
   Var
+    EB: EXBreak;
     Ar: TArea;
     Saved: Integer;
     k: Integer;
@@ -556,6 +559,20 @@ Function TXInterp.DbFunc(Const Nm: String; Var A: Array of TXVal; Out R: TXVal):
     Begin
     DBCreateFromArray(A[0].S, A[1]);
     R := VLogic(True);
+    End
+  Else If Nm = 'BREAK' Then
+    Begin
+    EB := EXBreak.Create('BREAK');
+    If Length(A) > 0 Then EB.Val := A[0] Else EB.Val := VNil;
+    Raise EB;
+    End
+  Else If Nm = 'ERRORBLOCK' Then
+    Begin
+    R := ErrBlock;
+    If R.Kind <> xkBlock Then
+      R := EvalText('{|e| NIL}', Self);              { the default handler: a block that does nothing here }
+    If (Length(A) >= 1) and (A[0].Kind = xkBlock) Then
+      ErrBlock := A[0];
     End
   Else If (Nm = 'FERASE') and (Length(A) >= 1) Then
     Begin

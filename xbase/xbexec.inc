@@ -401,6 +401,47 @@ Procedure TXInterp.SyncRel(A: TArea);
   End;
   End;
 
+{ SET SKIP: a SKIP of the parent first goes on through the records of the child that match it.
+  True when the child had another one, so the parent stays where it is. }
+Function TXInterp.SkipChild(Parent: TArea): Boolean;
+  Var
+    i, Saved: Integer;
+    C: TArea;
+    KP, KC: TXVal;
+    Nd: TXNode;
+
+  Begin
+  Result := False;
+  For i := 1 to 250 Do
+    If RelOn[i] and RelSkip[i] and (RelParent[i] = Parent.Num) Then
+      Begin
+      C := Areas[i];
+      SyncRel(C);
+      If C.Eof or (C.Ord = 0) Then
+        Continue;
+      C.SkipRaw(1);
+      If C.Eof Then
+        Continue;
+      Saved := CurArea;
+      Nd := ParseExpression(C.CurrentKeyExpr);
+      Try
+        CurArea := C.Num;
+        KC := Eval(Nd, Self);
+        CurArea := Parent.Num;
+        KP := Eval(RelE[i], Self);
+      Finally
+        CurArea := Saved;
+        Nd.Free;
+      End;
+      If ValEqual(KC, KP, False) Then
+        Begin
+        Result := True;
+        Exit;
+        End;
+      RelLast[i] := -1;                          { no more: it is positioned again for the next parent record }
+      End;
+  End;
+
 Procedure TXInterp.ClearRelations(Parent: Integer);
   Var
     i: Integer;
@@ -954,6 +995,7 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
     V, W: TXVal;
     Ok: Boolean;
     Nm: String;
+    EArgs: Array of TXVal;
 
   Begin
   Result := VNil;
@@ -962,6 +1004,8 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
   Inc(Level);
   If Level > 200 Then
     XError('Stack overflow: procedure calls nested too deeply', 1);
+  Inc(ActSerial);
+  ActStack[Level] := ActSerial;
   SavedProc := CurProc;
   SavedLine := CurLine;
   SavedPC := PCount;
@@ -1114,6 +1158,35 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
     Except
       On EE: EXError Do
         Begin
+        { ErrorBlock: it gets the error object; usually it BREAKs to a RECOVER }
+        If (ErrBlock.Kind = xkBlock) and Not InErrBlock Then
+          Begin
+          InErrBlock := True;
+          SetLength(EArgs, 1);
+          EArgs[0] := MakeErrObj(EE);
+          Try
+            Try
+              RunBlock(TXBlock(ErrBlock.Obj.Instance), EArgs);
+            Finally
+              InErrBlock := False;
+            End;
+          Except
+            On EB2: EXBreak Do
+              Begin
+              If SeqTop = 0 Then
+                Raise;
+              Dec(SeqTop);
+              pc := P.Stmts[SeqBeg[SeqTop]].Jump;
+              If P.Stmts[pc].Kind = skRecover Then
+                If Length(P.Stmts[pc].Names) > 0 Then
+                  SetVar(P.Stmts[pc].Names[0], EB2.Val);
+              Inc(pc);
+              Redo := True;
+              End;
+          End;
+          If Redo Then
+            Continue;
+          End;
         { ON ERROR: run the command, then go on with the statement after the one that failed }
         If (ErrorCmd = '') or InErrorCmd Then
           Raise;
@@ -1282,19 +1355,125 @@ Procedure TXInterp.SetElement(Target: TXNode; Const V: TXVal);
     End;
   End;
 
-Function TXInterp.RunBlock(B: TXBlock; Var Args: Array of TXVal): TXVal;
+{ the error object Harbour gives to ErrorBlock and to RECOVER USING }
+Function TXInterp.MakeErrObj(E: EXError): TXVal;
+  Var
+    O: TXRecord;
+    Msg, Desc, Op, Fn: String;
+    Gen, Sub, k: Integer;
+    CanDef: Boolean;
+    OsC: Integer;
+
+  Begin
+  OsC := 0;
+  Msg := E.Message;
+  Desc := Msg;
+  Op := '';
+  Fn := '';
+  Gen := 0;
+  Sub := E.Code;
+  CanDef := False;
+  k := Pos(': ', Msg);
+  If k > 0 Then
+    Begin
+    Desc := Copy(Msg, 1, k - 1);
+    Op := Copy(Msg, k + 2, Length(Msg));
+    End;
+  Case E.Code Of
+    1340, 1341: Begin Gen := 5; Desc := 'Zero divisor'; Op := '/'; Sub := 1340; End;
+    1003: Begin Gen := 14; Desc := 'Variable does not exist'; End;
+    1001: Begin Gen := 12; Desc := 'Undefined function'; End;
+    1002: Begin Gen := 15; Desc := 'Alias does not exist'; End;
+    1066: Begin Gen := 1; End;
+    1068, 1132: Begin Gen := 2; End;
+    1006: Begin Gen := 35; Desc := 'No table is open in this work area'; End;
+  Else
+    Gen := 0;
+  End;
+  If (Pos('Cannot open', Msg) > 0) or (Pos('does not exist', Msg) > 0) and (E.Code = 1) Then
+    Begin
+    Gen := 21;
+    Desc := 'Open error';
+    CanDef := True;
+    If Pos('File does not exist: ', Msg) = 1 Then
+      Begin
+      Fn := Copy(Msg, 22, Length(Msg));
+      If ExtractFileExt(Fn) = '' Then
+        Fn := Fn + '.dbf';
+      OsC := 2;
+      End;
+    Op := '';
+    End;
+  O := TXRecord.Create;
+  O.SetMember('DESCRIPTION', VChar(Desc));
+  O.SetMember('OPERATION', VChar(Op));
+  O.SetMember('GENCODE', VInt(Gen));
+  O.SetMember('SUBCODE', VInt(Sub));
+  O.SetMember('SEVERITY', VInt(2));
+  O.SetMember('CANDEFAULT', VLogic(CanDef));
+  O.SetMember('CANRETRY', VLogic(False));
+  O.SetMember('CANSUBSTITUTE', VLogic(False));
+  O.SetMember('FILENAME', VChar(Fn));
+  O.SetMember('OSCODE', VInt(OsC));
+  O.SetMember('TRIES', VInt(0));
+  O.SetMember('SUBSYSTEM', VChar('BASE'));
+  O.SetMember('MESSAGE', VChar(Msg));
+  Result := VNil;
+  Result.Kind := xkObject;
+  Result.Obj := O;
+  End;
+
+Function TXInterp.Activation: Int64;
+  Begin
+  If (Level >= 0) and (Level <= 201) Then
+    Result := ActStack[Level]
+  Else
+    Result := 0;
+  End;
+
+Function TXInterp.IsActive(Id: Int64): Boolean;
   Var
     i: Integer;
 
   Begin
+  Result := False;
+  For i := 0 to Level Do
+    If (i <= 201) and (ActStack[i] = Id) Then
+      Result := True;
+  End;
+
+Function TXInterp.RunBlock(B: TXBlock; Var Args: Array of TXVal): TXVal;
+  Var
+    i: Integer;
+    W: TXVal;
+    Own: Array of Integer;
+
+  Begin
   Inc(Level);
+  If (Level >= 1) and (Level <= 201) Then
+    ActStack[Level] := ActStack[Level - 1];
   Try
     For i := 0 to High(B.Params) Do
       If i <= High(Args) Then
         Declare(B.Params[i], Args[i], False)
       Else
         Declare(B.Params[i], VNil, False);
-    Result := EvalN(B.Body);
+    { variables of the procedure that made the block: the live ones are used; when it has ended, the kept ones }
+    SetLength(Own, 0);
+    For i := 0 to High(B.CapNames) Do
+      If Not IsActive(B.Origin) or Not GetVar(B.CapNames[i], W) Then
+        Begin
+        Declare(B.CapNames[i], B.CapVals[i], False);
+        SetLength(Own, Length(Own) + 1);
+        Own[High(Own)] := i;
+        End;
+    Try
+      Result := EvalN(B.Body);
+    Finally
+      For i := 0 to High(Own) Do
+        If GetVar(B.CapNames[Own[i]], W) Then
+          B.CapVals[Own[i]] := W;
+    End;
   Finally
     ReleaseLevel(Level);
     Dec(Level);
