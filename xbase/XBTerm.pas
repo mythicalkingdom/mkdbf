@@ -18,6 +18,13 @@ Procedure TermClose;                         { everything back as it was }
 Procedure TermSize(Var Rows, Cols: Integer);
 Procedure TermWrite(Const S: AnsiString);    { raw bytes to the terminal }
 Function TermKey(WaitMs: Integer): Integer;  { a key, 0 if none came in WaitMs (-1: wait for ever) }
+{ The mouse, when asked for: a left click comes back from TermKey as MouseBase + row * 256 + column (0 based),
+  the wheel as MouseWheelUp / MouseWheelDown. }
+Const
+  MouseBase = 100000;
+  MouseWheelUp = 99001;
+  MouseWheelDown = 99002;
+Procedure TermMouse(On: Boolean);
 
 Implementation
 
@@ -27,6 +34,7 @@ Uses SysUtils
 
 Var
   Opened: Boolean;
+  MouseOn: Boolean;
 {$IFDEF UNIX}
   OldTio: Termios;
   Pending: AnsiString;                       { bytes read but not used yet }
@@ -36,6 +44,7 @@ Var
   OldInMode, OldOutMode: DWORD;
   KeyQueue: Array[0..63] of Integer;
   QHead, QTail: Integer;
+  LeftDown: Boolean;
 {$ENDIF}
 
 { ---------------- Unix ---------------- }
@@ -96,6 +105,8 @@ Procedure TermClose;
   Begin
   If Not Opened Then
     Exit;
+  If MouseOn Then
+    TermMouse(False);
   TCSetAttr(0, TCSANOW, OldTio);
   Opened := False;
   End;
@@ -135,9 +146,20 @@ Function ByteWait(Ms: Integer): Integer;
   Until False;
   End;
 
+Procedure TermMouse(On: Boolean);
+  Begin
+  If On = MouseOn Then
+    Exit;
+  MouseOn := On;
+  If On Then
+    TermWrite(#27'[?1000h'#27'[?1006h')
+  Else
+    TermWrite(#27'[?1006l'#27'[?1000l');
+  End;
+
 Function TermKey(WaitMs: Integer): Integer;
   Var
-    c, d, n: Integer;
+    c, d, n, b, x, y, f: Integer;
 
   Begin
   Result := 0;
@@ -175,6 +197,32 @@ Function TermKey(WaitMs: Integer): Integer;
       Else
         Break;
     Until False;
+    If Chr(c) = '<' Then                     { SGR mouse: ESC [ < button ; column ; row M (press) or m (release) }
+      Begin
+      b := 0; x := 0; y := 0; f := 0;
+      Repeat
+        c := ByteWait(40);
+        If (c >= Ord('0')) and (c <= Ord('9')) Then
+          Case f Of
+            0: b := b * 10 + c - 48;
+            1: x := x * 10 + c - 48;
+            2: y := y * 10 + c - 48;
+          End
+        Else If c = Ord(';') Then
+          Inc(f)
+        Else
+          Break;
+      Until False;
+      If (c = Ord('M')) and (b = 0) and (x > 0) and (y > 0) Then
+        Result := MouseBase + (y - 1) * 256 + (x - 1)
+      Else If (c = Ord('M')) and (b = 64) Then
+        Result := MouseWheelUp
+      Else If (c = Ord('M')) and (b = 65) Then
+        Result := MouseWheelDown
+      Else
+        Result := TermKey(WaitMs);           { a release, a drag, another button: not ours }
+      Exit;
+      End;
     Case Chr(c) Of
       'A': Result := 5;
       'B': Result := 24;
@@ -262,6 +310,16 @@ Procedure TermOpen;
   Opened := True;
   End;
 
+Procedure TermMouse(On: Boolean);
+  Begin
+  MouseOn := On;
+  If Opened Then
+    If On Then
+      SetConsoleMode(HIn, $90)                    { ENABLE_MOUSE_INPUT or ENABLE_EXTENDED_FLAGS }
+    Else
+      SetConsoleMode(HIn, 0);
+  End;
+
 Procedure TermClose;
   Begin
   If Not Opened Then
@@ -291,6 +349,7 @@ Procedure Pump;
     N, Got: DWORD;
     R: TInputRecord;
     K: Integer;
+    Info: TConsoleScreenBufferInfo;
 
   Begin
   If Not GetNumberOfConsoleInputEvents(HIn, N) Then
@@ -322,6 +381,26 @@ Procedure Pump;
       End;
       If K <> 0 Then
         Enqueue(K);
+      End
+    Else If (R.EventType = 2) and MouseOn Then
+      Begin
+      If (R.Event.MouseEvent.dwEventFlags and 4) <> 0 Then                    { MOUSE_WHEELED }
+        Begin
+        If SmallInt(R.Event.MouseEvent.dwButtonState shr 16) > 0 Then
+          Enqueue(MouseWheelUp)
+        Else
+          Enqueue(MouseWheelDown);
+        End
+      Else If R.Event.MouseEvent.dwEventFlags = 0 Then
+        Begin
+        If ((R.Event.MouseEvent.dwButtonState and 1) <> 0) and Not LeftDown Then
+          Begin
+          GetConsoleScreenBufferInfo(HOut, Info);
+          Enqueue(MouseBase + (R.Event.MouseEvent.dwMousePosition.Y - Info.srWindow.Top) * 256 +
+            (R.Event.MouseEvent.dwMousePosition.X - Info.srWindow.Left));
+          End;
+        LeftDown := (R.Event.MouseEvent.dwButtonState and 1) <> 0;
+        End;
       End;
     End;
   End;

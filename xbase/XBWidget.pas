@@ -9,22 +9,34 @@ Interface
 
 Uses Classes, XBScr;
 
+Var
+  { colours: background * 16 + foreground, as on the PC screen; SetScheme changes them all }
+  AttrBody: Byte = $1F;          { white on blue }
+  AttrHead: Byte = $1E;          { yellow on blue }
+  AttrSel: Byte = $30;           { black on cyan }
+  AttrEdit: Byte = $70;          { black on grey }
+  AttrBar: Byte = $07;           { grey on black }
+  AttrHot: Byte = $70;           { black on grey: the hotkey bar }
+  AttrHotKey: Byte = $74;        { the letter of a hotkey: red on grey }
+  AttrBox: Byte = $1F;
+  AttrDim: Byte = $19;           { light blue on blue }
+  AttrWarn: Byte = $4F;          { white on red }
+
 Const
-  { colours: background * 16 + foreground, as on the PC screen }
-  AttrBody = $1F;          { white on blue }
-  AttrHead = $1E;          { yellow on blue }
-  AttrSel = $30;           { black on cyan }
-  AttrEdit = $70;          { black on grey }
-  AttrBar = $07;           { grey on black }
-  AttrHot = $70;           { black on grey: the hotkey bar }
-  AttrHotKey = $74;        { the letter of a hotkey: red on grey }
-  AttrBox = $1F;
-  AttrDim = $19;           { light blue on blue }
-  AttrWarn = $4F;          { white on red }
+  SchemeCount = 4;
+  SchemeNames: Array[0..SchemeCount - 1] of String = ('Blue (the usual)', 'Black and white', 'Green on black', 'Light');
+  MouseWheelUp = 99001;
+  MouseWheelDown = 99002;
 
   KUp = 5; KDown = 24; KLeft = 19; KRight = 4; KHome = 1; KEnd = 6; KPgUp = 18; KPgDn = 3;
   KDel = 7; KIns = 22; KEnter = 13; KEsc = 27; KBack = 8; KTab = 9; KShiftTab = 271;
   KF1 = 28; KF2 = -1; KF3 = -2; KF4 = -3; KF5 = -4; KF6 = -5; KF7 = -6; KF8 = -7; KF9 = -8; KF10 = -9;
+
+Procedure SetScheme(N: Integer);
+{ a left click comes back from Scr.Key as a code above 100000: this unpicks it }
+Function IsClick(K: Integer; Var R, C: Integer): Boolean;
+{ the key behind the hotkey item at column C of a HotBar (F-keys, Esc, Enter, Ctrl-W), 0 when none }
+Function HotBarKey(Scr: TXScreen; Const Items: Array of String; C: Integer): Integer;
 
 Procedure PutPad(Scr: TXScreen; R, C, W: Integer; Const S: String; Attr: Byte);   { S cut or padded to W }
 Procedure PutPadLeft(Scr: TXScreen; R, C, W: Integer; Const S: String; Attr: Byte);
@@ -50,6 +62,61 @@ Procedure TextView(Scr: TXScreen; Const Title: String; Lines: TStringList);
 Implementation
 
 Uses SysUtils;
+
+Procedure SetScheme(N: Integer);
+  Begin
+  Case N Of
+    1: Begin AttrBody := $07; AttrHead := $0F; AttrSel := $70; AttrEdit := $70; AttrBar := $70; AttrHot := $70;
+         AttrHotKey := $78; AttrBox := $07; AttrDim := $08; AttrWarn := $0F; End;
+    2: Begin AttrBody := $02; AttrHead := $0E; AttrSel := $20; AttrEdit := $20; AttrBar := $07; AttrHot := $20;
+         AttrHotKey := $2E; AttrBox := $0A; AttrDim := $08; AttrWarn := $4F; End;
+    3: Begin AttrBody := $70; AttrHead := $71; AttrSel := $1F; AttrEdit := $F0; AttrBar := $1F; AttrHot := $30;
+         AttrHotKey := $34; AttrBox := $70; AttrDim := $78; AttrWarn := $4F; End;
+  Else
+    AttrBody := $1F; AttrHead := $1E; AttrSel := $30; AttrEdit := $70; AttrBar := $07; AttrHot := $70;
+    AttrHotKey := $74; AttrBox := $1F; AttrDim := $19; AttrWarn := $4F;
+  End;
+  End;
+
+Function IsClick(K: Integer; Var R, C: Integer): Boolean;
+  Begin
+  Result := (K >= 100000) and (K < 100000 + 256 * 256);
+  If Result Then
+    Begin
+    R := (K - 100000) div 256;
+    C := (K - 100000) mod 256;
+    End;
+  End;
+
+Function HotBarKey(Scr: TXScreen; Const Items: Array of String; C: Integer): Integer;
+  Var
+    i, c0, p, w: Integer;
+    K: String;
+
+  Begin
+  Result := 0;
+  c0 := 1;
+  For i := 0 to High(Items) Do
+    Begin
+    p := Pos(' ', Items[i]);
+    If p = 0 Then p := Length(Items[i]) + 1;
+    K := Copy(Items[i], 1, p - 1);
+    w := Length(Items[i]) + 2;
+    If c0 + Length(Items[i]) + 1 > Scr.Cols Then Break;
+    If (C >= c0 - 1) and (C < c0 + w - 1) Then
+      Begin
+      If (Length(K) >= 2) and (K[1] = 'F') and (StrToIntDef(Copy(K, 2, 3), 0) > 0) Then
+        Begin
+        If K = 'F1' Then Result := 28 Else Result := -(StrToInt(Copy(K, 2, 3)) - 1);
+        End
+      Else If K = 'Esc' Then Result := 27
+      Else If K = 'Enter' Then Result := 13
+      Else If K = 'Ctrl-W' Then Result := 23;
+      Exit;
+      End;
+    Inc(c0, w);
+    End;
+  End;
 
 Procedure PutPad(Scr: TXScreen; R, C, W: Integer; Const S: String; Attr: Byte);
   Begin
@@ -162,7 +229,7 @@ Function Ask(Scr: TXScreen; Const Msg: String): Boolean;
 
 Function PickList(Scr: TXScreen; Const Title: String; Items: TStringList; Start: Integer): Integer;
   Var
-    W, H, R1, C1, R2, C2, Top, Cur, K, i, n: Integer;
+    W, H, R1, C1, R2, C2, Top, Cur, K, i, n, mr, mc: Integer;
     Saved: AnsiString;
     Typed: String;
 
@@ -223,8 +290,23 @@ Function PickList(Scr: TXScreen; Const Title: String; Items: TStringList; Start:
         End;
       KEsc: Break;
       KBack: If Typed <> '' Then SetLength(Typed, Length(Typed) - 1);
+      MouseWheelUp: Dec(Cur, 3);
+      MouseWheelDown: Inc(Cur, 3);
     Else
-      If (K >= 32) and (K < 127) Then
+      If IsClick(K, mr, mc) Then
+        Begin
+        If (mr > R1) and (mr < R2) and (mc > C1) and (mc < C2) Then
+          Begin
+          If Top + mr - R1 - 1 < n Then
+            Begin
+            Result := Top + mr - R1 - 1;
+            Break;
+            End;
+          End
+        Else
+          Break;                                       { a click outside the list leaves it }
+        End
+      Else If (K >= 32) and (K < 127) Then
         Begin
         Typed := Typed + Chr(K);
         For i := 0 to n - 1 Do
@@ -342,7 +424,7 @@ Function Prompt(Scr: TXScreen; Const Title, Question: String; Var Text: String; 
 Function MemoEdit(Scr: TXScreen; Const Title: String; Var Text: String): Boolean;
   Var
     L: TStringList;
-    Row, Col, Top, Left, K, H, W, i: Integer;
+    Row, Col, Top, Left, K, H, W, i, mr, mc: Integer;
     Changed: Boolean;
     Orig, T: String;
     Saved: AnsiString;
@@ -454,6 +536,8 @@ Function MemoEdit(Scr: TXScreen; Const Title: String; Var Text: String): Boolean
             L.Delete(Row + 1);
             Changed := True;
             End;
+        MouseWheelUp: Begin Row := Row - 3; If Row < 0 Then Row := 0; End;
+        MouseWheelDown: Begin Row := Row + 3; If Row > L.Count - 1 Then Row := L.Count - 1; End;
         KF10, 23:
           Begin
           T := Joined;
@@ -474,7 +558,16 @@ Function MemoEdit(Scr: TXScreen; Const Title: String; Var Text: String): Boolean
             Break;
           End;
       Else
-        If (K >= 32) and (K < 256) Then
+        If IsClick(K, mr, mc) Then
+          Begin
+          If (mr >= 2) and (mr < 2 + H) and (Top + mr - 2 < L.Count) Then
+            Begin
+            Row := Top + mr - 2;
+            Col := Left + mc - 2;
+            If Col < 0 Then Col := 0;
+            End;
+          End
+        Else If (K >= 32) and (K < 256) Then
           Begin
           L[Row] := Copy(L[Row], 1, Col) + Chr(K) + Copy(L[Row], Col + 1, Length(L[Row]));
           Inc(Col);
@@ -528,7 +621,11 @@ Procedure TextView(Scr: TXScreen; Const Title: String; Lines: TStringList);
       KEnd: Begin Top := Lines.Count - H; If Top < 0 Then Top := 0; End;
       KLeft: If Left > 0 Then Dec(Left, 8);
       KRight: If Left + W < Mx Then Inc(Left, 8);
+      MouseWheelUp: Top := Top - 3;
+      MouseWheelDown: Top := Top + 3;
     End;
+    If Top > Lines.Count - H Then Top := Lines.Count - H;
+    If Top < 0 Then Top := 0;
   Until (K = KEsc) or (K = KEnter);
   If Left < 0 Then Left := 0;
   Scr.Restore(0, 0, Scr.Rows - 1, Scr.Cols - 1, Saved);

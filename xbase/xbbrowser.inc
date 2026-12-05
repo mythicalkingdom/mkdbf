@@ -128,6 +128,64 @@ Function ParseEdit(A: TArea; k: Integer; Const Txt: String; Out V: TXVal; Out Er
 
 { keys fed to the screen from a text: letters as they are, <Enter> <Esc> <Up> <Down> <Left> <Right> <Home> <End>
   <PgUp> <PgDn> <Del> <Ins> <Tab> <BTab> <Bksp> <F1> .. <F10>, <Ctrl-P>, <Ctrl-W>, and << for a < }
+{ the colour scheme is kept in a small file: $XBROWSE_INI, else .xbrowse in the home folder (xbrowse.ini in APPDATA) }
+Function SettingsFile: String;
+  Begin
+  Result := GetEnvironmentVariable('XBROWSE_INI');
+  If Result <> '' Then Exit;
+{$IFDEF WINDOWS}
+  Result := GetEnvironmentVariable('APPDATA');
+  If Result <> '' Then Result := IncludeTrailingPathDelimiter(Result) + 'xbrowse.ini';
+{$ELSE}
+  Result := GetEnvironmentVariable('HOME');
+  If Result <> '' Then Result := IncludeTrailingPathDelimiter(Result) + '.xbrowse';
+{$ENDIF}
+  End;
+
+Procedure LoadSettings;
+  Var
+    L: TStringList;
+    Fn: String;
+    n: Integer;
+
+  Begin
+  Fn := SettingsFile;
+  If (Fn = '') or Not FileExists(Fn) Then Exit;
+  L := TStringList.Create;
+  Try
+    Try
+      L.LoadFromFile(Fn);
+      n := StrToIntDef(Trim(L.Values['colours']), 0);
+      If (n >= 0) and (n < SchemeCount) Then SetScheme(n);
+    Except
+      ;
+    End;
+  Finally
+    L.Free;
+  End;
+  End;
+
+Procedure SaveSettings(Colours: Integer);
+  Var
+    L: TStringList;
+    Fn: String;
+
+  Begin
+  Fn := SettingsFile;
+  If Fn = '' Then Exit;
+  L := TStringList.Create;
+  Try
+    L.Add('colours=' + IntToStr(Colours));
+    Try
+      L.SaveToFile(Fn);
+    Except
+      ;
+    End;
+  Finally
+    L.Free;
+  End;
+  End;
+
 Procedure FeedKeys(Scr: TXScreen; Const T: String);
   Const
     Names: Array[0..26] of String = ('ENTER', 'ESC', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'HOME', 'END', 'PGUP', 'PGDN',
@@ -153,6 +211,15 @@ Procedure FeedKeys(Scr: TXScreen; Const T: String);
       If p > 0 Then
         Begin
         N := UpperCase(Copy(T, i + 1, p - 2));
+        If Copy(N, 1, 6) = 'CLICK ' Then          { <Click row,column> }
+          Begin
+          k := Pos(',', N);
+          Scr.PutKey(100000 + StrToIntDef(Trim(Copy(N, 7, k - 7)), 0) * 256 + StrToIntDef(Trim(Copy(N, k + 1, 9)), 0));
+          Inc(i, p);
+          Continue;
+          End;
+        If N = 'WHEELUP' Then Scr.PutKey(99001);
+        If N = 'WHEELDOWN' Then Scr.PutKey(99002);
         For k := 0 to High(Names) Do
           If Names[k] = N Then
             Scr.PutKey(Codes[k]);
@@ -171,7 +238,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
     A: TArea;
     TableName: String;
     S: TXScreen;
-    Done: Boolean;
+    Done, Reload, DesignFirst: Boolean;
 
   Function Fit(Const T: String; W: Integer): String;
     Begin
@@ -183,8 +250,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
     Var
       Names, Shown: TStringList;
       SR: TSearchRec;
-      Sel, n: Integer;
-      Base: String;
+      Sel, n, i2: Integer;
+      Base, NewName: String;
 
     Begin
     Result := False;
@@ -219,6 +286,21 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
           Until FindNext(SR) <> 0;
           FindClose(SR);
           End;
+        For n := 2 to Names.Count - 1 Do                { directories first, then by name }
+          Begin
+          Base := Names[n];
+          Sel := PtrInt(Names.Objects[n]);
+          i2 := n;
+          While (i2 > 1) and ((PtrInt(Names.Objects[i2 - 1]) > Sel) or
+            ((PtrInt(Names.Objects[i2 - 1]) = Sel) and (UpperCase(Names[i2 - 1]) > UpperCase(Base)))) Do
+            Begin
+            Names.Exchange(i2 - 1, i2);
+            Shown.Exchange(i2 - 1, i2);
+            Dec(i2);
+            End;
+          End;
+        Names.AddObject('', TObject(3));
+        Shown.Add('<new>  make a new table');
         S.Clear(AttrBody);
         PutPad(S, 0, 0, S.Cols, ' Choose a table  in ' + Fit(Dir, S.Cols - 22), AttrBar);
         PutPad(S, 2, 2, S.Cols - 4, 'Pick a table with the arrow keys and Enter, or type its first letters.', AttrBody);
@@ -231,6 +313,29 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         Else
           If PtrInt(Names.Objects[Sel]) = 1 Then
             Dir := ExpandFileName(IncludeTrailingPathDelimiter(Dir) + Names[Sel])
+          Else If PtrInt(Names.Objects[Sel]) = 3 Then
+            Begin
+            NewName := '';
+            If Prompt(S, 'New table', 'Name of the new table:', NewName, 24) and (Trim(NewName) <> '') Then
+              Begin
+              NewName := ChangeFileExt(Trim(NewName), '');
+              Base := IncludeTrailingPathDelimiter(Dir) + NewName + '.dbf';
+              If FileExists(Base) Then
+                Notice(S, 'There is a table of that name already', True)
+              Else
+                Try
+                  ExecLine('CLOSE ALL');
+                  ExecLine('DBCREATE("' + Base + '", {{"FIELD1", "C", 20, 0}})');
+                  Path := Base;
+                  DesignFirst := True;
+                  Result := True;
+                  Exit;
+                Except
+                  On E: Exception Do
+                    Notice(S, E.Message, True);
+                End;
+              End;
+            End
           Else
             Begin
             Path := IncludeTrailingPathDelimiter(Dir) + Names[Sel];
@@ -1217,6 +1322,12 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       End;
       End;
 
+    { a click on the key bar is the key it shows }
+    Function BarKey(C: Integer): Integer;
+      Begin
+      Result := HotBarKey(S, ['F1 Help', 'F2 Form', 'F3 Goto', 'F4 Find', 'F5 Add', 'F6 Del', 'F7 Sort', 'F9 Filter', 'F10 Menu'], C);
+      End;
+
     Procedure Help;
       Var
         L: TStringList;
@@ -1236,6 +1347,9 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         L.Add('F7              choose the order the records are shown in');
         L.Add('F9              show only some records (a filter)');
         L.Add('Ctrl-P          print or save the records shown');
+        L.Add('Mouse           click a cell to go there, click it again to change it,');
+        L.Add('                click a key on the bottom line, the wheel scrolls');
+        L.Add('F10 menu        also: change the fields of the table, colours');
         L.Add('F6              mark the record deleted / bring it back');
         L.Add('F10             menu');
         L.Add('Esc             stop changing, or go back to the table list');
@@ -1243,6 +1357,40 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Finally
         L.Free;
       End;
+      End;
+
+    Procedure DesignTable(Confirm: Boolean);
+      Begin
+      If Confirm and Not Ask(S, 'Change the fields? (indexes are not rebuilt)') Then Exit;
+      Try
+        ExecLine('MODIFY STRUCTURE');
+      Except
+        On E: Exception Do
+          Notice(S, E.Message, True);
+      End;
+      Reload := True;
+      Leave := True;
+      End;
+
+    Procedure SettingsMenu;
+      Var
+        L: TStringList;
+        i, Sel: Integer;
+
+      Begin
+      L := TStringList.Create;
+      Try
+        For i := 0 to SchemeCount - 1 Do
+          L.Add(SchemeNames[i]);
+        Sel := PickList(S, 'Colours', L, 0);
+      Finally
+        L.Free;
+      End;
+      If Sel < 0 Then Exit;
+      SetScheme(Sel);
+      SaveSettings(Sel);
+      S.Colors[0] := AttrBody;
+      S.Colors[1] := AttrSel;
       End;
 
     Procedure Menu;
@@ -1265,6 +1413,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         L.Add('Print or save the records shown');
         L.Add('Add a record');
         L.Add('Delete / bring back this record');
+        L.Add('Change the structure of the table (fields)');
+        L.Add('Settings (colours)');
         L.Add('Choose another table');
         L.Add('Quit');
         Sel := PickList(S, 'Menu', L, 0);
@@ -1284,8 +1434,10 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         9: PrintMenu;
         10: AddRecord;
         11: ToggleDelete;
-        12: Leave := True;
-        13: Begin Leave := True; Done := True; End;
+        12: DesignTable(True);
+        13: SettingsMenu;
+        14: Leave := True;
+        15: Begin Leave := True; Done := True; End;
       End;
       End;
 
@@ -1405,6 +1557,57 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       End;
       End;
 
+    { a click or the wheel in the table or the form; the key to act on comes back, 0 when it was dealt with }
+    Function MouseKey(K: Integer): Integer;
+      Var
+        mr, mc, j, q: Integer;
+
+      Begin
+      Result := 0;
+      If (K = MouseWheelUp) or (K = MouseWheelDown) Then
+        Begin
+        For q := 1 to 3 Do
+          If K = MouseWheelUp Then MoveUp Else MoveDown;
+        Exit;
+        End;
+      If Not IsClick(K, mr, mc) Then
+        Begin
+        Result := K;
+        Exit;
+        End;
+      If mr = S.Rows - 1 Then
+        Begin
+        Result := BarKey(mc);
+        Exit;
+        End;
+      If FormMode Then
+        Begin
+        j := FormTop + mr - 2;
+        If (mr >= 2) and (j >= 0) and (j < A.FieldCount) Then
+          If j = ColIdx Then FormEdit(0) Else ColIdx := j;
+        Exit;
+        End;
+      If mr = 1 Then
+        Begin
+        For j := FirstCol to FirstCol + nVis - 1 Do
+          If (mc >= CellX(j)) and (mc < CellX(j) + Wid[j]) Then ColIdx := j;
+        Exit;
+        End;
+      If (mr >= 2) and (mr - 2 < Length(Recs)) and (Recs[mr - 2] <> 0) Then
+        For j := FirstCol to FirstCol + nVis - 1 Do
+          If (mc >= CellX(j)) and (mc < CellX(j) + Wid[j]) Then
+            Begin
+            If (Recs[mr - 2] = CurRec) and (j = ColIdx) Then
+              GridEdit(-1)
+            Else
+              Begin
+              CurRec := Recs[mr - 2];
+              CurRow := mr - 2;
+              ColIdx := j;
+              End;
+            End;
+      End;
+
     Begin
     Try
       ExecLine('CLOSE ALL');
@@ -1434,10 +1637,18 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
     Leave := False;
     Msg := '';
     FirstRecord;
+    If DesignFirst Then
+      Begin
+      DesignFirst := False;
+      Notice(S, 'Name the fields, then Ctrl-W to save', False);
+      DesignTable(False);
+      End;
     Repeat
+      If Leave Then Break;
       If FormMode Then DrawForm Else DrawGrid;
-      Key := S.Key(-1);
+      Key := MouseKey(S.Key(-1));
       Case Key Of
+        0: ;
         KEsc: Leave := True;
         KF1: Help;
         KF2: FormMode := Not FormMode;
@@ -1464,8 +1675,10 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
   Result := 0;
   S := Screen;
   XSet.Century := True;
+  LoadSettings;
   S.Colors[0] := AttrBody;
   S.Colors[1] := AttrSel;
+  S.Mouse(True);
   If Keys <> '' Then
     Begin
     FeedKeys(S, Keys);
@@ -1479,14 +1692,22 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
     Else
       Dir := GetCurrentDir;
   Done := False;
+  Reload := False;
+  DesignFirst := False;
   Try
     If (Start <> '') and FileExists(Start) Then
-      Browse(ExpandFileName(Start));
+      Repeat
+        Reload := False;
+        Browse(ExpandFileName(Start));
+      Until Not Reload;
     While Not Done Do
       Begin
       If Not ChooseTable(Path) Then
         Break;
-      Browse(Path);
+      Repeat
+        Reload := False;
+        Browse(Path);
+      Until Not Reload;
       End;
   Except
     On EScrKeysEnd Do ExecLine('CLOSE ALL');        { the screen stays as it is for the test to read }

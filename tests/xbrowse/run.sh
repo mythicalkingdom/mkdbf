@@ -8,7 +8,7 @@ for t in "$root"/tests/xbrowse/${1:-*}.run; do
   n=$(basename "$t" .run)
   scratch=$(mktemp -d)
   cp "$root"/tests/xbase/emp.dbf "$scratch/w.dbf"; cp "$root"/tests/xbrowse/*.db? "$root"/tests/xbase/rep1.frm "$root"/tests/xbase/lab1.lbl "$scratch"/ 2>/dev/null
-  (cd "$scratch" && start=$(sed -n 1p "$root/tests/xbrowse/$n.run") && keys=$(sed -n 2p "$root/tests/xbrowse/$n.run") &&
+  (cd "$scratch" && export XBROWSE_INI="$scratch/xbrowse.ini" && start=$(sed -n 1p "$root/tests/xbrowse/$n.run") && keys=$(sed -n 2p "$root/tests/xbrowse/$n.run") &&
      { if [ -n "$start" ]; then $RUN "$bin/xbrowse$EXE" "$start" -k "$keys"; else $RUN "$bin/xbrowse$EXE" -k "$keys"; fi;
        if [ -f "$root/tests/xbrowse/$n.chk" ]; then echo "--"; cp "$root/tests/xbrowse/$n.chk" chk.prg; $RUN "$bin/xb$EXE" chk.prg; fi; } 2>&1 | tr -d '\r' | sed -E 's#^(\| +)[0-9]{2}/[0-9]{2}/20[2-9][0-9] +\|#\1<date> |#; 1s|^( [A-Za-z0-9_ ]+  in ).*$|\1<dir>|' > "$n.got")
   if [ "$UPDATE" = 1 ]; then cp "$scratch/$n.got" "$root/tests/xbrowse/$n.out"; fi

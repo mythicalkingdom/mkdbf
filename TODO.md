@@ -119,4 +119,5 @@ Roughly in the order we mean to do them.
 - [x] Phase 2: find (F4, F8 next, any field incl. memo text), order/sort (F7: existing indexes, or make an index on a field, either way), field hints in the form, memo editing (Enter on a memo field, F10/Ctrl-W keeps).
 - [x] Phase 3: filters (F9: contains / is / more / less / empty, narrow further, clear), change a field / delete / bring back in every shown record (menu).
 - [x] Phase 4: Ctrl-P / menu "Print or save": list of the shown records, a report (.frm) or labels (.lbl) from the folder (view on screen or save as text), save the shown records as a table, a CSV with headings and ISO dates, or fixed-width text. Sending to a real printer is not done.
-- [ ] Phase 5: design screen, settings file, mouse, polish.
+- [x] Phase 5: mouse (clicks in the table/form/lists/key bar, wheel; xterm SGR on Unix, console events on Windows - test with a real terminal), change structure (menu, MODIFY STRUCTURE), make a new table (chooser), colour schemes saved in ~/.xbrowse (APPDATA\\xbrowse.ini), help updated.
+- [ ] Ideas left: relations/several tables at once, index creation by name, printer output, undo.

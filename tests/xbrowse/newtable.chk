@@ -1,0 +1,2 @@
+USE tt
+? FieldName(1), FCount(), RecCount()

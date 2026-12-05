@@ -47,6 +47,7 @@ Type
     Function Save(R1, C1, R2, C2: Integer): AnsiString;
     Procedure Restore(R1, C1, R2, C2: Integer; Const Data: AnsiString);
     Procedure Flush;                                                    { draw what changed }
+    Procedure Mouse(On: Boolean);       { ask the terminal for clicks and the wheel (keys above 99000) }
     Procedure PutKeys(Const S: AnsiString);
     Procedure PutKey(K: Integer);
     Function Key(WaitMs: Integer): Integer;
@@ -476,6 +477,12 @@ Procedure TXScreen.Flush;
   If CursorOn Then
     Buf := Buf + #27'[?25h';
   TermWrite(Buf);
+  End;
+
+Procedure TXScreen.Mouse(On: Boolean);
+  Begin
+  If Real Then
+    TermMouse(On);
   End;
 
 Procedure TXScreen.PutKey(K: Integer);
