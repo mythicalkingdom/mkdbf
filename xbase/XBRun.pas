@@ -206,6 +206,7 @@ Type
     Procedure ReportForm(S: TXStmt);
     Procedure LabelForm(S: TXStmt);
     Procedure CreateForm(S: TXStmt);
+    Procedure ModifyStructure(S: TXStmt);
     Procedure JoinWith(S: TXStmt);
     Procedure SaveMemory(S: TXStmt);
     Procedure RestoreMemory(S: TXStmt);
@@ -248,6 +249,7 @@ Uses MKExpr, MKIdxAbs, MKIdxOpn, MKFile, MKDBF, XBTerm, XBPict;
 {$I xbmem.inc}
 {$I xbjoin.inc}
 {$I xbreport.inc}
+{$I xbmodstru.inc}
 {$I xblib.inc}
 
 End.

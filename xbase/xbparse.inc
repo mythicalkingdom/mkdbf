@@ -60,7 +60,7 @@ Type
     End;
 
 Const
-  CmdTable: Array[1..57] of TCmdDef = (
+  CmdTable: Array[1..58] of TCmdDef = (
     (Nm: 'USE'; Min: 3), (Nm: 'SELECT'; Min: 4), (Nm: 'GOTO'; Min: 4), (Nm: 'GO'; Min: 2),
     (Nm: 'SKIP'; Min: 4), (Nm: 'APPEND'; Min: 4), (Nm: 'REPLACE'; Min: 4), (Nm: 'DELETE'; Min: 4),
     (Nm: 'RECALL'; Min: 4), (Nm: 'LIST'; Min: 4), (Nm: 'DISPLAY'; Min: 4), (Nm: 'LOCATE'; Min: 4),
@@ -74,7 +74,7 @@ Const
     (Nm: 'TOTAL'; Min: 4), (Nm: 'CLS'; Min: 3), (Nm: 'READ'; Min: 4), (Nm: 'MENU'; Min: 4), (Nm: 'KEYBOARD'; Min: 4),
     (Nm: 'SCREENDUMP'; Min: 10), (Nm: 'EDIT'; Min: 4), (Nm: 'CHANGE'; Min: 4),
     (Nm: 'SAVE'; Min: 4), (Nm: 'RESTORE'; Min: 4), (Nm: 'JOIN'; Min: 4), (Nm: 'UPDATE'; Min: 4),
-    (Nm: 'FIND'; Min: 4), (Nm: 'EJECT'; Min: 4), (Nm: 'REPORT'; Min: 4), (Nm: 'LABEL'; Min: 4));
+    (Nm: 'FIND'; Min: 4), (Nm: 'EJECT'; Min: 4), (Nm: 'REPORT'; Min: 4), (Nm: 'LABEL'; Min: 4), (Nm: 'MODIFY'; Min: 4));
 
   { words that end a list of expressions in a command }
   ClauseWords: Array[1..22] of String = ('FOR', 'WHILE', 'ALL', 'NEXT', 'REST', 'RECORD', 'TO', 'OFF', 'FIELDS',
@@ -1544,6 +1544,14 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
         Else
           XError('syntax error at ' + PTok(Ps).Text, 1);
         End;
+      Exit;
+      End;
+    If Cmd = 'MODIFY' Then
+      Begin
+      If Not PKw(Ps, 'STRUCTURE', 4) Then
+        XError('MODIFY STRUCTURE is the only MODIFY here', 1);
+      While PMore(Ps) Do
+        Inc(Ps.P);
       Exit;
       End;
     If (Cmd = 'CREATE') and (PKw(Ps, 'REPORT', 4) or PKw(Ps, 'LABEL', 4)) Then

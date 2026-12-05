@@ -613,6 +613,11 @@ Procedure TXInterp.ExecCmd(S: TXStmt);
     ReportForm(S);
     Exit;
     End;
+  If S.Cmd = 'MODIFY' Then
+    Begin
+    ModifyStructure(S);
+    Exit;
+    End;
   If S.Cmd = 'LABEL' Then
     Begin
     LabelForm(S);
