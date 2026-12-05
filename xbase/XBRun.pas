@@ -205,6 +205,7 @@ Type
     Procedure UpdateFrom(S: TXStmt);
     Procedure ReportForm(S: TXStmt);
     Procedure LabelForm(S: TXStmt);
+    Procedure CreateForm(S: TXStmt);
     Procedure JoinWith(S: TXStmt);
     Procedure SaveMemory(S: TXStmt);
     Procedure RestoreMemory(S: TXStmt);

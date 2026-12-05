@@ -1546,6 +1546,36 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
         End;
       Exit;
       End;
+    If (Cmd = 'CREATE') and (PKw(Ps, 'REPORT', 4) or PKw(Ps, 'LABEL', 4)) Then
+      Begin
+      S.Opts := ' CREATE ' + UpperCase(PTok(Ps).Text) + ' ';
+      If Pos(' REPO', S.Opts) > 0 Then S.Opts := ' CREATE REPORT ' Else S.Opts := ' CREATE LABEL ';
+      Inc(Ps.P);
+      S.ToE := PFileSpec(Ps);
+      While PMore(Ps) Do
+        Begin
+        If PKw(Ps, 'FROM', 4) Then
+          Begin
+          Inc(Ps.P);
+          S.ExtraE := PFileSpec(Ps);
+          End
+        Else
+          If PKw(Ps, 'HEADING', 4) Then
+            Begin
+            Inc(Ps.P);
+            AddE(S, PExpr(Ps));
+            End
+          Else
+            If PKw(Ps, 'TOTAL', 4) Then
+              Begin
+              Inc(Ps.P);
+              PNameList(Ps, S);
+              End
+            Else
+              Inc(Ps.P);
+        End;
+      Exit;
+      End;
     If (Cmd = 'CREATE') Then
       Begin
       S.Opts := ' ' + Cmd + ' ';

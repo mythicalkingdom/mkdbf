@@ -662,3 +662,184 @@ Procedure TXInterp.LabelForm(S: TXStmt);
     WriteWholeFile(Txt, Buf + #26);
     End;
   End;
+
+{ CREATE REPORT / CREATE LABEL name [FROM table] [HEADING text] [TOTAL fields]
+  Builds a .FRM / .LBL from the fields of a table (the one in the work area when there is no FROM): a column or a
+  label line for each field.  There is no designer; the files come out in the layout REPORT FORM and LABEL FORM read. }
+Procedure PutWord(Var B: AnsiString; Pos0, V: Integer);
+  Begin
+  B[Pos0 + 1] := Chr(V and 255);
+  B[Pos0 + 2] := Chr((V shr 8) and 255);
+  End;
+
+Procedure TXInterp.CreateForm(S: TXStmt);
+  Var
+    A, Own: TArea;
+    Fn, Tbl, Heading, B, Nm, Ext: String;
+    Exprs: Array of String;
+    i, k, n, Off, W, D, MaxW, Cols: Integer;
+    IsReport: Boolean;
+    Err: String;
+
+  Function FieldWidth(Idx: Integer): Integer;
+    Begin
+    Case A.FieldType(Idx) Of
+      'D': Result := 8;
+      'L': Result := 1;
+      'M', 'G', 'P': Result := 10;
+    Else
+      Result := A.FieldLen(Idx);
+    End;
+    End;
+
+  Function Wanted(Const N: String): Boolean;
+    Var
+      j: Integer;
+
+    Begin
+    Result := False;
+    For j := 0 to High(S.Names) Do
+      If UpperCase(S.Names[j]) = UpperCase(N) Then
+        Result := True;
+    End;
+
+  Procedure AddExpr(Const E: String);
+    Begin
+    SetLength(Exprs, Length(Exprs) + 1);
+    Exprs[High(Exprs)] := E;
+    End;
+
+  Begin
+  IsReport := Pos(' REPORT ', S.Opts) > 0;
+  Fn := EvalStr(S.ToE);
+  If IsReport Then Ext := '.frm' Else Ext := '.lbl';
+  If ExtractFileExt(Fn) = '' Then
+    Fn := Fn + Ext;
+  If (DefaultDir <> '') and (ExtractFilePath(Fn) = '') Then
+    Fn := IncludeTrailingPathDelimiter(DefaultDir) + Fn;
+  Own := Nil;
+  If S.ExtraE <> Nil Then
+    Begin
+    Tbl := EvalStr(S.ExtraE);
+    If (DefaultDir <> '') and (ExtractFilePath(Tbl) = '') Then
+      Tbl := IncludeTrailingPathDelimiter(DefaultDir) + Tbl;
+    If (Length(Tbl) > 4) and (UpperCase(Copy(Tbl, Length(Tbl) - 3, 4)) = '.DBF') Then
+      Tbl := Copy(Tbl, 1, Length(Tbl) - 4);
+    Own := TArea.Create;
+    Err := Own.Open(Tbl, 'CREATEFORM', False, False);
+    If Err <> '' Then
+      Begin
+      Own.Free;
+      XError(Err, 1);
+      End;
+    A := Own;
+    End
+  Else
+    A := NeedUsed(Cur);
+  Try
+    SetLength(Exprs, 0);
+    If IsReport Then
+      Begin
+      Heading := '';
+      If S.E <> Nil Then
+        If Length(S.E) > 0 Then
+          Heading := EvalStr(S.E[0]);
+      AddExpr(Heading);
+      For i := 1 to 4 Do
+        AddExpr('');
+      Cols := A.FieldCount;
+      If Cols > 25 Then
+        Cols := 25;
+      B := StringOfChar(#0, 1990);
+      PutWord(B, 0, 2);
+      PutWord(B, 1988, 2);
+      W := 0;
+      For i := 1 to Cols Do
+        Begin
+        Nm := UpperCase(A.FieldNameOf(i));
+        AddExpr(Nm);
+        AddExpr(Nm);
+        k := 1664 + 12 * i;
+        PutWord(B, k, FieldWidth(i));
+        If A.FieldType(i) in ['N', 'F'] Then
+          Begin
+          PutWord(B, k + 6, A.FieldDec(i));
+          If Wanted(Nm) Then
+            B[k + 6] := 'Y';
+          End;
+        PutWord(B, k + 8, 3 + 2 * i);
+        PutWord(B, k + 10, 4 + 2 * i);
+        Inc(W, FieldWidth(i) + 1);
+        End;
+      PutWord(B, 1964 + 0, 0);
+      PutWord(B, 1964 + 2, 1);
+      PutWord(B, 1964 + 4, 2);
+      PutWord(B, 1964 + 6, 3);
+      PutWord(B, 1964 + 8, 4);
+      If W + 8 > 80 Then
+        PutWord(B, 1964 + 10, W + 8)
+      Else
+        PutWord(B, 1964 + 10, 80);
+      PutWord(B, 1964 + 12, 58);
+      PutWord(B, 1964 + 14, 8);
+      PutWord(B, 1964 + 16, 0);
+      PutWord(B, 1964 + 18, Cols);
+      End
+    Else
+      Begin
+      B := StringOfChar(#0, 1034);
+      n := A.FieldCount;
+      If n > 16 Then
+        n := 16;
+      MaxW := 0;
+      For i := 1 to n Do
+        Begin
+        If FieldWidth(i) > MaxW Then
+          MaxW := FieldWidth(i);
+        If A.FieldType(i) in ['N', 'F'] Then
+          Nm := 'LTrim(Str(' + UpperCase(A.FieldNameOf(i)) + '))'
+        Else
+          If A.FieldType(i) = 'D' Then
+            Nm := 'DToC(' + UpperCase(A.FieldNameOf(i)) + ')'
+          Else
+            If A.FieldType(i) = 'L' Then
+              Nm := 'IIF(' + UpperCase(A.FieldNameOf(i)) + ',"T","F")'
+            Else
+              Nm := 'Trim(' + UpperCase(A.FieldNameOf(i)) + ')';
+        Nm := Copy(Nm, 1, 59);
+        For k := 1 to Length(Nm) Do
+          B[73 + 60 * (i - 1) + k] := Nm[k];
+        End;
+      PutWord(B, 61, n);
+      PutWord(B, 63, MaxW);
+      PutWord(B, 65, 0);
+      PutWord(B, 67, 1);
+      PutWord(B, 69, 1);
+      PutWord(B, 71, 1);
+      Nm := ExtractFileName(Fn);
+      For k := 1 to Length(Nm) do
+        If k <= 60 Then
+          B[1 + k] := Nm[k];
+      End;
+    If IsReport Then
+      Begin
+      Off := 0;
+      For i := 0 to High(Exprs) Do
+        Begin
+        If i > 54 Then
+          Break;
+        If Exprs[i] <> '' Then
+          PutWord(B, 4 + 2 * i, Length(Exprs[i]) + 1);
+        PutWord(B, 114 + 2 * i, Off);
+        For k := 1 to Length(Exprs[i]) Do
+          B[224 + Off + k] := Exprs[i][k];
+        Inc(Off, Length(Exprs[i]) + 1);
+        End;
+      End;
+    If Not WriteWholeFile(Fn, B) Then
+      XError('Cannot create ' + Fn, 1);
+  Finally
+    If Own <> Nil Then
+      Own.Free;
+  End;
+  End;

@@ -728,6 +728,11 @@ Procedure TXInterp.ExecCmd(S: TXStmt);
     UpdateFrom(S);
     Exit;
     End;
+  If (S.Cmd = 'CREATE') and ((Pos(' REPORT ', S.Opts) > 0) or (Pos(' LABEL ', S.Opts) > 0)) Then
+    Begin
+    CreateForm(S);
+    Exit;
+    End;
   If (S.Cmd = 'CREATE') and (S.ExtraE <> Nil) Then
     Begin
     CreateFrom(S);
