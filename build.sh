@@ -45,6 +45,7 @@ $FPC tests/testnsx.pas
 $FPC tests/testabs.pas
 $FPC tests/testsort.pas
 $FPC xbase/xb.pas
+$FPC xbase/xbrowse.pas
 $FPC tests/testmemo.pas
 $FPC tests/dumpcdx.pas
 
@@ -96,6 +97,8 @@ if [ "$1" = "test" ] || [ "$1" = "win" ]; then
     echo "xb $n.prg: ok"
   done
   rm -rf "$scratch"
+  # the text-mode browser: keys fed to it, the screen and the changed table read back
+  BIN=$BIN EXE=$EXE RUN=$RUN tests/xbrowse/run.sh || exit 1
   # the external sorter the index writers share (in memory and through temporary files)
   root=$(pwd)
   scratch=$(mktemp -d)

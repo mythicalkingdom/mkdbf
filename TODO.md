@@ -113,3 +113,10 @@ Roughly in the order we mean to do them.
 - [ ] Method calls (`x:__enumIndex()`), `Error():New()`, `Eval(ErrorBlock(), oErr)` as a default handler, macros (`&x`) and locals. (Harbour 3.0 has no `TRY/CATCH` either.)
 - [ ] Clipper parts: more of its functions (`DBF*` family, `AFIELDS`, `HB_*`), `#command` / `#translate`, `SET KEY`.
 - [ ] Check `LIST` / `DISPLAY` layout and number display in `?` against dBase itself (Harbour's differ in places).
+
+## xbrowse (text-mode browser, `xbase/xbrowse.pas`, `xbase/xbbrowser.inc`, widgets in `XBWidget.pas`)
+- [x] Phase 1: table chooser, grid and form views (F2 switches), change values in both (Enter or just type), add (F5), delete/recall (F6), go to record (F3), help (F1), menu (F10). Tests `tests/xbrowse/` feed keys with `-k` and compare the screen (`<Enter> <Esc> <Down> <F2> ...`).
+- [ ] Phase 2: find, sort / indexes, record form details, memo editing.
+- [ ] Phase 3: filters ("show only records where"), global change.
+- [ ] Phase 4: print / export, reports and labels.
+- [ ] Phase 5: design screen, settings file, mouse, polish.

@@ -1,0 +1,8 @@
+USE w
+GO 1
+? Name, Dept, Salary
+GO 2
+? Name, Deleted()
+? RecCount()
+GO BOTTOM
+? Name, Deleted(), Salary

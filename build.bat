@@ -27,6 +27,8 @@ for %%P in (dumpdbf testndx testmdx testdbf testcdx testntx testnsx testabs test
 )
 fpc -B -vewn -Fusrc -Fisrc -Fuxbase -FUbuild -FEbuild xbase\xb.pas
 if errorlevel 1 exit /b 1
+fpc -B -vewn -Fusrc -Fisrc -Fuxbase -FUbuild -FEbuild xbase\xbrowse.pas
+if errorlevel 1 exit /b 1
 :built
 if /i not "%1"=="test" exit /b 0
 if not exist private-samples (

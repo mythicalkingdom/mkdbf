@@ -14,7 +14,11 @@ Unit XBScr;
 
 Interface
 
+Uses SysUtils;
+
 Type
+  EScrKeysEnd = Class(Exception);       { a test run: the fed keys are used up and the program wants another }
+
   TXScreen = Class
     Rows, Cols: Integer;
     Row, Col: Integer;               { the cursor, 0 based }
@@ -27,6 +31,7 @@ Type
     CursorOn: Boolean;
     Keys: Array of Integer;          { the typeahead: KEYBOARD puts keys here }
     LastKey: Integer;
+    StopWhenEmpty: Boolean;          { raise EScrKeysEnd instead of answering Esc when no key is left (without a terminal) }
     KeyHook: Function(K: Integer): Boolean Of Object;      { SETKEY handlers: True when the key was used up }
     Constructor Create(AReal: Boolean);
     Destructor Destroy; Override;
@@ -59,7 +64,7 @@ Function Cp437ToUtf8(C: Char): AnsiString;
 
 Implementation
 
-Uses SysUtils, XBTerm;
+Uses XBTerm;
 
 { the PC line drawing characters (CP437 179..223) }
 Const
@@ -518,7 +523,11 @@ Function TXScreen.KeyRaw(WaitMs: Integer): Integer;
   { without a terminal there is nobody to press a key: INKEY(0) with nothing typed ahead gives Esc, so a
     program waiting for a key ends instead of hanging }
   If (Result = 0) and Not Real and (WaitMs < 0) Then
+    Begin
+    If StopWhenEmpty Then
+      Raise EScrKeysEnd.Create('keys used up');
     Result := 27;
+    End;
   If Result <> 0 Then
     LastKey := Result;
   End;

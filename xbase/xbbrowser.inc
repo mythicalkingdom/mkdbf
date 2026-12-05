@@ -1,0 +1,796 @@
+{ xbbrowser.inc - the text-mode browser (program xbrowse): choose a table, look at its records as a grid or as a form,
+  change them in either place.  Included by XBRun, after xbbrowse.inc.  The pieces it draws with are in XBWidget. }
+
+{ the number of records a .dbf says it has, -1 when the file cannot be read }
+Function DbfRecordCount(Const Fn: String): Int64;
+  Var
+    F: TFileStream;
+    B: Array[0..7] of Byte;
+
+  Begin
+  Result := -1;
+  Try
+    F := TFileStream.Create(Fn, fmOpenRead or fmShareDenyNone);
+    Try
+      If F.Read(B, 8) = 8 Then
+        Result := B[4] + 256 * B[5] + 65536 * B[6] + 16777216 * Int64(B[7]);
+    Finally
+      F.Free;
+    End;
+  Except
+    Result := -1;
+  End;
+  End;
+
+{ the text a field starts with when it is edited }
+Function EditText(A: TArea; k: Integer): String;
+  Var
+    V: TXVal;
+
+  Begin
+  V := A.GetFieldVal(k);
+  Case V.Kind Of
+    xkChar: Result := TrimRight(V.S);
+    xkNum: Result := Trim(NumToText(V.N, A.FieldLen(k), A.FieldDec(k)));
+    xkDate: If V.N = 0 Then Result := '' Else Result := DateToText(Round(V.N));
+    xkLogic: If V.B Then Result := 'T' Else Result := 'F';
+  Else
+    Result := '';
+  End;
+  End;
+
+{ the text typed into a field as a value; Err says what is wrong with it }
+Function ParseEdit(A: TArea; k: Integer; Const Txt: String; Out V: TXVal; Out Err: String): Boolean;
+  Var
+    W0, D0, i: Integer;
+    N: Double;
+    T: String;
+
+  Begin
+  Result := False;
+  Err := '';
+  V := VNil;
+  T := Trim(Txt);
+  Case A.FieldType(k) Of
+    'C': V := VChar(Txt);
+    'N', 'F':
+      Begin
+      For i := 1 to Length(T) Do
+        If Not (T[i] in ['0'..'9', '.', '-', '+']) Then
+          Begin
+          Err := 'A number is expected here';
+          Exit;
+          End;
+      If T = '' Then
+        N := 0
+      Else
+        N := TextToNum(T, W0, D0);
+      If (Pos('*', NumToText(N, A.FieldLen(k), A.FieldDec(k))) > 0) Then
+        Begin
+        Err := 'That number does not fit in the field';
+        Exit;
+        End;
+      V := VNum(N, A.FieldDec(k));
+      End;
+    'D':
+      Begin
+      If T = '' Then
+        V := VDate(0)
+      Else
+        Begin
+        N := TextToDate(T);
+        If N = 0 Then
+          Begin
+          Err := 'That is not a date (' + DateToText(CivilToJD(2001, 2, 3)) + ' is the form)';
+          Exit;
+          End;
+        V := VDate(Round(N));
+        End;
+      End;
+    'L':
+      Begin
+      If (T <> '') and (UpCase(T[1]) in ['T', 'Y']) Then
+        V := VLogic(True)
+      Else
+        If (T = '') or (UpCase(T[1]) in ['F', 'N']) Then
+          V := VLogic(False)
+        Else
+          Begin
+          Err := 'Type T or F (yes or no)';
+          Exit;
+          End;
+      End;
+  Else
+    Begin
+    Err := 'This kind of field cannot be changed here';
+    Exit;
+    End;
+  End;
+  Result := True;
+  End;
+
+{ keys fed to the screen from a text: letters as they are, <Enter> <Esc> <Up> <Down> <Left> <Right> <Home> <End>
+  <PgUp> <PgDn> <Del> <Ins> <Tab> <BTab> <Bksp> <F1> .. <F10>, and << for a < }
+Procedure FeedKeys(Scr: TXScreen; Const T: String);
+  Const
+    Names: Array[0..21] of String = ('ENTER', 'ESC', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'HOME', 'END', 'PGUP', 'PGDN',
+      'DEL', 'INS', 'TAB', 'BTAB', 'BKSP', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F10');
+    Codes: Array[0..21] of Integer = (13, 27, 5, 24, 19, 4, 1, 6, 18, 3, 7, 22, 9, 271, 8, 28, -1, -2, -3, -4, -5, -9);
+  Var
+    i, p, k: Integer;
+    N: String;
+
+  Begin
+  i := 1;
+  While i <= Length(T) Do
+    Begin
+    If (T[i] = '<') and (i < Length(T)) and (T[i + 1] = '<') Then
+      Begin
+      Scr.PutKey(Ord('<'));
+      Inc(i, 2);
+      Continue;
+      End;
+    If T[i] = '<' Then
+      Begin
+      p := Pos('>', Copy(T, i, 20));
+      If p > 0 Then
+        Begin
+        N := UpperCase(Copy(T, i + 1, p - 2));
+        For k := 0 to High(Names) Do
+          If Names[k] = N Then
+            Scr.PutKey(Codes[k]);
+        Inc(i, p);
+        Continue;
+        End;
+      End;
+    Scr.PutKey(Ord(T[i]));
+    Inc(i);
+    End;
+  End;
+
+Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
+  Var
+    Dir: String;
+    A: TArea;
+    TableName: String;
+    S: TXScreen;
+    Done: Boolean;
+
+  Function Fit(Const T: String; W: Integer): String;
+    Begin
+    If Length(T) > W Then Result := Copy(T, 1, W) Else Result := T;
+    End;
+
+  { ---- the list of tables ---- }
+  Function ChooseTable(Out Path: String): Boolean;
+    Var
+      Names, Shown: TStringList;
+      SR: TSearchRec;
+      Sel, n: Integer;
+      Base: String;
+
+    Begin
+    Result := False;
+    Path := '';
+    Repeat
+      Names := TStringList.Create;
+      Shown := TStringList.Create;
+      Try
+        Names.Add('..');
+        Shown.Add('<up>  (the folder above)');
+        If FindFirst(IncludeTrailingPathDelimiter(Dir) + '*', faAnyFile, SR) = 0 Then
+          Begin
+          Repeat
+            If (SR.Name = '.') or (SR.Name = '..') Then
+              Continue;
+            If (SR.Attr and faDirectory) <> 0 Then
+              Begin
+              Names.AddObject(SR.Name, TObject(1));
+              Shown.Add('<dir> ' + SR.Name);
+              End
+            Else
+              If UpperCase(ExtractFileExt(SR.Name)) = '.DBF' Then
+                Begin
+                Base := IncludeTrailingPathDelimiter(Dir) + SR.Name;
+                n := DbfRecordCount(Base);
+                Names.AddObject(SR.Name, TObject(2));
+                If n >= 0 Then
+                  Shown.Add(Format('%-24s %9d records', [ChangeFileExt(SR.Name, ''), n]))
+                Else
+                  Shown.Add(Format('%-24s (cannot be read)', [ChangeFileExt(SR.Name, '')]));
+                End;
+          Until FindNext(SR) <> 0;
+          FindClose(SR);
+          End;
+        S.Clear(AttrBody);
+        PutPad(S, 0, 0, S.Cols, ' Choose a table  in ' + Fit(Dir, S.Cols - 22), AttrBar);
+        PutPad(S, 2, 2, S.Cols - 4, 'Pick a table with the arrow keys and Enter, or type its first letters.', AttrBody);
+        HotBar(S, S.Rows - 1, ['Enter Open', 'Esc Quit']);
+        Sel := PickList(S, 'Tables', Shown, 1);
+        If Sel < 0 Then
+          Exit;
+        If Sel = 0 Then
+          Dir := ExpandFileName(IncludeTrailingPathDelimiter(Dir) + '..')
+        Else
+          If PtrInt(Names.Objects[Sel]) = 1 Then
+            Dir := ExpandFileName(IncludeTrailingPathDelimiter(Dir) + Names[Sel])
+          Else
+            Begin
+            Path := IncludeTrailingPathDelimiter(Dir) + Names[Sel];
+            Result := True;
+            Exit;
+            End;
+      Finally
+        Names.Free;
+        Shown.Free;
+      End;
+    Until False;
+    End;
+
+  { ---- one table ---- }
+  Procedure Browse(Const Path: String);
+    Var
+      Wid: Array of Integer;
+      Recs: Array of LongInt;
+      TopRec, CurRec: LongInt;
+      CurRow, ColIdx, FirstCol, H, nVis, FormTop: Integer;
+      FormMode, Leave: Boolean;
+      Msg: String;
+      i, Key: Integer;
+
+    Function NextRec(Rec: LongInt): LongInt;
+      Begin
+      A.GoRec(Rec);
+      SkipF(Self, A, 1);
+      If A.Eof Then Result := 0 Else Result := A.RecNo;
+      End;
+
+    Function PrevRec(Rec: LongInt): LongInt;
+      Begin
+      A.GoRec(Rec);
+      SkipF(Self, A, -1);
+      If A.Bof or (A.RecNo = Rec) Then Result := 0 Else Result := A.RecNo;
+      End;
+
+    Procedure FirstRecord;
+      Begin
+      GoTopF(Self, A);
+      If A.Eof Then CurRec := 0 Else CurRec := A.RecNo;
+      TopRec := CurRec;
+      CurRow := 0;
+      End;
+
+    Procedure Layout;
+      Var
+        q, Used: Integer;
+
+      Begin
+      If ColIdx < FirstCol Then
+        FirstCol := ColIdx;
+      Repeat
+        Used := 3;
+        nVis := 0;
+        For q := FirstCol to High(Wid) Do
+          Begin
+          If (Used + Wid[q] > S.Cols) and (nVis > 0) Then
+            Break;
+          Inc(Used, Wid[q] + 1);
+          Inc(nVis);
+          End;
+        If (ColIdx >= FirstCol + nVis) and (FirstCol < High(Wid)) Then
+          Inc(FirstCol)
+        Else
+          Break;
+      Until False;
+      End;
+
+    Function CellX(c: Integer): Integer;
+      Var
+        j: Integer;
+
+      Begin
+      Result := 3;
+      For j := FirstCol to c - 1 Do
+        Inc(Result, Wid[j] + 1);
+      End;
+
+    Procedure StatusBars;
+      Var
+        T: String;
+
+      Begin
+      If CurRec > 0 Then
+        Begin
+        A.GoRec(CurRec);
+        T := ' ' + TableName + '   Record ' + IntToStr(CurRec) + ' of ' + IntToStr(A.RecCount);
+        If A.DB^.IsDeleted(CurRec) Then T := T + '   (deleted)';
+        End
+      Else
+        T := ' ' + TableName + '   no records';
+      If A.Ord > 0 Then T := T + '   in order of ' + A.Orders[A.Ord - 1].Name;
+      If A.FilterText <> '' Then T := T + '   filter on';
+      If FormMode Then T := T + '   [Form]' Else T := T + '   [Table]';
+      PutPad(S, S.Rows - 2, 0, S.Cols, T, AttrBar);
+      If Msg <> '' Then
+        Begin
+        PutPad(S, S.Rows - 2, S.Cols - Length(Msg) - 2, Length(Msg) + 2, ' ' + Msg, AttrWarn);
+        Msg := '';
+        End;
+      If FormMode Then
+        HotBar(S, S.Rows - 1, ['F1 Help', 'F2 Table', 'F3 Go to', 'F5 Add', 'F6 Delete', 'F10 Menu', 'PgUp/PgDn Record', 'Esc Back'])
+      Else
+        HotBar(S, S.Rows - 1, ['F1 Help', 'F2 Form', 'F3 Go to', 'F5 Add', 'F6 Delete', 'F10 Menu', 'Enter Change', 'Esc Back']);
+      End;
+
+    Procedure DrawGrid;
+      Var
+        row, j, cx: Integer;
+        r: LongInt;
+        T: String;
+        Att: Byte;
+
+      Begin
+      Layout;
+      H := S.Rows - 4;
+      SetLength(Recs, H);
+      r := TopRec;
+      For row := 0 to H - 1 Do
+        Begin
+        Recs[row] := r;
+        If r <> 0 Then
+          r := NextRec(r);
+        End;
+      S.Clear(AttrBody);
+      PutPad(S, 0, 0, S.Cols, ' ' + TableName + '  in ' + Fit(Dir, S.Cols - 20), AttrBar);
+      PutPad(S, 1, 0, S.Cols, '', AttrHead);
+      For j := FirstCol to FirstCol + nVis - 1 Do
+        Begin
+        If j = ColIdx Then Att := AttrHead or $20 Else Att := AttrHead;
+        PutPad(S, 1, CellX(j), Wid[j], UpperCase(A.FieldNameOf(j + 1)), Att);
+        End;
+      For row := 0 to H - 1 Do
+        Begin
+        If Recs[row] = 0 Then
+          Continue;
+        A.GoRec(Recs[row]);
+        If A.DB^.IsDeleted(Recs[row]) Then
+          S.Put(row + 2, 1, '*', AttrBody);
+        For j := FirstCol to FirstCol + nVis - 1 Do
+          Begin
+          T := CellText(A, j + 1);
+          If (Recs[row] = CurRec) and (j = ColIdx) Then Att := AttrSel
+          Else If Recs[row] = CurRec Then Att := AttrSel and $F0 or $0F
+          Else Att := AttrBody;
+          If (Recs[row] = CurRec) and (j <> ColIdx) Then Att := $1B;
+          If A.FieldType(j + 1) in ['N', 'F'] Then
+            PutPadLeft(S, row + 2, CellX(j), Wid[j], T, Att)
+          Else
+            PutPad(S, row + 2, CellX(j), Wid[j], T, Att);
+          End;
+        End;
+      If CurRec > 0 Then A.GoRec(CurRec);
+      StatusBars;
+      S.GoTo_(CurRow + 2, CellX(ColIdx));
+      End;
+
+    { ---- changing a value ---- }
+    { edit field k of the current record at the screen place R, C; the key that ended it comes back, 0 for none }
+    Function EditAt(k, R, C, W: Integer; First: Integer): Integer;
+      Var
+        Txt, Err: String;
+        EndK: Integer;
+        V: TXVal;
+
+      Begin
+      Result := 0;
+      If (CurRec = 0) or (A.FieldType(k) in ['M', 'G', 'P', 'B', '0']) Then
+        Begin
+        If (CurRec <> 0) and (A.FieldType(k) in ['M', 'G', 'P']) Then
+          Msg := 'Memo fields are shown here, not changed';
+        Exit;
+        End;
+      A.GoRec(CurRec);
+      Txt := EditText(A, k);
+      Repeat
+        If Not LineEdit(S, R, C, W, Txt, First, EndK) Then
+          Begin
+          Result := 0;
+          Exit;
+          End;
+        If ParseEdit(A, k, Txt, V, Err) Then
+          Break;
+        Notice(S, Err, True);
+        First := 0;
+      Until False;
+      Try
+        StoreField(A, k, V);
+        Result := EndK;
+        If Result = 0 Then Result := KEnter;
+      Except
+        On E: Exception Do
+          Begin
+          Notice(S, E.Message, True);
+          Result := 0;
+          End;
+      End;
+      A.GoRec(CurRec);
+      End;
+
+    Procedure MoveDown;
+      Var
+        r: LongInt;
+
+      Begin
+      If CurRec = 0 Then Exit;
+      r := NextRec(CurRec);
+      If r <> 0 Then
+        Begin
+        CurRec := r;
+        If CurRow < H - 1 Then Inc(CurRow) Else TopRec := NextRec(TopRec);
+        End;
+      End;
+
+    Procedure MoveUp;
+      Var
+        r: LongInt;
+
+      Begin
+      If CurRec = 0 Then Exit;
+      r := PrevRec(CurRec);
+      If r <> 0 Then
+        Begin
+        CurRec := r;
+        If CurRow > 0 Then Dec(CurRow) Else TopRec := r;
+        End;
+      End;
+
+    Procedure ShowRecord(Rec: LongInt);              { make Rec the current one, near the middle }
+      Var
+        k: Integer;
+        r: LongInt;
+
+      Begin
+      CurRec := Rec;
+      TopRec := Rec;
+      CurRow := 0;
+      For k := 1 to H div 2 Do
+        Begin
+        r := PrevRec(TopRec);
+        If r = 0 Then Break;
+        TopRec := r;
+        Inc(CurRow);
+        End;
+      End;
+
+    Procedure PageDown;
+      Var
+        k: Integer;
+        r: LongInt;
+
+      Begin
+      For k := 1 to H - 1 Do
+        Begin
+        r := NextRec(CurRec);
+        If r = 0 Then Break;
+        CurRec := r;
+        End;
+      TopRec := CurRec;
+      CurRow := 0;
+      End;
+
+    Procedure PageUp;
+      Var
+        k: Integer;
+        r: LongInt;
+
+      Begin
+      For k := 1 to H - 1 Do
+        Begin
+        r := PrevRec(CurRec);
+        If r = 0 Then Break;
+        CurRec := r;
+        End;
+      TopRec := CurRec;
+      CurRow := 0;
+      End;
+
+    Procedure GoToRecord;
+      Var
+        Txt: String;
+        EndK, n: Integer;
+        Saved: AnsiString;
+
+      Begin
+      Saved := S.Save(S.Rows - 6, 10, S.Rows - 3, 50);
+      BoxDraw(S, S.Rows - 6, 10, S.Rows - 3, 50, AttrEdit, 'Go to record');
+      PutPad(S, S.Rows - 5, 12, 30, 'Record number (1 to ' + IntToStr(A.RecCount) + ')', AttrEdit);
+      Txt := '';
+      If LineEdit(S, S.Rows - 4, 12, 10, Txt, 0, EndK) Then
+        Begin
+        n := StrToIntDef(Trim(Txt), 0);
+        If (n >= 1) and (n <= A.RecCount) Then
+          ShowRecord(n)
+        Else
+          Msg := 'There is no such record';
+        End;
+      S.Restore(S.Rows - 6, 10, S.Rows - 3, 50, Saved);
+      End;
+
+    Procedure AddRecord;
+      Begin
+      Try
+        ExecLine('APPEND BLANK');
+        ShowRecord(A.RecNo);
+        ColIdx := 0;
+        FormTop := 0;
+        Msg := 'A new record was added';
+      Except
+        On E: Exception Do
+          Notice(S, E.Message, True);
+      End;
+      End;
+
+    Procedure ToggleDelete;
+      Begin
+      If CurRec = 0 Then Exit;
+      A.GoRec(CurRec);
+      Try
+        If A.DB^.IsDeleted(CurRec) Then
+          ExecLine('RECALL')
+        Else
+          ExecLine('DELETE');
+      Except
+        On E: Exception Do
+          Notice(S, E.Message, True);
+      End;
+      A.GoRec(CurRec);
+      End;
+
+    Procedure Help;
+      Var
+        L: TStringList;
+
+      Begin
+      L := TStringList.Create;
+      Try
+        L.Add('Arrow keys      move around');
+        L.Add('PgUp / PgDn     a page up or down');
+        L.Add('Enter           change the value under the cursor');
+        L.Add('(type)          start typing to replace the value');
+        L.Add('Tab             next column (Shift-Tab: previous)');
+        L.Add('F2              switch between the table and the form');
+        L.Add('F3              go to a record number');
+        L.Add('F5              add a record');
+        L.Add('F6              mark the record deleted / bring it back');
+        L.Add('F10             menu');
+        L.Add('Esc             stop changing, or go back to the table list');
+        PickList(S, 'Help - press Esc', L, 0);
+      Finally
+        L.Free;
+      End;
+      End;
+
+    Procedure Menu;
+      Var
+        L: TStringList;
+        Sel: Integer;
+
+      Begin
+      L := TStringList.Create;
+      Try
+        L.Add('Change the table to a form / back');
+        L.Add('Go to record');
+        L.Add('Add a record');
+        L.Add('Delete / bring back this record');
+        L.Add('Choose another table');
+        L.Add('Quit');
+        Sel := PickList(S, 'Menu', L, 0);
+      Finally
+        L.Free;
+      End;
+      Case Sel Of
+        0: FormMode := Not FormMode;
+        1: GoToRecord;
+        2: AddRecord;
+        3: ToggleDelete;
+        4: Leave := True;
+        5: Begin Leave := True; Done := True; End;
+      End;
+      End;
+
+    { ---- the table view ---- }
+    Procedure GridEdit(First: Integer);
+      Var
+        EndK: Integer;
+
+      Begin
+      EndK := EditAt(ColIdx + 1, CurRow + 2, CellX(ColIdx), Wid[ColIdx], First);
+      Case EndK Of
+        KTab: If ColIdx < High(Wid) Then Inc(ColIdx);
+        KShiftTab: If ColIdx > 0 Then Dec(ColIdx);
+        KDown: MoveDown;
+        KUp: MoveUp;
+      End;
+      End;
+
+    Procedure GridKey(K: Integer);
+      Var
+        EndK: Integer;
+
+      Begin
+      Case K Of
+        KUp: MoveUp;
+        KDown: MoveDown;
+        KPgDn: PageDown;
+        KPgUp: PageUp;
+        KLeft, KShiftTab: If ColIdx > 0 Then Dec(ColIdx);
+        KRight, KTab: If ColIdx < High(Wid) Then Inc(ColIdx);
+        KHome: ColIdx := 0;
+        KEnd: ColIdx := High(Wid);
+        KEnter: GridEdit(-1);
+      Else
+        If (K >= 32) and (K < 256) Then
+          GridEdit(K);
+      End;
+      End;
+
+    { ---- the form view ---- }
+    Procedure DrawForm;
+      Var
+        j, row, LW, VW, top: Integer;
+        Att: Byte;
+        T: String;
+
+      Begin
+      H := S.Rows - 5;
+      LW := 0;
+      For j := 1 to A.FieldCount Do
+        If Length(A.FieldNameOf(j)) > LW Then LW := Length(A.FieldNameOf(j));
+      If ColIdx < FormTop Then FormTop := ColIdx;
+      If ColIdx >= FormTop + H Then FormTop := ColIdx - H + 1;
+      S.Clear(AttrBody);
+      PutPad(S, 0, 0, S.Cols, ' ' + TableName + '  in ' + Fit(Dir, S.Cols - 20), AttrBar);
+      If CurRec > 0 Then
+        Begin
+        A.GoRec(CurRec);
+        If A.DB^.IsDeleted(CurRec) Then
+          PutPad(S, 1, 2, 20, '*** deleted ***', AttrWarn);
+        For row := 0 to H - 1 Do
+          Begin
+          j := FormTop + row + 1;
+          If j > A.FieldCount Then Break;
+          VW := A.FieldLen(j);
+          If A.FieldType(j) in ['M', 'G', 'P'] Then VW := 40;
+          If A.FieldType(j) = 'D' Then VW := 10;
+          If VW > S.Cols - LW - 6 Then VW := S.Cols - LW - 6;
+          S.Put(row + 2, 2, UpperCase(A.FieldNameOf(j)) + StringOfChar(' ', LW - Length(A.FieldNameOf(j))), AttrHead);
+          If j = ColIdx + 1 Then Att := AttrSel Else Att := AttrEdit;
+          T := CellText(A, j);
+          If A.FieldType(j) in ['M', 'G', 'P'] Then
+            T := Trim(Copy(A.MemoText(j), 1, 200));
+          PutPad(S, row + 2, LW + 4, VW, StringReplace(T, #13#10, ' ', [rfReplaceAll]), Att);
+          End;
+        End
+      Else
+        PutPad(S, 3, 4, 30, 'There are no records. F5 adds one.', AttrBody);
+      StatusBars;
+      S.GoTo_(ColIdx - FormTop + 2, LW + 4);
+      End;
+
+    Procedure FormEdit(First: Integer);
+      Var
+        j, LW, VW, EndK, q: Integer;
+
+      Begin
+      j := ColIdx + 1;
+      LW := 0;
+      For q := 1 to A.FieldCount Do
+        If Length(A.FieldNameOf(q)) > LW Then LW := Length(A.FieldNameOf(q));
+      VW := A.FieldLen(j);
+      If A.FieldType(j) = 'D' Then VW := 10;
+      If VW > S.Cols - LW - 6 Then VW := S.Cols - LW - 6;
+      EndK := EditAt(j, ColIdx - FormTop + 2, LW + 4, VW, First);
+      Case EndK Of
+        KTab, KDown, KEnter: If ColIdx < A.FieldCount - 1 Then Inc(ColIdx);
+        KShiftTab, KUp: If ColIdx > 0 Then Dec(ColIdx);
+      End;
+      End;
+
+    Procedure FormKey(K: Integer);
+      Begin
+      Case K Of
+        KUp, KShiftTab: If ColIdx > 0 Then Dec(ColIdx);
+        KDown, KTab: If ColIdx < A.FieldCount - 1 Then Inc(ColIdx);
+        KPgDn: Begin MoveDown; End;
+        KPgUp: Begin MoveUp; End;
+        KHome: ColIdx := 0;
+        KEnd: ColIdx := A.FieldCount - 1;
+        KEnter: FormEdit(0);
+      Else
+        If (K >= 32) and (K < 256) Then
+          FormEdit(K);
+      End;
+      End;
+
+    Begin
+    Try
+      ExecLine('CLOSE ALL');
+      ExecLine('USE "' + Path + '"');
+    Except
+      On E: Exception Do
+        Begin
+        Notice(S, E.Message, True);
+        Exit;
+        End;
+    End;
+    A := Cur;
+    TableName := UpperCase(ChangeFileExt(ExtractFileName(Path), ''));
+    SetLength(Wid, A.FieldCount);
+    For i := 0 to A.FieldCount - 1 Do
+      Begin
+      Wid[i] := A.FieldLen(i + 1);
+      If A.FieldType(i + 1) in ['M', 'G', 'P'] Then Wid[i] := 6;
+      If A.FieldType(i + 1) = 'D' Then Wid[i] := 10;
+      If Length(A.FieldNameOf(i + 1)) > Wid[i] Then Wid[i] := Length(A.FieldNameOf(i + 1));
+      If Wid[i] > 30 Then Wid[i] := 30;
+      End;
+    ColIdx := 0;
+    FirstCol := 0;
+    FormTop := 0;
+    FormMode := False;
+    Leave := False;
+    Msg := '';
+    FirstRecord;
+    Repeat
+      If FormMode Then DrawForm Else DrawGrid;
+      Key := S.Key(-1);
+      Case Key Of
+        KEsc: Leave := True;
+        KF1: Help;
+        KF2: FormMode := Not FormMode;
+        KF3: GoToRecord;
+        KF5: AddRecord;
+        KF6: ToggleDelete;
+        KF10: Menu;
+      Else
+        If FormMode Then FormKey(Key) Else GridKey(Key);
+      End;
+    Until Leave;
+    ExecLine('CLOSE ALL');
+    End;
+
+  Var
+    Path: String;
+
+  Begin
+  Result := 0;
+  S := Screen;
+  XSet.Century := True;
+  S.Colors[0] := AttrBody;
+  S.Colors[1] := AttrSel;
+  If Keys <> '' Then
+    Begin
+    FeedKeys(S, Keys);
+    S.StopWhenEmpty := True;
+    End;
+  If (Start <> '') and DirectoryExists(Start) Then
+    Dir := ExpandFileName(Start)
+  Else
+    If (Start <> '') and FileExists(Start) Then
+      Dir := ExtractFilePath(ExpandFileName(Start))
+    Else
+      Dir := GetCurrentDir;
+  Done := False;
+  Try
+    If (Start <> '') and FileExists(Start) Then
+      Browse(ExpandFileName(Start));
+    While Not Done Do
+      Begin
+      If Not ChooseTable(Path) Then
+        Break;
+      Browse(Path);
+      End;
+  Except
+    On EScrKeysEnd Do ExecLine('CLOSE ALL');        { the screen stays as it is for the test to read }
+  End;
+  End;

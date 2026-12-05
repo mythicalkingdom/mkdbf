@@ -165,6 +165,7 @@ Type
     Procedure SetName(Const Nm: String; Const V: TXVal); Override;
     { output }
     Procedure PutText(Const S: AnsiString);
+    Function RunBrowser(Const Start, Keys: String): Integer;       { the program xbrowse }
     Procedure CloseScreen;                        { at the end: leave the terminal, or print the grid when there was none }
     Function Screen: TXScreen;                    { makes it on first use }
     Procedure NewLine;
@@ -237,7 +238,7 @@ Function IsDigits(Const S: String): Boolean;
 
 Implementation
 
-Uses MKExpr, MKIdxAbs, MKIdxOpn, MKFile, MKDBF, XBTerm, XBPict;
+Uses MKExpr, MKIdxAbs, MKIdxOpn, MKFile, MKDBF, XBTerm, XBPict, XBWidget;
 
 {$I xbparse.inc}
 {$I xbexec.inc}
@@ -250,6 +251,7 @@ Uses MKExpr, MKIdxAbs, MKIdxOpn, MKFile, MKDBF, XBTerm, XBPict;
 {$I xbjoin.inc}
 {$I xbreport.inc}
 {$I xbmodstru.inc}
+{$I xbbrowser.inc}
 {$I xblib.inc}
 
 End.
