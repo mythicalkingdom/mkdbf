@@ -26,6 +26,7 @@ Type
     Field: String;                   { nkAlias: the field }
     AliasExpr: TXNode;               { nkAlias with (expr)->name }
     FieldExpr: TXNode;               { nkAlias with alias->(expr) }
+    FieldText: TXNode;               { nkAlias with alias->&name: the macro that gives the field name }
     Args: Array of TXNode;
     Params: Array of String;         { nkBlock }
     L, R: TXNode;
@@ -33,6 +34,7 @@ Type
     CacheNode: TXNode;
     Destructor Destroy; Override;
     End;
+  TXNodeArray = Array of TXNode;
 
   (* a code block, as in a brace, bar, parameters, bar, expression, brace: run by RunBlock.
      It points into the tree it was parsed in. *)
@@ -54,6 +56,8 @@ Type
     Function Activation: Int64; Virtual; Abstract;               { the running procedure call }
     Function IsActive(Id: Int64): Boolean; Virtual; Abstract;    { is that call still on the stack }
     Function EvalIn(Const Alias: String; N: TXNode): TXVal; Virtual; Abstract;     { alias->(expr) }
+    { c:__enumIndex() and friends, for the variable of a FOR EACH that is running }
+    Function EnumQuery(Const VarName, Member: String; Out V: TXVal): Boolean; Virtual; Abstract;
     Function CallFunction(Const Nm: String; Var Args: Array of TXVal; Out R: TXVal): Boolean; Virtual; Abstract;
     End;
 
@@ -62,6 +66,7 @@ Function Eval(N: TXNode; Ctx: TXContext): TXVal;
 Function EvalText(Const Text: AnsiString; Ctx: TXContext): TXVal;
 Function ArrayGet(Const Arr, Idx: TXVal): TXVal;
 Procedure StoreTo(T: TXNode; Const V: TXVal; Ctx: TXContext);
+Function GenCodeText(N: Integer): String;      { the description Harbour gives an error code (Error:genCode) }
 Function ApplyBinary(Const Op: String; Const A, B: TXVal): TXVal;   { + - * / % ^ and the comparisons }
 
 { for the statement parser: parse one expression from Toks starting at P, which is left after it }
@@ -85,6 +90,7 @@ Destructor TXNode.Destroy;
   R.Free;
   AliasExpr.Free;
   FieldExpr.Free;
+  FieldText.Free;
   CacheNode.Free;
   Inherited Destroy;
   End;
@@ -97,6 +103,120 @@ Procedure XError(Const Msg: String; Code: Integer);
   E := EXError.Create(Msg);
   E.Code := Code;
   Raise E;
+  End;
+
+{ ---------------- macros ---------------- }
+
+{ does a string literal hold &name (a place for a variable's text)? }
+Function HasMacroText(Const S: String): Boolean;
+  Var
+    i: Integer;
+
+  Begin
+  Result := False;
+  For i := 1 to Length(S) - 1 Do
+    If (S[i] = '&') and (S[i + 1] in ['A'..'Z', 'a'..'z', '_']) Then
+      Begin
+      Result := True;
+      Exit;
+      End;
+  End;
+
+{ "x&name.y": each &name (or &name.) whose variable holds text is replaced by it; the others stay as they are.
+  Only the variables that macros can see (not LOCALs). }
+Function SubstMacroText(Const S: String; Ctx: TXContext): String;
+  Var
+    i, j, n: Integer;
+    Nm: String;
+    V: TXVal;
+    Saved: Boolean;
+
+  Begin
+  Result := '';
+  i := 1;
+  n := Length(S);
+  Saved := Ctx.NoLocals;
+  Ctx.NoLocals := True;
+  Try
+    While i <= n Do
+      Begin
+      If (S[i] = '&') and (i < n) and (S[i + 1] in ['A'..'Z', 'a'..'z', '_']) Then
+        Begin
+        j := i + 1;
+        While (j <= n) and (S[j] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) Do
+          Inc(j);
+        Nm := UpperCase(Copy(S, i + 1, j - i - 1));
+        If Ctx.LookupName(Nm, V) and (V.Kind = xkChar) Then
+          Begin
+          Result := Result + V.S;
+          If (j <= n) and (S[j] = '.') Then
+            Inc(j);
+          i := j;
+          Continue;
+          End;
+        Result := Result + Copy(S, i, j - i);
+        i := j;
+        Continue;
+        End;
+      Result := Result + S[i];
+      Inc(i);
+      End;
+  Finally
+    Ctx.NoLocals := Saved;
+  End;
+  End;
+
+{ the text a macro stands for: the variable's text, or the pieces joined (the variable of &name is looked up
+  where the macro is written, so it may be a LOCAL) }
+Function MacroText(N: TXNode; Ctx: TXContext): String;
+  Var
+    A: TXVal;
+    i: Integer;
+
+  Begin
+  If N.Field = 'STR' Then
+    Begin
+    Result := SubstMacroText(N.Name, Ctx);
+    Exit;
+    End;
+  If Length(N.Args) = 0 Then
+    Begin
+    If Not Ctx.LookupName(N.Name, A) Then
+      XError('Variable does not exist: ' + N.Name, 1003);
+    If A.Kind <> xkChar Then
+      XError('Argument error', 1068);
+    Result := A.S;
+    Exit;
+    End;
+  Result := '';
+  For i := 0 to High(N.Args) Do
+    Begin
+    A := Eval(N.Args[i], Ctx);
+    If A.Kind <> xkChar Then
+      XError('Argument error', 1068);
+    Result := Result + A.S;
+    End;
+  End;
+
+{ the expression a macro compiles to now, kept while the text stays the same }
+Function MacroNode(N: TXNode; Ctx: TXContext): TXNode;
+  Var
+    T: String;
+
+  Begin
+  T := MacroText(N, Ctx);
+  If (N.CacheNode = Nil) or (N.CacheText <> T) Then
+    Begin
+    FreeAndNil(N.CacheNode);
+    Try
+      N.CacheNode := ParseExpression(T);
+    Except
+      On E: EXError Do
+        XError('Syntax error', 1449);                  { Harbour's word for a macro that does not compile }
+    End;
+    N.CacheText := T;
+    End;
+  Result := N.CacheNode;
   End;
 
 { ---------------- parser ---------------- }
@@ -120,8 +240,138 @@ Type
     Function ParsePrimary: TXNode;
     Function ParsePostfix: TXNode;
     Function ParseBraces: TXNode;
+    Function MacroNodeFrom(Const T: TToken): TXNode;
+    Procedure ParseCallArgs(N: TXNode);
     Function Bin(Const O: String; A, B: TXNode): TXNode;
     End;
+
+{ the pieces of the text of a macro expression: text as it is, &name and &name. as the variable, &(expr) as the expression }
+Function MacroPieces(Const Raw: String): TXNodeArray;
+  Var
+    i, n, j, Depth: Integer;
+    Lit, Nm, Inner: String;
+    Q: Char;
+    Nd: TXNode;
+
+  Procedure FlushLit;
+    Begin
+    If Lit <> '' Then
+      Begin
+      Nd := TXNode.Create;
+      Nd.Kind := nkLit;
+      Nd.Lit := VChar(Lit);
+      SetLength(Result, Length(Result) + 1);
+      Result[High(Result)] := Nd;
+      Lit := '';
+      End;
+    End;
+
+  Begin
+  SetLength(Result, 0);
+  Lit := '';
+  i := 1;
+  n := Length(Raw);
+  While i <= n Do
+    Begin
+    If (Raw[i] = '&') and (i < n) and (Raw[i + 1] in ['A'..'Z', 'a'..'z', '_']) Then
+      Begin
+      FlushLit;
+      j := i + 1;
+      While (j <= n) and (Raw[j] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) Do
+        Inc(j);
+      Nm := UpperCase(Copy(Raw, i + 1, j - i - 1));
+      If (j <= n) and (Raw[j] = '.') Then
+        Inc(j);
+      Nd := TXNode.Create;
+      Nd.Kind := nkName;
+      Nd.Name := Nm;
+      SetLength(Result, Length(Result) + 1);
+      Result[High(Result)] := Nd;
+      i := j;
+      End
+    Else
+      If (Raw[i] = '&') and (i < n) and (Raw[i + 1] = '(') Then
+        Begin
+        FlushLit;
+        j := i + 2;
+        Depth := 1;
+        While (j <= n) and (Depth > 0) Do
+          Begin
+          If Raw[j] in ['"', ''''] Then
+            Begin
+            Q := Raw[j];
+            Inc(j);
+            While (j <= n) and (Raw[j] <> Q) Do
+              Inc(j);
+            End
+          Else
+            If Raw[j] = '(' Then Inc(Depth)
+            Else If Raw[j] = ')' Then Dec(Depth);
+          Inc(j);
+          End;
+        Inner := Copy(Raw, i + 2, j - i - 3);
+        SetLength(Result, Length(Result) + 1);
+        Result[High(Result)] := ParseExpression(Inner);
+        i := j;
+        End
+      Else
+        Begin
+        Lit := Lit + Raw[i];
+        Inc(i);
+        End;
+    End;
+  FlushLit;
+  End;
+
+Function TParser.MacroNodeFrom(Const T: TToken): TXNode;
+  Var
+    Ps: TXNodeArray;
+    i: Integer;
+
+  Begin
+  Result := NewNode(nkMacro);
+  If T.Kind = tkMacro Then
+    Result.Name := T.Text
+  Else
+    Begin
+    Ps := MacroPieces(T.Text);
+    SetLength(Result.Args, Length(Ps));
+    For i := 0 to High(Ps) Do
+      Result.Args[i] := Ps[i];
+    End;
+  End;
+
+Procedure TParser.ParseCallArgs(N: TXNode);
+  Var
+    A: TXNode;
+
+  Begin
+  If AtOp(')') Then
+    Begin
+    Inc(P);
+    Exit;
+    End;
+  Repeat
+    If AtOp(',') or AtOp(')') Then
+      Begin
+      A := NewNode(nkLit);
+      A.Lit := VNil;
+      End
+    Else
+      A := ParseAssign;
+    SetLength(N.Args, Length(N.Args) + 1);
+    N.Args[High(N.Args)] := A;
+    If AtOp(',') Then
+      Begin
+      Inc(P);
+      Continue;
+      End;
+    Break;
+  Until False;
+  If Not AtOp(')') Then
+    XError('syntax error: ) expected', 1);
+  Inc(P);
+  End;
 
 Function TParser.Cur: TToken;
   Begin
@@ -308,6 +558,12 @@ Function TParser.ParsePostfix: TXNode;
       N.L := Result;
       N.Name := UpperS(Cur.Text);
       Inc(P);
+      If AtOp('(') and Not Cur.Sp Then
+        Begin
+        Inc(P);                                    { obj:method(args) }
+        N.Field := 'CALL';
+        ParseCallArgs(N);
+        End;
       Result := N;
       Continue;
       End;
@@ -419,8 +675,17 @@ Function TParser.ParsePrimary: TXNode;
     tkStr:
       Begin
       Inc(P);
-      N := NewNode(nkLit);
-      N.Lit := VChar(T.Text);
+      If HasMacroText(T.Text) Then
+        Begin
+        N := NewNode(nkMacro);                    { "x&name." : the variable's text goes in when it is used }
+        N.Field := 'STR';
+        N.Name := T.Text;
+        End
+      Else
+        Begin
+        N := NewNode(nkLit);
+        N.Lit := VChar(T.Text);
+        End;
       Result := N;
       End;
     tkLogic:
@@ -437,11 +702,41 @@ Function TParser.ParsePrimary: TXNode;
       N.Lit := VDate(YMDToDate(T.Text));
       Result := N;
       End;
-    tkMacro:
+    tkMacro, tkMacroT:
       Begin
       Inc(P);
-      N := NewNode(nkMacro);
-      N.Name := T.Text;
+      N := MacroNodeFrom(T);
+      If AtOp('(') and Not Cur.Sp Then
+        Begin
+        Inc(P);                                     { &name(args): the function is named by the macro }
+        A := NewNode(nkCall);
+        A.L := N;
+        ParseCallArgs(A);
+        N := A;
+        End
+      Else
+        If AtOp('->') Then
+          Begin
+          Inc(P);                                   { &name->field }
+          N.Field := 'TEXT';
+          A := NewNode(nkAlias);
+          A.AliasExpr := N;
+          If Cur.Kind = tkIdent Then
+            Begin
+            A.Field := Cur.Text;
+            Inc(P);
+            End
+          Else
+            If (Cur.Kind = tkMacro) or (Cur.Kind = tkMacroT) Then
+              Begin
+              A.FieldText := MacroNodeFrom(Cur);
+              A.FieldText.Field := 'TEXT';
+              Inc(P);
+              End
+            Else
+              XError('syntax error after ->', 1);
+          N := A;
+          End;
       Result := N;
       End;
     tkIdent:
@@ -493,6 +788,13 @@ Function TParser.ParsePrimary: TXNode;
             Inc(P);
             End
           Else
+            If (Cur.Kind = tkMacro) or (Cur.Kind = tkMacroT) Then
+              Begin
+              N.FieldText := MacroNodeFrom(Cur);
+              N.FieldText.Field := 'TEXT';
+              Inc(P);
+              End
+            Else
             If AtOp('(') Then
               Begin
               Inc(P);
@@ -540,7 +842,14 @@ Function TParser.ParsePrimary: TXNode;
             Inc(P);
             End
           Else
-            XError('syntax error after ->', 1);
+            If (Cur.Kind = tkMacro) or (Cur.Kind = tkMacroT) Then
+              Begin
+              A.FieldText := MacroNodeFrom(Cur);
+              A.FieldText.Field := 'TEXT';
+              Inc(P);
+              End
+            Else
+              XError('syntax error after ->', 1);
           N := A;
           End;
         Result := N;
@@ -815,9 +1124,53 @@ Function ArrayGet(Const Arr, Idx: TXVal): TXVal;
   End;
 
 { store V in a variable or an array element }
+Function GenCodeText(N: Integer): String;
+  Begin
+  Case N Of
+    0: Result := 'Unknown error';
+    1: Result := 'Argument error';
+    2: Result := 'Bound error';
+    3: Result := 'String overflow';
+    4: Result := 'Numeric overflow';
+    5: Result := 'Zero divisor';
+    6: Result := 'Numeric error';
+    7: Result := 'Syntax error';
+    8: Result := 'Operation too complex';
+    11: Result := 'Memory low';
+    12: Result := 'Undefined function';
+    13: Result := 'No exported method';
+    14: Result := 'Variable does not exist';
+    15: Result := 'Alias does not exist';
+    16: Result := 'No exported variable';
+    17: Result := 'Illegal characters in alias';
+    18: Result := 'Alias already in use';
+    20: Result := 'Create error';
+    21: Result := 'Open error';
+    22: Result := 'Close error';
+    23: Result := 'Read error';
+    24: Result := 'Write error';
+    25: Result := 'Print error';
+    30: Result := 'Operation not supported';
+    31: Result := 'Limit exceeded';
+    32: Result := 'Corruption detected';
+    33: Result := 'Data type error';
+    34: Result := 'Data width error';
+    35: Result := 'Workarea not in use';
+    36: Result := 'Workarea not indexed';
+    37: Result := 'Exclusive required';
+    38: Result := 'Lock required';
+    39: Result := 'Write not allowed';
+    40: Result := 'Append lock failed';
+    41: Result := 'Lock failure';
+    45: Result := 'Object destructor failure';
+  Else
+    Result := '';
+  End;
+  End;
+
 Procedure StoreTo(T: TXNode; Const V: TXVal; Ctx: TXContext);
   Var
-    Arr: TXVal;
+    Arr, Old_: TXVal;
     i, n: Integer;
 
   Begin
@@ -826,12 +1179,21 @@ Procedure StoreTo(T: TXNode; Const V: TXVal; Ctx: TXContext);
     Ctx.SetName(T.Name, V);
     Exit;
     End;
+  If T.Kind = nkMacro Then
+    Begin
+    StoreTo(MacroNode(T, Ctx), V, Ctx);                     { &name := value }
+    Exit;
+    End;
   If T.Kind = nkMsg Then
     Begin
     Arr := Eval(T.L, Ctx);
     If Arr.Kind <> xkObject Then
       XError('No exported method: ' + T.Name, 1005);
+    If Not TXRecord(Arr.Obj.Instance).GetMember(T.Name, Old_) Then
+      XError('No exported variable: ' + T.Name, 1005);
     TXRecord(Arr.Obj.Instance).SetMember(T.Name, V);
+    If (T.Name = 'GENCODE') and (V.Kind = xkNum) Then                 { a new code brings its own description }
+      TXRecord(Arr.Obj.Instance).SetMember('DESCRIPTION', VChar(GenCodeText(Round(V.N))));
     Exit;
     End;
   Arr := Eval(T.L, Ctx);
@@ -888,6 +1250,9 @@ Function Eval(N: TXNode; Ctx: TXContext): TXVal;
     Args: Array of TXVal;
     i: Integer;
     R: TXVal;
+    K: TXNode;
+    SavedNL: Boolean;
+    FnName, FldName: String;
 
   Begin
   Result := VNil;
@@ -923,9 +1288,25 @@ Function Eval(N: TXNode; Ctx: TXContext): TXVal;
       End;
     nkMsg:
       Begin
+      If (N.Field = 'CALL') and (N.L.Kind = nkName) and (Copy(N.Name, 1, 6) = '__ENUM') and
+         Ctx.EnumQuery(N.L.Name, N.Name, Result) Then
+        Exit;
       A := Eval(N.L, Ctx);
+      If (N.Field = 'CALL') and (N.Name = 'CLASSNAME') and (A.Kind = xkObject) Then
+        Begin
+        Result := VChar('ERROR');
+        Exit;
+        End;
       If (A.Kind <> xkObject) or Not TXRecord(A.Obj.Instance).GetMember(N.Name, Result) Then
         XError('No exported method: ' + N.Name, 1005);
+      If (N.Field = 'CALL') and (Result.Kind = xkBlock) Then
+        Begin                                      { a block kept in a member is its method }
+        SetLength(Args, Length(N.Args) + 1);
+        Args[0] := A;
+        For i := 0 to High(N.Args) Do
+          Args[i + 1] := Eval(N.Args[i], Ctx);
+        Result := Ctx.RunBlock(TXBlock(Result.Obj.Instance), Args);
+        End;
       End;
     nkAssign:
       Begin
@@ -958,17 +1339,20 @@ Function Eval(N: TXNode; Ctx: TXContext): TXVal;
       End;
     nkAlias:
       Begin
+      FldName := N.Field;
+      If N.FieldText <> Nil Then
+        FldName := UpperS(Trim(MacroText(N.FieldText, Ctx)));
       If N.AliasExpr <> Nil Then
         Begin
         A := Eval(N.AliasExpr, Ctx);
         If A.Kind = xkNum Then
           Begin
-          If Not Ctx.LookupAlias(IntToStr(Round(A.N)), N.Field, Result) Then
-            XError('Variable does not exist: ' + N.Field, 1003);
+          If Not Ctx.LookupAlias(IntToStr(Round(A.N)), FldName, Result) Then
+            XError('Variable does not exist: ' + FldName, 1003);
           End
         Else
-          If Not Ctx.LookupAlias(UpperS(RTrimS(A.S)), N.Field, Result) Then
-            XError('Variable does not exist: ' + N.Field, 1003);
+          If Not Ctx.LookupAlias(UpperS(RTrimS(A.S)), FldName, Result) Then
+            XError('Variable does not exist: ' + FldName, 1003);
         End
       Else
         Begin
@@ -977,23 +1361,25 @@ Function Eval(N: TXNode; Ctx: TXContext): TXVal;
           Result := Ctx.EvalIn(N.Name, N.FieldExpr);
           End
         Else
-          If Not Ctx.LookupAlias(N.Name, N.Field, Result) Then
-            XError('Variable does not exist: ' + N.Name + '->' + N.Field, 1003);
+          If Not Ctx.LookupAlias(N.Name, FldName, Result) Then
+            XError('Variable does not exist: ' + N.Name + '->' + FldName, 1003);
         End;
       End;
     nkMacro:
       Begin
-      If Not Ctx.LookupName(N.Name, A) Then
-        XError('Variable does not exist: ' + N.Name, 1003);
-      If A.Kind <> xkChar Then
-        XError('macro variable is not character: ' + N.Name, 1);
-      If (N.CacheNode = Nil) or (N.CacheText <> A.S) Then
+      If (N.Field = 'STR') or (N.Field = 'TEXT') Then
+        Result := VChar(MacroText(N, Ctx))
+      Else
         Begin
-        FreeAndNil(N.CacheNode);
-        N.CacheNode := ParseExpression(A.S);
-        N.CacheText := A.S;
+        K := MacroNode(N, Ctx);
+        SavedNL := Ctx.NoLocals;
+        Ctx.NoLocals := True;                       { the text sees only what macros can see }
+        Try
+          Result := Eval(K, Ctx);
+        Finally
+          Ctx.NoLocals := SavedNL;
         End;
-      Result := Eval(N.CacheNode, Ctx);
+        End;
       End;
     nkUn:
       Begin
@@ -1054,8 +1440,11 @@ Function Eval(N: TXNode; Ctx: TXContext): TXVal;
       End;
     nkCall:
       Begin
+      FnName := N.Name;
+      If N.L <> Nil Then
+        FnName := UpperS(Trim(MacroText(N.L, Ctx)));         { &name(args) }
       { IIF evaluates only the branch it takes }
-      If ((N.Name = 'IIF') or (N.Name = 'IF')) and (Length(N.Args) = 3) Then
+      If ((FnName = 'IIF') or (FnName = 'IF')) and (Length(N.Args) = 3) Then
         Begin
         A := Eval(N.Args[0], Ctx);
         If A.Kind <> xkLogic Then
@@ -1071,8 +1460,8 @@ Function Eval(N: TXNode; Ctx: TXContext): TXVal;
         Args[i] := Eval(N.Args[i], Ctx);
       R := VNil;
       SetLength(Ctx.RefOut, 0);
-      If Not Ctx.CallFunction(N.Name, Args, R) Then
-        XError('Undefined function: ' + N.Name, 1001);
+      If Not Ctx.CallFunction(FnName, Args, R) Then
+        XError('Undefined function: ' + FnName, 1001);
       { arguments passed with @: the procedure's parameters go back to the variables }
       For i := 0 to High(N.Args) Do
         If (N.Args[i].Kind = nkRef) and (N.Args[i].L.Kind = nkName) and (i <= High(Ctx.RefOut)) Then

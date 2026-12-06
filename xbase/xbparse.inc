@@ -550,6 +550,27 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
         End;
       Exit;
       End;
+    If ((T.Kind = tkMacro) or (T.Kind = tkMacroT)) and
+       ((T.Kind = tkMacroT) or ((PNext(Ps, 1).Kind = tkOp) and
+        ((PNext(Ps, 1).Text = ':=') or (PNext(Ps, 1).Text = '+=') or (PNext(Ps, 1).Text = '-=') or
+         (PNext(Ps, 1).Text = '*=') or (PNext(Ps, 1).Text = '/=') or (PNext(Ps, 1).Text = '=') or
+         (PNext(Ps, 1).Text = '++') or (PNext(Ps, 1).Text = '--')))) Then
+      Begin                                            { &name := value, n&x := value }
+      S.ExtraE := ParseTargetAt(Ps.Toks, Ps.P);
+      If PTok(Ps).Kind <> tkOp Then
+        XError('syntax error at ' + PTok(Ps).Text, 1);
+      S.Kind := skAssign;
+      S.Op := PTok(Ps).Text;
+      If Not ((S.Op = ':=') or (S.Op = '=') or (S.Op = '+=') or (S.Op = '-=') or (S.Op = '*=') or (S.Op = '/=') or
+              (S.Op = '%=') or (S.Op = '^=') or (S.Op = '++') or (S.Op = '--')) Then
+        XError('syntax error at ' + S.Op, 1);
+      Inc(Ps.P);
+      If (S.Op <> '++') and (S.Op <> '--') Then
+        AddE(S, PExpr(Ps));
+      If PMore(Ps) Then
+        XError('syntax error at ' + PTok(Ps).Text, 1);
+      Exit;
+      End;
     If T.Kind = tkMacro Then
       Begin
       S.Kind := skCmd;
@@ -572,6 +593,13 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
         S.Kind := skAssign;
         S.Op := N.Name;
         N.Free;
+        Exit;
+        End;
+      If (S.ExtraE.Kind = nkMsg) and (S.ExtraE.Field = 'CALL') and Not PMore(Ps) Then
+        Begin                                          { obj:method(args) as a statement }
+        S.Kind := skCallExpr;
+        AddE(S, S.ExtraE);
+        S.ExtraE := Nil;
         Exit;
         End;
       If Not (S.ExtraE.Kind in [nkIndex, nkMsg]) or (PTok(Ps).Kind <> tkOp) Then
@@ -791,14 +819,30 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
       S.Kind := skNext;
       Exit;
       End;
-    If (T.Text = 'FOR') and IsKw(PNext(Ps, 1), 'EACH', 4) and (PNext(Ps, 2).Kind = tkIdent) and IsKw(PNext(Ps, 3), 'IN', 2) Then
+    If (T.Text = 'FOR') and IsKw(PNext(Ps, 1), 'EACH', 4) and (PNext(Ps, 2).Kind = tkIdent) Then
       Begin
-      { FOR EACH v IN collection [DESCEND] }
+      { FOR EACH v [, w ...] IN collection [, collection ...] [DESCEND] }
       S.Kind := skFor;
       S.Opts := 'EACH';
       S.TargetName := PNext(Ps, 2).Text;
-      Inc(Ps.P, 4);
+      Inc(Ps.P, 3);
+      While IsOp(PTok(Ps), ',') and (PNext(Ps, 1).Kind = tkIdent) Do
+        Begin
+        SetLength(S.Names, Length(S.Names) + 1);
+        S.Names[High(S.Names)] := PNext(Ps, 1).Text;
+        Inc(Ps.P, 2);
+        End;
+      If Not IsKw(PTok(Ps), 'IN', 2) Then
+        XError('syntax error at ' + PTok(Ps).Text, 1);
+      Inc(Ps.P);
       AddE(S, PExpr(Ps));
+      While IsOp(PTok(Ps), ',') Do
+        Begin
+        Inc(Ps.P);
+        AddE(S, PExpr(Ps));
+        End;
+      If Length(S.E) <> Length(S.Names) + 1 Then
+        XError('FOR EACH needs as many collections as variables', 1);
       If PKw(Ps, 'DESCEND', 4) Then
         Begin
         S.Opts := 'EACH DESC';

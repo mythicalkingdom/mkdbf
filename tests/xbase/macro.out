@@ -1,0 +1,51 @@
+
+== names and expressions
+         5
+        11
+        15
+         5
+ABC
+ABC
+         6
+         9
+        10
+        42
+        43
+        44
+        77
+N N U U
+N
+       155
+== fields
+Ithz 1      
+Ithz 1      
+Ithz 1      
+Ithz 1      
+Ithz 1      
+Ithz 1      
+        57
+         9
+         9
+== text in strings
+R&D
+xVal
+xValy
+xVal y
+A & B
+Val
+ValVal
+nn
+two&&
+&nope.
+qVal
+Valz
+Val
+Val
+== edges
+         6
+        20
+         3
+         2
+error: Variable does not exist NL
+error: Syntax error
+error: Argument error

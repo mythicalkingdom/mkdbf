@@ -10,7 +10,7 @@ Unit XBLex;
 Interface
 
 Type
-  TTokKind = (tkEOL, tkIdent, tkNum, tkStr, tkLogic, tkOp, tkMacro, tkDateLit);
+  TTokKind = (tkEOL, tkIdent, tkNum, tkStr, tkLogic, tkOp, tkMacro, tkDateLit, tkMacroT);
 
   TToken = Record
     Kind: TTokKind;
@@ -68,11 +68,75 @@ Function IsKw(Const T: TToken; Const Kw: String; MinLen: Integer): Boolean;
   Result := Copy(Kw, 1, Length(T.Text)) = T.Text;
   End;
 
+{ the extent of a macro expression that starts at Line[i] (an & or the first letter of a name that runs into one):
+  &name  &name.  &(expr)  and anything stuck to them (letters, digits, more of these).  Returns the index after it;
+  Simple is True for just &name or &name. (the old form, where the token text is the name) }
+Function MacroExtent(Const Line: AnsiString; i: Integer; Var Simple: Boolean): Integer;
+  Var
+    n, Depth, Pieces: Integer;
+    Q: Char;
+    Prefix: Boolean;
+
+  Begin
+  n := Length(Line);
+  Pieces := 0;
+  Prefix := False;
+  While (i <= n) and (Line[i] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) Do
+    Begin
+    Prefix := True;
+    Inc(i);
+    End;
+  While i <= n Do
+    Begin
+    If (Line[i] = '&') and (i < n) and (Line[i + 1] in ['A'..'Z', 'a'..'z', '_']) Then
+      Begin
+      Inc(i);
+      While (i <= n) and (Line[i] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) Do
+        Inc(i);
+      If (i <= n) and (Line[i] = '.') Then
+        Inc(i);
+      Inc(Pieces);
+      End
+    Else
+      If (Line[i] = '&') and (i < n) and (Line[i + 1] = '(') Then
+        Begin
+        Inc(i, 2);
+        Depth := 1;
+        While (i <= n) and (Depth > 0) Do
+          Begin
+          If Line[i] in ['"', ''''] Then
+            Begin
+            Q := Line[i];
+            Inc(i);
+            While (i <= n) and (Line[i] <> Q) Do
+              Inc(i);
+            End
+          Else
+            If Line[i] = '(' Then Inc(Depth)
+            Else If Line[i] = ')' Then Dec(Depth);
+          Inc(i);
+          End;
+        Inc(Pieces);
+        Prefix := True;                               { &(expr) is never the simple form }
+        End
+      Else
+        If Line[i] in ['A'..'Z', 'a'..'z', '0'..'9', '_'] Then
+          Begin
+          Prefix := True;                             { text stuck on after the macro }
+          Inc(i);
+          End
+        Else
+          Break;
+    End;
+  Simple := (Pieces = 1) and Not Prefix;
+  Result := i;
+  End;
+
 Function Tokenize(Const Line: AnsiString; Var InBlockComment: Boolean): TTokens;
   Var
     i, n, Start, Cnt: Integer;
     Res: TTokens;
-    Sp: Boolean;
+    Sp, Simple: Boolean;
     c, q: Char;
     T: TToken;
     S, W: AnsiString;
@@ -151,6 +215,14 @@ Function Tokenize(Const Line: AnsiString; Var InBlockComment: Boolean): TTokens;
       Start := i;
       While (i <= n) and (Line[i] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) Do
         Inc(i);
+      If (i < n) and (Line[i] = '&') and (Line[i + 1] in ['A'..'Z', 'a'..'z', '_', '(']) Then
+        Begin
+        i := MacroExtent(Line, Start, Simple);                 { name&macro: one macro expression }
+        T.Kind := tkMacroT;
+        T.Text := Copy(Line, Start, i - Start);
+        Add(T);
+        Continue;
+        End;
       T.Kind := tkIdent;
       T.Text := UpperCase(Copy(Line, Start, i - Start));
       If (Cnt = 0) and (T.Text = 'NOTE') Then
@@ -264,17 +336,24 @@ Function Tokenize(Const Line: AnsiString; Var InBlockComment: Boolean): TTokens;
         Continue;
         End;
       End;
-    { &name. macro }
-    If (c = '&') and (i < n) and (Line[i + 1] in ['A'..'Z', 'a'..'z', '_']) Then
+    { &name  &name.  &(expr) and what is stuck to them }
+    If (c = '&') and (i < n) and (Line[i + 1] in ['A'..'Z', 'a'..'z', '_', '(']) Then
       Begin
-      Inc(i);
       Start := i;
-      While (i <= n) and (Line[i] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) Do
-        Inc(i);
-      T.Kind := tkMacro;
-      T.Text := UpperCase(Copy(Line, Start, i - Start));
-      If (i <= n) and (Line[i] = '.') Then
-        Inc(i);
+      i := MacroExtent(Line, i, Simple);
+      If Simple Then
+        Begin
+        T.Kind := tkMacro;
+        T.Text := Copy(Line, Start + 1, i - Start - 1);
+        If (T.Text <> '') and (T.Text[Length(T.Text)] = '.') Then
+          Delete(T.Text, Length(T.Text), 1);
+        T.Text := UpperCase(T.Text);
+        End
+      Else
+        Begin
+        T.Kind := tkMacroT;
+        T.Text := Copy(Line, Start, i - Start);
+        End;
       Add(T);
       Continue;
       End;

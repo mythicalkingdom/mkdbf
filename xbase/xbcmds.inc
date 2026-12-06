@@ -426,6 +426,7 @@ Function WriteWholeFile(Const Fn, Text: String): Boolean;
 Function TXInterp.DbFunc(Const Nm: String; Var A: Array of TXVal; Out R: TXVal): Boolean;
   Var
     EB: EXBreak;
+    O_: TXRecord;
     Ar: TArea;
     Saved: Integer;
     k: Integer;
@@ -565,6 +566,27 @@ Function TXInterp.DbFunc(Const Nm: String; Var A: Array of TXVal; Out R: TXVal):
     EB := EXBreak.Create('BREAK');
     If Length(A) > 0 Then EB.Val := A[0] Else EB.Val := VNil;
     Raise EB;
+    End
+  Else If Nm = 'ERRORNEW' Then
+    Begin
+    O_ := TXRecord.Create;                                  { an error object with nothing filled in, as Harbour's ErrorNew() }
+    O_.SetMember('ARGS', VNil);
+    O_.SetMember('CARGO', VNil);
+    O_.SetMember('DESCRIPTION', VChar(''));
+    O_.SetMember('FILENAME', VChar(''));
+    O_.SetMember('GENCODE', VInt(0));
+    O_.SetMember('OPERATION', VChar(''));
+    O_.SetMember('OSCODE', VInt(0));
+    O_.SetMember('SEVERITY', VInt(0));
+    O_.SetMember('SUBCODE', VInt(0));
+    O_.SetMember('SUBSYSTEM', VChar(''));
+    O_.SetMember('TRIES', VInt(0));
+    O_.SetMember('CANDEFAULT', VLogic(False));
+    O_.SetMember('CANRETRY', VLogic(False));
+    O_.SetMember('CANSUBSTITUTE', VLogic(False));
+    R := VNil;
+    R.Kind := xkObject;
+    R.Obj := O_;
     End
   Else If Nm = 'ERRORBLOCK' Then
     Begin

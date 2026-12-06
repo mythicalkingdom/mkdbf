@@ -593,6 +593,37 @@ Function TXInterp.LookupAlias(Const Alias, Fld: String; Out V: TXVal): Boolean;
   Result := True;
   End;
 
+{ c:__enumIndex() / __enumValue() / __enumBase() for the variable c of a FOR EACH that is running }
+Function TXInterp.EnumQuery(Const VarName, Member: String; Out V: TXVal): Boolean;
+  Var
+    k: Integer;
+    U: String;
+
+  Begin
+  Result := False;
+  V := VNil;
+  U := UpperS(VarName);
+  For k := EnumCnt - 1 downto 0 Do
+    If EnumNm[k] = U Then
+      Begin
+      If Member = '__ENUMINDEX' Then
+        V := VInt(EnumIdx[k])
+      Else
+        If Member = '__ENUMBASE' Then
+          V := EnumBase[k]
+        Else
+          If Member = '__ENUMVALUE' Then
+            Begin
+            If Not GetVar(U, V) Then
+              Exit;
+            End
+          Else
+            Exit;
+      Result := True;
+      Exit;
+      End;
+  End;
+
 Function TXInterp.EvalIn(Const Alias: String; N: TXNode): TXVal;
   Var
     A: TArea;
@@ -1073,7 +1104,54 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
     Nm: String;
     EArgs: Array of TXVal;
     EachVal: Array of TXVal;
-    k: Integer;
+    EachSrc: Array of Array of TXVal;
+    EachSlot: Array of Integer;
+    SavedEnum, k: Integer;
+
+  { the name of the k-th variable of a FOR EACH statement }
+  Function EachName(Const St: TXStmt; k: Integer): String;
+    Begin
+    If k = 0 Then Result := St.TargetName Else Result := St.Names[k - 1];
+    End;
+
+  { set the variables of the FOR EACH at pc to the elements at its current place }
+  Procedure EachSetVars(pc: Integer);
+    Var
+      k, At: Integer;
+
+    Begin
+    At := Round(ForStep[pc]);
+    For k := 0 to High(EachSrc[pc]) Do
+      If EachSrc[pc][k].Kind = xkArray Then
+        SetVar(EachName(P.Stmts[pc], k), VArrayOf(EachSrc[pc][k]).Items[At - 1])
+      Else
+        SetVar(EachName(P.Stmts[pc], k), VChar(EachSrc[pc][k].S[At]));
+    End;
+
+  { what the variables hold now goes back into the arrays they came from }
+  Procedure EachFlush(pc: Integer);
+    Var
+      k, At: Integer;
+      W: TXVal;
+
+    Begin
+    At := Round(ForStep[pc]);
+    For k := 0 to High(EachSrc[pc]) Do
+      If (EachSrc[pc][k].Kind = xkArray) and (At >= 1) and (At <= Length(VArrayOf(EachSrc[pc][k]).Items)) and
+         GetVar(EachName(P.Stmts[pc], k), W) Then
+        VArrayOf(EachSrc[pc][k]).Items[At - 1] := W;
+    End;
+
+  { the loop is over: the variables get back what they held before it, and it is no longer asked about }
+  Procedure EachEnd(pc: Integer);
+    Var
+      k: Integer;
+
+    Begin
+    For k := 0 to High(EachSrc[pc]) Do
+      SetVar(EachName(P.Stmts[pc], k), EnumSaved[EachSlot[pc] + k]);
+    EnumCnt := EachSlot[pc];
+    End;
 
   Begin
   Result := VNil;
@@ -1087,6 +1165,7 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
   SavedProc := CurProc;
   SavedLine := CurLine;
   SavedPC := PCount;
+  SavedEnum := EnumCnt;
   SavedArgs := FrameArgs;
   SetLength(FrameArgs, Length(Args));
   For i := 0 to High(Args) Do
@@ -1103,6 +1182,8 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
         Declare(P.Params[i], VNil, False);
       End;
     SetLength(EachVal, Length(P.Stmts));
+    SetLength(EachSlot, Length(P.Stmts));
+    SetLength(EachSrc, Length(P.Stmts));
     SetLength(ForEnd, Length(P.Stmts));
     SetLength(ForStep, Length(P.Stmts));
     pc := 0;
@@ -1166,7 +1247,17 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
             pc := S.Jump;
           End;
         skEndDo: pc := S.Jump;
-        skLoop, skExit: pc := S.Jump;
+        skLoop, skExit:
+          Begin
+          If (S.Kind = skExit) and (S.Jump >= 1) and (P.Stmts[S.Jump - 1].Kind = skNext) and
+             (Pos('EACH', P.Stmts[P.Stmts[S.Jump - 1].Jump].Opts) = 1) Then
+            Begin
+            i := P.Stmts[S.Jump - 1].Jump;
+            EachFlush(i);
+            EachEnd(i);
+            End;
+          pc := S.Jump;
+          End;
         skSwitch:
           Begin
           V := EvalN(S.E[0]);
@@ -1208,29 +1299,44 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
         skFor:
           If Pos('EACH', S.Opts) = 1 Then
             Begin
-            V := EvalN(S.E[0]);
-            If V.Kind = xkArray Then
+            SetLength(EachSrc[pc], Length(S.E));
+            ForEnd[pc] := -1;
+            For k := 0 to High(S.E) Do
               Begin
-              EachVal[pc] := V;
-              ForEnd[pc] := Length(VArrayOf(V).Items);
-              End
-            Else
-              If V.Kind = xkChar Then
-                Begin
-                EachVal[pc] := V;
-                ForEnd[pc] := Length(V.S);
-                End
+              V := EvalN(S.E[k]);
+              If V.Kind = xkArray Then
+                i := Length(VArrayOf(V).Items)
               Else
-                XError('FOR EACH needs an array or a string', 1066);
+                If V.Kind = xkChar Then
+                  i := Length(V.S)
+                Else
+                  XError('FOR EACH needs an array or a string', 1066);
+              EachSrc[pc][k] := V;
+              If (ForEnd[pc] < 0) or (i < ForEnd[pc]) Then ForEnd[pc] := i;     { side by side: as far as the shortest goes }
+              End;
+            EachVal[pc] := EachSrc[pc][0];
             If ForEnd[pc] = 0 Then
               pc := S.Jump
             Else
               Begin
               If Pos('DESC', S.Opts) > 0 Then ForStep[pc] := ForEnd[pc] Else ForStep[pc] := 1;
-              If EachVal[pc].Kind = xkArray Then
-                SetVar(S.TargetName, VArrayOf(EachVal[pc]).Items[Round(ForStep[pc]) - 1])
-              Else
-                SetVar(S.TargetName, VChar(EachVal[pc].S[Round(ForStep[pc])]));
+              If EnumCnt + Length(S.E) > Length(EnumNm) Then
+                Begin
+                SetLength(EnumNm, EnumCnt + Length(S.E) + 8);
+                SetLength(EnumBase, EnumCnt + Length(S.E) + 8);
+                SetLength(EnumIdx, EnumCnt + Length(S.E) + 8);
+                SetLength(EnumSaved, EnumCnt + Length(S.E) + 8);
+                End;
+              EachSlot[pc] := EnumCnt;
+              For k := 0 to High(S.E) Do
+                Begin
+                EnumNm[EnumCnt] := UpperS(EachName(S, k));
+                EnumBase[EnumCnt] := EachSrc[pc][k];
+                EnumIdx[EnumCnt] := Round(ForStep[pc]);
+                If Not GetVar(EachName(S, k), EnumSaved[EnumCnt]) Then EnumSaved[EnumCnt] := VNil;
+                Inc(EnumCnt);
+                End;
+              EachSetVars(pc);
               Inc(pc);
               End;
             End
@@ -1259,17 +1365,20 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
           If Pos('EACH', P.Stmts[S.Jump].Opts) = 1 Then
             Begin
             i := S.Jump;
+            EachFlush(i);
             If Pos('DESC', P.Stmts[i].Opts) > 0 Then ForStep[i] := ForStep[i] - 1 Else ForStep[i] := ForStep[i] + 1;
             If (ForStep[i] >= 1) and (ForStep[i] <= ForEnd[i]) Then
               Begin
-              If EachVal[i].Kind = xkArray Then
-                SetVar(P.Stmts[i].TargetName, VArrayOf(EachVal[i]).Items[Round(ForStep[i]) - 1])
-              Else
-                SetVar(P.Stmts[i].TargetName, VChar(EachVal[i].S[Round(ForStep[i])]));
+              For k := 0 to High(EachSrc[i]) Do
+                EnumIdx[EachSlot[i] + k] := Round(ForStep[i]);
+              EachSetVars(i);
               pc := i + 1;
               End
             Else
+              Begin
+              EachEnd(i);
               Inc(pc);
+              End;
             End
           Else
           Begin
@@ -1404,6 +1513,7 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
               RefOut[Cnt] := VNil;
           Break;
           End;
+    EnumCnt := SavedEnum;
     If Not KeepVars Then
       ReleaseLevel(Level);
     Dec(Level);
@@ -1504,7 +1614,7 @@ Procedure TXInterp.SetElement(Target: TXNode; Const V: TXVal);
     i, n: Integer;
 
   Begin
-  If Target.Kind = nkMsg Then
+  If (Target.Kind = nkMsg) or (Target.Kind = nkMacro) Then
     Begin
     StoreTo(Target, V, Self);
     Exit;

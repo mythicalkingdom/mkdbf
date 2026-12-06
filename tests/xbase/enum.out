@@ -1,0 +1,88 @@
+
+        10          1         10 A
+        20          2         20 A
+        30          3         30 A
+c          3 abc
+b          2 abc
+a          1 abc
+        20         40         60
+O ERROR
+Zero divisor          5          0 .F. .F. .F.
+recovered Zero divisor
+         5
+         9
+         1 x          1          1
+         2 y          2          2
+         3 z          3          3
+abc
+         1          1          1
+         1          2          2
+         2          1          3
+         2          2          4
+NIL
+       101          2        103
+       206
+NIL
+         1 x
+         2 y
+NIL NIL
+         5
+         5
+         5
+         3
+         2
+         1
+         5
+O ERROR
+U U [] []          0 []
+         0          0          0 []          0 .F. .F. .F.
+mine
+op          1
+Zero divisor
+XB         77          2 .T.
+         0 [Unknown error]
+         1 [Argument error]
+         2 [Bound error]
+         3 [String overflow]
+         4 [Numeric overflow]
+         5 [Zero divisor]
+         6 [Numeric error]
+         7 [Syntax error]
+         8 [Operation too complex]
+         9 []
+        10 []
+        11 [Memory low]
+        12 [Undefined function]
+        13 [No exported method]
+        14 [Variable does not exist]
+        15 [Alias does not exist]
+        16 [No exported variable]
+        17 [Illegal characters in alias]
+        18 [Alias already in use]
+        19 []
+        20 [Create error]
+        21 [Open error]
+        22 [Close error]
+        23 [Read error]
+        24 [Write error]
+        25 [Print error]
+        26 []
+        27 []
+        28 []
+        29 []
+        30 [Operation not supported]
+        31 [Limit exceeded]
+        32 [Corruption detected]
+        33 [Data type error]
+        34 [Data width error]
+        35 [Workarea not in use]
+        36 [Workarea not indexed]
+        37 [Exclusive required]
+        38 [Lock required]
+        39 [Write not allowed]
+        40 [Append lock failed]
+        41 [Lock failure]
+        42 []
+        43 []
+        44 []
+        45 [Object destructor failure]

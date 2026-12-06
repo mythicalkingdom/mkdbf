@@ -110,6 +110,11 @@ Type
     ExitCode: Integer;
     HaltOnError: Boolean;
     LastErr: String;
+    EnumNm: Array of String;                  { the FOR EACH loops that are running: variable, what it goes through, where it is }
+    EnumBase: Array of TXVal;
+    EnumIdx: Array of Integer;
+    EnumSaved: Array of TXVal;                { what the variable held before the loop }
+    EnumCnt: Integer;
     ErrBlock: TXVal;                          { ErrorBlock(): called with the error object when a runtime error happens }
     InErrBlock: Boolean;
     ErrCode, ErrLine: Integer;
@@ -158,6 +163,7 @@ Type
     Function LookupName(Const Nm: String; Out V: TXVal): Boolean; Override;
     Function LookupAlias(Const Alias, Fld: String; Out V: TXVal): Boolean; Override;
     Function EvalIn(Const Alias: String; N: TXNode): TXVal; Override;
+    Function EnumQuery(Const VarName, Member: String; Out V: TXVal): Boolean; Override;
     Function Activation: Int64; Override;
     Function IsActive(Id: Int64): Boolean; Override;
     Function CallFunction(Const Nm: String; Var Args: Array of TXVal; Out R: TXVal): Boolean; Override;
