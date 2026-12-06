@@ -1,0 +1,29 @@
+
+hello
+         1          5 x
+ShowIt          5 [U] .F.
+ShowIt          5 [C] .T.
+hi bob
+hi carl
+hi name1
+         5
+         8          8
+         8
+doit: a b c  d
+Lst          3
+RunIt         42
+         1          2
+         1
+ALPHA F
+BETA B
+ShowNames alpha beta gamma
+one NIL NIL
+one two NIL
+one two three
+one NIL three
+        10
+a
+b
+         7
+lower
+SAY inside string stays

@@ -625,7 +625,7 @@ It leans towards dBase; Harbour 3.0.0 is the yardstick for what an expression or
 
 | Area | What is there |
 |---|---|
-| Language | `IF/ELSEIF`, `DO WHILE`, `FOR/NEXT`, `DO CASE`, `LOOP`, `EXIT`, `DO proc WITH`, `PROCEDURE` / `FUNCTION` (also in separate `NAME.PRG` files, loaded when called), `PARAMETERS`, `PRIVATE` / `PUBLIC` / `LOCAL` / `STATIC` (all dynamically scoped, as in dBase), `RELEASE`, `STORE`, `:=` `+=` `++` ..., `&macro`, `BEGIN SEQUENCE / BREAK / RECOVER USING`, `ON ERROR DO` |
+| Language | `IF/ELSEIF`, `DO WHILE`, `FOR/NEXT`, `DO CASE`, `LOOP`, `EXIT`, `DO proc WITH`, `PROCEDURE` / `FUNCTION` (also in separate `NAME.PRG` files, loaded when called), `PARAMETERS`, `PRIVATE` / `PUBLIC` / `LOCAL` / `STATIC` (all dynamically scoped, as in dBase), `RELEASE`, `STORE`, `:=` `+=` `++` ..., `&macro` (`&x`, `&x.`, `&(expr)`, in strings, assignment), `FOR EACH` (also `a, b IN x, y`, `c:__enumIndex()`), `#command` / `#xcommand` / `#translate` / `#xtranslate` (markers `<x>` `<x,...>` `<*x*>` `<(x)>` `<x: A,B>`, optional `[ ]`; result `<"x">` `<(x)>` `<{x}>` `<.x.>`), `;` between statements, `BEGIN SEQUENCE / BREAK / RECOVER USING`, `ON ERROR DO` |
 | Values | character, numeric (with the width and decimals Harbour shows), date, logical, `NIL`, arrays (`{1,2}`, `a[i,j]`, `LOCAL a[3,4]`, `AADD ASIZE AINS ADEL ACLONE ASCAN AEVAL ASORT AFILL ACOPY ATAIL`), code blocks (`{\|x\| x+1}`, `EVAL`); arrays are shared by reference, `@var` passes a variable by reference |
 | Functions | strings, numbers, dates, `TRANSFORM` (picture strings, unit `XBPict`), `IIF`, `TYPE`, `VALTYPE`, `EMPTY`, and the database ones (`EOF FOUND RECNO RECCOUNT DELETED FIELD FIELDGET ALIAS SELECT INDEXORD INDEXKEY FILE ...`) |
 | Tables | `USE` (`SHARED`, `ALIAS`, `INDEX`, `IN`), `SELECT`, `GO`, `SKIP`, `APPEND BLANK`, `REPLACE`, `DELETE`, `RECALL`, `PACK`, `ZAP`, `LOCATE` / `CONTINUE`, `SEEK`, `COUNT` / `SUM` / `AVERAGE` (`FOR`, `WHILE`, `ALL`, `NEXT`, `REST`, `RECORD`), `LIST` / `DISPLAY`, `INDEX ON ... TO` / `REINDEX`, `SET INDEX`, `SET ORDER`, `SET FILTER`, `SET DELETED`, `SET SOFTSEEK`, `SET EXACT`, `SET DECIMALS`, `SET DATE`, `SET CENTURY` |
@@ -646,7 +646,7 @@ when the program ends (`SCREENDUMP` prints it at once); `INKEY(0)` with nothing 
 hang. `XB_VIRTUAL=1` forces that mode on a terminal. The cells hold PC (CP437) line characters; they are drawn as UTF-8 boxes on a
 terminal and as `+-|=` in the printed grid. Not yet: `READ` with `SET FORMAT`, `@ GET` of memo fields, full windows (`WINDOW`, `DEFINE`).
 
-Not there yet: `SET SKIP`, report and label forms, `MODIFY STRUCTURE`, `#command` / `#translate`, lexical
+Not there yet: `SET SKIP`, report and label forms, `MODIFY STRUCTURE`, lexical
 `LOCAL` scope (a code block does not keep the variables of the procedure that made it), object syntax beyond `obj:member` reads, `LIST` is dBase III style (a `Record#` heading) and not checked against dBase.
 
 ## Error codes

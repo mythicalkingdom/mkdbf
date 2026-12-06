@@ -8,15 +8,16 @@ Unit XBPre;
     #undef NAME
     #ifdef / #ifndef / #else / #endif
     #include "file"  or  <file>   (the folder of the including file, then the search folders)
-  #command, #xcommand, #translate, #xtranslate and #pragma are skipped.  Names are case sensitive, as in Clipper.
+  #command, #xcommand, #translate and #xtranslate: see XBPat.  #pragma is skipped.  Names are case sensitive, as in Clipper.
   Lines keep their number (a directive becomes an empty line); an #include puts the included lines in its place. }
 
 Interface
 
-Uses Classes;
+Uses Classes, XBPat;
 
 Type
   TPreDefs = Class
+    Rules: TRuleSet;                  { #command and #translate }
     Names: TStringList;               { the defined names }
     Bodies: TStringList;              { the replacement text of each }
     Params: TStringList;              { '' for a constant, else the parameter names of a macro: '(a,b)' }
@@ -38,6 +39,7 @@ Constructor TPreDefs.Create;
   Names.CaseSensitive := True;
   Bodies := TStringList.Create;
   Params := TStringList.Create;
+  Rules := TRuleSet.Create;
   End;
 
 Destructor TPreDefs.Destroy;
@@ -45,6 +47,7 @@ Destructor TPreDefs.Destroy;
   Names.Free;
   Bodies.Free;
   Params.Free;
+  Rules.Free;
   Inherited Destroy;
   End;
 
@@ -390,6 +393,15 @@ Procedure ProcessInto(Out_: TStringList; Const Text, FileName: String; Defs: TPr
           If W = 'undef' Then
             Defs.Undef(Rest)
           Else
+          If (W = 'command') or (W = 'xcommand') or (W = 'translate') or (W = 'xtranslate') Then
+            Begin
+            k := Pos('=>', Rest);
+            If k = 0 Then
+              Raise Exception.Create('#' + W + ' needs a =>');
+            Defs.Rules.Add((W = 'command') or (W = 'xcommand'), (W = 'xcommand') or (W = 'xtranslate'),
+                           Trim(Copy(Rest, 1, k - 1)), Trim(Copy(Rest, k + 2, Length(Rest))));
+            End
+          Else
           If (W = 'include') and (Depth < 10) Then
             Begin
             Nm := Rest;
@@ -414,7 +426,23 @@ Procedure ProcessInto(Out_: TStringList; Const Text, FileName: String; Defs: TPr
       If Not AllLive Then
         Out_.Add('')
       Else
-        Out_.Add(Expand(Line, Defs, 0));
+        Begin
+        Nm := '';
+        { with #command rules about, a line that goes on after a ; is one statement }
+        While (Defs.Rules.Count > 0) and (i < Src.Count) and (TrimRight(Line) <> '') and
+              (TrimRight(Line)[Length(TrimRight(Line))] = ';') Do
+          Begin
+          Line := Copy(TrimRight(Line), 1, Length(TrimRight(Line)) - 1) + ' ' + Trim(Src[i]);
+          Nm := Nm + #10;
+          Inc(i);
+          End;
+        Line := Expand(Line, Defs, 0);
+        If Defs.Rules.Count > 0 Then
+          Line := Expand(Defs.Rules.Apply(Line), Defs, 0);
+        Out_.Add(SplitStatements(Line));
+        For k := 1 to Length(Nm) Do
+          Out_.Add('');
+        End;
       End;
   Finally
     Src.Free;

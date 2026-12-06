@@ -1,0 +1,25 @@
+
+Disp NIL NIL
+Disp NIL i > 2
+Disp x a + b == 1
+Put          1          2 hi NIL
+Put          1          2 hi W/N
+Cnt          1          5
+        16         16
+         6
+.F. NIL
+.T. ON
+.T. OFF
+a 1 "two" 3.5
+         0
+         3
+         1
+         1          2
+         1          2          3
+myfile.dbf myfile.dbf
+x.dbf "x.dbf"
+fn (nm)
+        15
+         2
+a;b
+new

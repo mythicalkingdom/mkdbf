@@ -421,9 +421,16 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
         End;
       While PMore(Ps) Do
         Begin
-        AddE(S, PExpr(Ps));
         If PIsOp(Ps, ',') Then
-          Inc(Ps.P)
+          AddE(S, ParseExpression('NIL'))               { an item left out, as a #command can leave one }
+        Else
+          AddE(S, PExpr(Ps));
+        If PIsOp(Ps, ',') Then
+          Begin
+          Inc(Ps.P);
+          If Not PMore(Ps) Then
+            AddE(S, ParseExpression('NIL'));
+          End
         Else
           Break;
         End;

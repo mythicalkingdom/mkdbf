@@ -110,8 +110,9 @@ Roughly in the order we mean to do them.
 - [x] `SWITCH` / `CASE` / `OTHERWISE` / `ENDSWITCH` (falls through, `EXIT` leaves), `FOR EACH x IN array|string [DESCEND]`, `TEXT` / `ENDTEXT`, `FIND`, `EJECT`.
 - [x] `REPORT FORM` (dBase III / Clipper `.FRM`, read as Harbour reads it and checked against it): page and column headings, totals, groups and subgroups, `PLAIN`, `SUMMARY`, `HEADING`, `TO FILE`, `NOCONSOLE`, scope/`FOR`/`WHILE`. `LABEL FORM` (`.lbl`, checked against Harbour; `SAMPLE` is ignored). `CREATE REPORT` / `CREATE LABEL name [FROM table] [HEADING x] [TOTAL f,...]` write the files from a table's fields (no designer; Harbour reads what they write).
 - [x] `MODIFY STRUCTURE`: a field grid (arrows, Enter / typing edits a cell, Ins adds, Ctrl-U removes, Ctrl-W saves, Esc abandons); the table is rebuilt keeping data by position (renames keep values, type changes convert, deleted flags kept), old files become `.bak` / `.tbk`. Not Harbour-checked (test `modstru`).
-- [ ] Method calls (`x:__enumIndex()`), `Error():New()`, `Eval(ErrorBlock(), oErr)` as a default handler, macros (`&x`) and locals. (Harbour 3.0 has no `TRY/CATCH` either.)
-- [ ] Clipper parts: more of its functions (`DBF*` family, `AFIELDS`, `HB_*`), `#command` / `#translate`, `SET KEY`.
+- [x] Macros (`&x`), `x:__enumIndex()` and friends, `ErrorNew()`, `Eval(ErrorBlock(), oErr)`.
+- [ ] `Error():New()`, `__enumKey` on hashes, `emp->&cFld := x`, `Len("&x.")` folded at compile time as Harbour does. (Harbour 3.0 has no `TRY/CATCH` either.)
+- [ ] Clipper parts: more of its functions (`DBF*` family, `AFIELDS`, `HB_*`), `SET KEY`; `#command` / `#translate` are done (no `#uncommand`, no regular-match markers `<x>` beyond a plain operand heuristic).
 - [ ] Check `LIST` / `DISPLAY` layout and number display in `?` against dBase itself (Harbour's differ in places).
 
 ## xbrowse (text-mode browser, `xbase/xbrowse.pas`, `xbase/xbbrowser.inc`, widgets in `XBWidget.pas`)
