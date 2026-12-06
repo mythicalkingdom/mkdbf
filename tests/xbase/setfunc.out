@@ -1,0 +1,54 @@
+
+         1 L .F.
+         2 L .F.
+         3 N          2
+         4 C "mm/dd/yy"
+         5 N       1900
+         6 C ""
+         7 C ""
+         8 L .T.
+         9 L .F.
+        10 L .F.
+        11 L .F.
+        12 L .T.
+        13 L .F.
+        14 N         50
+        15 C "W/N,N/W,N/N,N/N,N/W"
+        16 N          1
+        17 L .T.
+        18 L .F.
+        19 C ""
+        20 C "SCREEN"
+        21 L .F.
+        22 C ""
+        23 L .F.
+        24 C "|lpr"
+        25 N          0
+        26 L .F.
+        27 L .F.
+        28 L .T.
+        29 L .F.
+        30 L .F.
+        31 L .T.
+        32 L .T.
+        33 L .F.
+        34 C "::"
+        35 L .F.
+        36 N          0
+        37 L .F.
+        38 L .T.
+        39 N        128
+        40 N          0
+        41 N         64
+        42 C ""
+        43 L .F.
+        44 L .T.
+        45 L .T.
+        46 N          0
+        47 N          0
+.F. .T.          2          4          0.3333
+mm/dd/yy yyyy-mm-dd .T.
+yyyy-mm-dd .F.       1900 .F.
+.T. .F.  a;b
+.F. .T. NIL         50        100
+.T. .T.

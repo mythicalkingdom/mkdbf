@@ -14,7 +14,7 @@ Function JsonDecode(Const S: AnsiString; Out V: TXVal): Integer;   { how far it 
 
 Implementation
 
-Uses SysUtils, Classes, md5, sha1, base64;
+Uses SysUtils, Classes, md5, sha1, base64, RegExpr;
 
 Function CompareStr_(List: TStringList; i, j: Integer): Integer;
   Begin
@@ -453,6 +453,371 @@ Function JsonDecode(Const S: AnsiString; Out V: TXVal): Integer;
     Result := P - 1;
   End;
 
+{ ---------------- regular expressions ---------------- }
+
+Function MakeRe(Var A: Array of TXVal; Const Nm: String): TRegExpr;
+  Const
+    Cls: Array[0..6, 0..1] of String = (('[:alpha:]', 'a-zA-Z'), ('[:digit:]', '0-9'), ('[:alnum:]', 'a-zA-Z0-9'),
+          ('[:space:]', '\s'), ('[:upper:]', 'A-Z'), ('[:lower:]', 'a-z'), ('[:xdigit:]', '0-9A-Fa-f'));
+  Var
+    T: String;
+    k: Integer;
+
+  Begin
+  If Not (IsC(A, 0) and IsC(A, 1)) Then ArgErr(Nm);
+  Result := TRegExpr.Create;
+  Result.ModifierS := False;                          { a dot does not match a line end }
+  Result.ModifierI := (Length(A) > 2) and (A[2].Kind = xkLogic) and Not A[2].B;
+  Result.ModifierM := (Length(A) > 3) and (A[3].Kind = xkLogic) and A[3].B;
+  Try
+    T := A[0].S;
+    For k := 0 to 6 Do
+      T := StringReplace(T, Cls[k, 0], Cls[k, 1], [rfReplaceAll]);       { POSIX classes in a set }
+    Result.Expression := T;
+  Except
+    Result.Free;
+    XError('Argument error in ' + Nm + ': bad regular expression', 1099);
+  End;
+  End;
+
+{ the groups of the last match: the whole match first, the groups after it as far as the last one that matched }
+Function GroupsOf(Re: TRegExpr; Pos: Boolean): TXVal;
+  Var
+    i, n: Integer;
+    G: TXVal;
+
+  Begin
+  n := Re.SubExprMatchCount;
+  While (n > 0) and (Re.MatchPos[n] <= 0) Do
+    Dec(n);                                           { groups at the end that did not take part are left out }
+  Result := VArray(n + 1);
+  For i := 0 to n Do
+    If Pos Then
+      Begin
+      G := VArray(3);
+      VArrayOf(G).Items[0] := VChar(Re.Match[i]);
+      VArrayOf(G).Items[1] := VInt(Re.MatchPos[i]);
+      VArrayOf(G).Items[2] := VInt(Re.MatchPos[i] + Re.MatchLen[i] - 1);
+      VArrayOf(Result).Items[i] := G;
+      End
+    Else
+      VArrayOf(Result).Items[i] := VChar(Re.Match[i]);
+  End;
+
+Function RegexCall(Const Nm: String; Var A: Array of TXVal; Out R: TXVal): Boolean;
+  Var
+    Re: TRegExpr;
+    S: AnsiString;
+    k, Max, Cnt, From: Integer;
+    Found: Boolean;
+    Last: Integer;
+
+  Begin
+  Result := True;
+  R := VNil;
+  Re := MakeRe(A, Nm);
+  Try
+    S := A[1].S;
+    If (Nm = 'HB_REGEXMATCH') or (Nm = 'HB_REGEXHAS') Then
+      R := VLogic(Re.Exec(S))
+    Else
+      If Nm = 'HB_REGEXLIKE' Then
+        R := VLogic(Re.Exec(S) and (Re.MatchPos[0] = 1) and (Re.MatchLen[0] = Length(S)))
+      Else
+        If (Nm = 'HB_REGEX') or (Nm = 'HB_REGEXATX') Then
+          Begin
+          If Re.Exec(S) Then
+            R := GroupsOf(Re, Nm = 'HB_REGEXATX')
+          Else
+            R := VArray(0);
+          End
+        Else
+          If Nm = 'HB_REGEXALL' Then
+            Begin
+            R := VArray(0);
+            Max := 0;
+            If (Length(A) > 4) and (A[4].Kind = xkNum) Then Max := Round(A[4].N);
+            Found := Re.Exec(S);
+            While Found and ((Max <= 0) or (Length(VArrayOf(R).Items) < Max)) Do
+              Begin
+              SetLength(VArrayOf(R).Items, Length(VArrayOf(R).Items) + 1);
+              VArrayOf(R).Items[High(VArrayOf(R).Items)] := GroupsOf(Re, False);
+              Found := Re.ExecNext;
+              End;
+            End
+          Else
+            Begin                                       { HB_REGEXSPLIT }
+            R := VArray(0);
+            Max := 0;
+            If (Length(A) > 4) and (A[4].Kind = xkNum) Then Max := Round(A[4].N);
+            Cnt := 0;
+            From := 1;
+            Found := Re.Exec(S);
+            While Found and ((Max <= 0) or (Cnt < Max)) Do
+              Begin
+              SetLength(VArrayOf(R).Items, Length(VArrayOf(R).Items) + 1);
+              VArrayOf(R).Items[High(VArrayOf(R).Items)] := VChar(Copy(S, From, Re.MatchPos[0] - From));
+              From := Re.MatchPos[0] + Re.MatchLen[0];
+              Inc(Cnt);
+              Found := Re.ExecNext;
+              End;
+            SetLength(VArrayOf(R).Items, Length(VArrayOf(R).Items) + 1);
+            VArrayOf(R).Items[High(VArrayOf(R).Items)] := VChar(Copy(S, From, Length(S)));
+            End;
+  Finally
+    Re.Free;
+  End;
+  End;
+
+{ ---------------- hb_StrFormat ---------------- }
+
+Function StrFormat(Var A: Array of TXVal): AnsiString;
+  Var
+    F, Sp, Body: AnsiString;
+    i, j, k, Idx, Next, Width, Prec: Integer;
+    Left, Zero, Plus, Blank: Boolean;
+    Ty: Char;
+    V: TXVal;
+    Num: Double;
+
+  Begin
+  F := A[0].S;
+  Result := '';
+  Next := 1;
+  i := 1;
+  While i <= Length(F) Do
+    Begin
+    If F[i] <> '%' Then
+      Begin
+      Result := Result + F[i];
+      Inc(i);
+      Continue;
+      End;
+    If (i < Length(F)) and (F[i + 1] = '%') Then
+      Begin
+      Result := Result + '%';
+      Inc(i, 2);
+      Continue;
+      End;
+    j := i + 1;
+    Idx := 0;
+    k := j;
+    While (k <= Length(F)) and (F[k] in ['0'..'9']) Do
+      Inc(k);
+    If (k > j) and (k <= Length(F)) and (F[k] = '$') Then
+      Begin
+      Idx := StrToInt(Copy(F, j, k - j));
+      j := k + 1;
+      End;
+    Left := False;
+    Zero := False;
+    Plus := False;
+    Blank := False;
+    While (j <= Length(F)) and (F[j] in ['-', '0', '+', ' ']) Do
+      Begin
+      Case F[j] Of
+        '-': Left := True;
+        '0': Zero := True;
+        '+': Plus := True;
+        ' ': Blank := True;
+      End;
+      Inc(j);
+      End;
+    Width := 0;
+    While (j <= Length(F)) and (F[j] in ['0'..'9']) Do
+      Begin
+      Width := Width * 10 + Ord(F[j]) - 48;
+      Inc(j);
+      End;
+    Prec := -1;
+    If (j <= Length(F)) and (F[j] = '.') Then
+      Begin
+      Inc(j);
+      Prec := 0;
+      While (j <= Length(F)) and (F[j] in ['0'..'9']) Do
+        Begin
+        Prec := Prec * 10 + Ord(F[j]) - 48;
+        Inc(j);
+        End;
+      End;
+    If j > Length(F) Then
+      Begin
+      Result := Result + Copy(F, i, Length(F));
+      Break;
+      End;
+    Ty := F[j];
+    If Not (Ty in ['d', 's', 'f', 'c', 'x', 'X']) Then
+      Begin                                            { not a type Harbour knows: left as it is }
+      Result := Result + Copy(F, i, j - i + 1);
+      i := j + 1;
+      Continue;
+      End;
+    If Idx = 0 Then
+      Begin
+      Idx := Next;
+      Inc(Next);
+      End;
+    If Idx <= High(A) Then V := A[Idx] Else V := VNil;
+    Body := '';
+    Case Ty Of
+      's':
+        Begin
+        If V.Kind = xkChar Then Body := V.S;
+        If (Prec >= 0) and (Length(Body) > Prec) Then Body := Copy(Body, 1, Prec);
+        Zero := False;
+        End;
+      'c':
+        Begin
+        If V.Kind = xkNum Then Body := Chr(Round(V.N) and 255);
+        Zero := False;
+        End;
+      'd', 'x', 'X':
+        Begin
+        If V.Kind = xkNum Then
+          Begin
+          If Ty = 'd' Then Body := IntToStr(Round(V.N)) Else Body := IntToHex(Round(V.N), 1);
+          If (Ty = 'x') Then Body := LowerCase(Body);
+          End;
+        End;
+      'f':
+        Begin
+        If V.Kind = xkNum Then
+          Begin
+          If Prec < 0 Then Prec := V.D;
+          Body := FloatToStrF(V.N, ffFixed, 20, Prec);
+          End;
+        End;
+    End;
+    If (Body <> '') and (Ty in ['d', 'f']) and (Body[1] <> '-') Then
+      Begin
+      If Plus Then Body := '+' + Body
+      Else If Blank Then Body := ' ' + Body;
+      End;
+    If Length(Body) < Width Then
+      Begin
+      If Left Then
+        Body := Body + StringOfChar(' ', Width - Length(Body))
+      Else
+        If Zero Then
+          Begin
+          Sp := '';
+          If (Body <> '') and (Body[1] in ['-', '+', ' ']) Then
+            Begin
+            Sp := Body[1];
+            Body := Copy(Body, 2, Length(Body));
+            End;
+          Body := Sp + StringOfChar('0', Width - Length(Body) - Length(Sp)) + Body;
+          End
+        Else
+          Body := StringOfChar(' ', Width - Length(Body)) + Body;
+      End;
+    Result := Result + Body;
+    i := j + 1;
+    End;
+  End;
+
+{ ---------------- Set() ---------------- }
+
+Var
+  SetVals: Array[0..200] of TXVal;
+  SetInit: Boolean;
+
+Procedure InitSets;
+  Var
+    i: Integer;
+
+  Procedure L(n: Integer; b: Boolean);
+    Begin
+    SetVals[n] := VLogic(b);
+    End;
+
+  Begin
+  For i := 0 to 200 Do
+    SetVals[i] := VNil;
+  L(8, True); L(9, False); L(10, False); L(12, True); L(13, False);
+  SetVals[14] := VInt(50);
+  SetVals[15] := VChar('W/N,N/W,N/N,N/N,N/W');
+  SetVals[16] := VInt(1);
+  L(17, True); L(18, False);
+  SetVals[19] := VChar('');
+  SetVals[20] := VChar('SCREEN');
+  L(21, False);
+  SetVals[22] := VChar('');
+  L(23, False);
+  SetVals[24] := VChar('|lpr');
+  SetVals[25] := VInt(0);
+  L(26, False); L(27, False); L(28, True); L(29, False); L(30, False); L(31, True); L(32, True); L(33, False);
+  SetVals[34] := VChar('::');
+  L(35, False);
+  SetVals[36] := VInt(0);
+  L(37, False); L(38, True);
+  SetVals[39] := VInt(128);
+  SetVals[40] := VInt(0);
+  SetVals[41] := VInt(64);
+  SetVals[42] := VChar('');
+  L(43, False); L(44, True); L(45, True);
+  SetVals[46] := VInt(0);
+  SetVals[47] := VInt(0);
+  SetVals[6] := VChar('');
+  SetVals[7] := VChar('');
+  SetInit := True;
+  End;
+
+Function SetCall(Var A: Array of TXVal): TXVal;
+  Var
+    n: Integer;
+    New_: TXVal;
+    Has: Boolean;
+    F: String;
+
+  Begin
+  If Not SetInit Then InitSets;
+  If (Length(A) < 1) or (A[0].Kind <> xkNum) Then
+    ArgErr('SET');
+  n := Round(A[0].N);
+  Has := Length(A) > 1;
+  If Has Then New_ := A[1];
+  Result := VNil;
+  Case n Of
+    1: Begin
+       Result := VLogic(XSet.Exact);
+       If Has and (New_.Kind = xkLogic) Then XSet.Exact := New_.B;
+       End;
+    2: Begin
+       Result := VLogic(XSet.Fixed);
+       If Has and (New_.Kind = xkLogic) Then XSet.Fixed := New_.B;
+       End;
+    3: Begin
+       Result := VInt(XSet.Decimals);
+       If Has and (New_.Kind = xkNum) and (New_.N >= 0) Then XSet.Decimals := Round(New_.N);
+       End;
+    4: Begin
+       F := LowerCase(XSet.DateFmt);
+       If XSet.Century and (Pos('yyyy', F) = 0) Then F := StringReplace(F, 'yy', 'yyyy', []);
+       Result := VChar(F);
+       If Has and (New_.Kind = xkChar) Then SetDateFormat(New_.S);
+       End;
+    5: Begin
+       Result := VInt(XSet.Epoch);
+       If Has and (New_.Kind = xkNum) Then XSet.Epoch := Round(New_.N);
+       End;
+    9: Begin
+       Result := VLogic(XSet.SoftSeek);
+       If Has and (New_.Kind = xkLogic) Then XSet.SoftSeek := New_.B;
+       End;
+    11: Begin
+        Result := VLogic(XSet.Deleted);
+        If Has and (New_.Kind = xkLogic) Then XSet.Deleted := New_.B;
+        End;
+  Else
+    If (n >= 0) and (n <= 200) Then
+      Begin
+      Result := SetVals[n];
+      If Has and (New_.Kind = SetVals[n].Kind) Then SetVals[n] := New_;
+      End;
+  End;
+  End;
+
 Function HbCall(Ctx: TXContext; Const Nm: String; Var A: Array of TXVal; Out R: TXVal): Boolean;
   Var
     H, H2: TXHash;
@@ -596,6 +961,15 @@ Function HbCall(Ctx: TXContext; Const Nm: String; Var A: Array of TXVal; Out R: 
     Begin
     If Length(A) < 1 Then ArgErr(Nm);
     R := VChar(JsonEncode(A[0], (Length(A) > 1) and (A[1].Kind = xkLogic) and A[1].B));
+    End
+  Else If (Nm = 'HB_REGEX') or (Nm = 'HB_REGEXATX') or (Nm = 'HB_REGEXALL') or (Nm = 'HB_REGEXSPLIT') or
+          (Nm = 'HB_REGEXMATCH') or (Nm = 'HB_REGEXLIKE') or (Nm = 'HB_REGEXHAS') Then
+    RegexCall(Nm, A, R)
+  Else If Nm = 'SET' Then R := SetCall(A)
+  Else If Nm = 'HB_STRFORMAT' Then
+    Begin
+    If Not IsC(A, 0) Then ArgErr(Nm);
+    R := VChar(StrFormat(A));
     End
   Else If Nm = 'HB_ISHASH' Then R := VLogic((Length(A) > 0) and (A[0].Kind = xkHash))
   Else If Nm = 'HB_ISSTRING' Then R := VLogic((Length(A) > 0) and (A[0].Kind = xkChar))

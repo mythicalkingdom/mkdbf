@@ -1,0 +1,11 @@
+
+A A A          1
+g          3 [b][][b]
+g2          1 [b]
+all3          2 {[b]}{[ab][a]}
+empty          1 []
+sp2          3 [a][b][c,d]
+icase          1 [abc]
+lazy          1 [aXb]
+class          1 [ab]
+bs          1 [hello big]

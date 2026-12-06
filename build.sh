@@ -31,7 +31,7 @@ if [ "$1" = "win" ]; then
   BIN=build/win64; EXE=.exe; RUN=wine64
   export WINEDEBUG=-all
   mkdir -p "$BIN"
-  FPC="$PPC -Twin64 -Px86_64 -XPx86_64-w64-mingw32- -Fu$FPCUP/fpcsrc/rtl/units/x86_64-win64 -Fu$FPCUP/fpcsrc/packages/hash/src -Fu$FPCUP/fpcsrc/packages/fcl-base/src -B -vewn -Fusrc -Fisrc -Fuxbase -FU$BIN -FE$BIN"
+  FPC="$PPC -Twin64 -Px86_64 -XPx86_64-w64-mingw32- -Fu$FPCUP/fpcsrc/rtl/units/x86_64-win64 -Fu$FPCUP/fpcsrc/packages/hash/src -Fu$FPCUP/fpcsrc/packages/fcl-base/src -Fu$FPCUP/fpcsrc/packages/regexpr/src -B -vewn -Fusrc -Fisrc -Fuxbase -FU$BIN -FE$BIN"
 fi
 
 # -B rebuilds every unit, so a stale .ppu can never hide a source change.

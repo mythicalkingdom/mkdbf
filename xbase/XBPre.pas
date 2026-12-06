@@ -33,6 +33,8 @@ Implementation
 
 Uses SysUtils;
 
+{$I xbset.inc}
+
 Constructor TPreDefs.Create;
   Begin
   Names := TStringList.Create;
@@ -408,11 +410,14 @@ Procedure ProcessInto(Out_: TStringList; Const Text, FileName: String; Defs: TPr
             If (Length(Nm) >= 2) and (Nm[1] in ['"', '<']) Then
               Nm := Copy(Nm, 2, Length(Nm) - 2);
             F := FindInclude(Nm, FileName, Dirs);
-            If F = '' Then
+            If (F = '') and (LowerCase(Nm) <> 'set.ch') Then
               Raise Exception.Create('Cannot find #include file: ' + Nm);
             Inc_ := TStringList.Create;
             Try
-              Inc_.LoadFromFile(F);
+              If F = '' Then
+                Inc_.Text := SetChText
+              Else
+                Inc_.LoadFromFile(F);
               ProcessInto(Out_, Inc_.Text, F, Defs, Dirs, Depth + 1);
             Finally
               Inc_.Free;

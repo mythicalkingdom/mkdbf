@@ -113,7 +113,7 @@ Roughly in the order we mean to do them.
 - [x] Macros (`&x`), `x:__enumIndex()` and friends, `ErrorNew()`, `Eval(ErrorBlock(), oErr)`.
 - [x] `Error():New()`, `__enumKey` on hashes, `emp->&cFld := x`, `HB_JSONENCODE` / `HB_JSONDECODE`.
 - [ ] `Len("&x.")` folded at compile time as Harbour does. (Harbour 3.0 has no `TRY/CATCH` either.)
-- [ ] Clipper parts: more of its functions (`DBF*` family, `AFIELDS`, `HB_*`), hash functions and many `HB_*` are done; still missing `HB_REGEX*`, `HB_STRFORMAT`, `Set*()`, `SET KEY`; `#command` / `#translate` are done (no `#uncommand`, no regular-match markers `<x>` beyond a plain operand heuristic).
+- [ ] Clipper parts: more of its functions (`DBF*` family, `AFIELDS`, `HB_*`), hash functions and many `HB_*` are done; `HB_REGEX*`, `hb_StrFormat` and `Set()` are done; still missing the `SetXXX()` helpers, `hb_regexComp` and `SET KEY`; `#command` / `#translate` are done (no `#uncommand`, no regular-match markers `<x>` beyond a plain operand heuristic).
 - [ ] Check `LIST` / `DISPLAY` layout and number display in `?` against dBase itself (Harbour's differ in places).
 
 ## xbrowse (text-mode browser, `xbase/xbrowse.pas`, `xbase/xbbrowser.inc`, widgets in `XBWidget.pas`)
