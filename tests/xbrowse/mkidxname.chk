@@ -1,0 +1,5 @@
+USE w
+SET INDEX TO byDept.ndx
+GO TOP
+? Dept, Name
+? OrdName()

@@ -865,6 +865,120 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Msg := 'Not found';
       End;
 
+    { an index with a name of the user's choosing, on one or more fields, or on an expression typed in }
+    Procedure MakeIndex;
+      Var
+        L: TStringList;
+        Parts: TStringList;
+        Sel, j, Dir_: Integer;
+        Key, Nm, Fn, Def, Ex, Cmd, T: String;
+        Existed: Boolean;
+        Ok: Boolean;
+
+      Function PartOf(k: Integer; Many: Boolean): String;
+        Begin
+        Result := UpperCase(A.FieldNameOf(k));
+        Case A.FieldType(k) Of
+          'C': Result := 'UPPER(' + Result + ')';
+          'N', 'F': If Many Then Result := 'STR(' + Result + ', ' + IntToStr(A.FieldLen(k)) + ', ' + IntToStr(A.FieldDec(k)) + ')';
+          'D': If Many Then Result := 'DTOS(' + Result + ')';
+          'L': Result := 'IIF(' + Result + ', "T", "F")';
+        End;
+        End;
+
+      Begin
+      Parts := TStringList.Create;
+      Try
+        Def := LowerCase(ChangeFileExt(ExtractFileName(Path), ''));
+        Repeat
+          L := TStringList.Create;
+          Try
+            L.Add('(type an expression instead)');
+            For j := 1 to NOwn Do
+              L.Add(UpperCase(A.FieldNameOf(j)));
+            If Parts.Count = 0 Then T := 'Index on which field?' Else T := 'Then on which field? (Esc when done)';
+            Sel := PickList(S, T, L, 1);
+          Finally
+            L.Free;
+          End;
+          If Sel < 0 Then Break;
+          If Sel = 0 Then
+            Begin
+            Ex := '';
+            If Not Prompt(S, 'Index key', 'Expression, like UPPER(NAME)+DEPT :', Ex, 36) Then Continue;
+            If Trim(Ex) = '' Then Continue;
+            Parts.AddObject(Trim(Ex), TObject(1));
+            Def := Def + '_key';
+            End
+          Else
+            Begin
+            If A.FieldType(Sel) in ['M', 'G', 'P', 'B', '0'] Then
+              Begin
+              Notice(S, 'An index cannot be made on this kind of field', True);
+              Continue;
+              End;
+            Parts.AddObject(IntToStr(Sel), TObject(0));
+            Def := Def + '_' + LowerCase(A.FieldNameOf(Sel));
+            End;
+        Until False;
+        If Parts.Count = 0 Then Exit;
+        Key := '';
+        For j := 0 to Parts.Count - 1 Do
+          Begin
+          If j > 0 Then Key := Key + ' + ';
+          If PtrInt(Parts.Objects[j]) = 1 Then
+            Key := Key + Parts[j]
+          Else
+            Key := Key + PartOf(StrToInt(Parts[j]), Parts.Count > 1);
+          End;
+      Finally
+        Parts.Free;
+      End;
+      L := TStringList.Create;
+      Try
+        L.Add('Smallest first  (A to Z, oldest first)');
+        L.Add('Largest first   (Z to A, newest first)');
+        Dir_ := PickList(S, 'Which way?', L, 0);
+      Finally
+        L.Free;
+      End;
+      If Dir_ < 0 Then Exit;
+      Nm := Def;
+      If Not Prompt(S, 'Name of the index', 'File name (' + Fit(Key, 36) + '):', Nm, 34) Then Exit;
+      Nm := Trim(Nm);
+      Ok := Nm <> '';
+      For j := 1 to Length(Nm) Do
+        If Nm[j] in ['*', '?', '"', '<', '>', '|'] Then Ok := False;
+      If Not Ok Then
+        Begin
+        Notice(S, 'That is not a file name', True);
+        Exit;
+        End;
+      If ExtractFileExt(Nm) = '' Then Nm := Nm + '.ndx';
+      If ExtractFilePath(Nm) = '' Then Fn := IncludeTrailingPathDelimiter(Dir) + Nm Else Fn := Nm;
+      Existed := FileExists(Fn);
+      If SameText(ExpandFileName(Fn), ExpandFileName(Path)) Then
+        Begin
+        Notice(S, 'That is the table itself', True);
+        Exit;
+        End;
+      If Existed and Not Ask(S, 'Replace ' + ExtractFileName(Fn) + '?') Then Exit;
+      Cmd := 'INDEX ON ' + Key + ' TO "' + Fn + '" ADDITIVE';
+      If Dir_ = 1 Then Cmd := Cmd + ' DESCENDING';
+      Try
+        ExecLine(Cmd);
+        Msg := 'Made ' + ExtractFileName(Fn);
+      Except
+        On E: Exception Do
+          Begin
+          Notice(S, E.Message, True);
+          If (Not Existed) and FileExists(Fn) Then DeleteFile(Fn);
+          End;
+      End;
+      A := Cur;
+      If CurRec > 0 Then ShowRecord(CurRec) Else FirstRecord;
+      End;
+
     Procedure SortMenu;
       Var
         L, F: TStringList;
@@ -878,6 +992,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         For j := 0 to High(A.Orders) Do
           L.Add('Index: ' + A.Orders[j].Name);
         L.Add('Sort by a field...');
+        L.Add('Make an index with a name of my own...');
         Sel := PickList(S, 'Show the records in which order?', L, A.Ord);
       Finally
         L.Free;
@@ -887,6 +1002,11 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         If Sel <= Length(A.Orders) Then
           Begin
           ExecLine('SET ORDER TO ' + IntToStr(Sel));
+          End
+        Else If Sel = Length(A.Orders) + 2 Then
+          Begin
+          MakeIndex;
+          Exit;
           End
         Else
           Begin
@@ -1441,7 +1561,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         L.Add('F3              go to a record number');
         L.Add('F4              find a record (F8 finds the next one)');
         L.Add('F5              add a record');
-        L.Add('F7              choose the order the records are shown in');
+        L.Add('F7              choose the order the records are shown in, or make an index');
         L.Add('F9              show only some records (a filter)');
         L.Add('Ctrl-P          print or save the records shown');
         L.Add('Mouse           click a cell to go there, click it again to change it,');

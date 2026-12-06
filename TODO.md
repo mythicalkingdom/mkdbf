@@ -121,7 +121,7 @@ Roughly in the order we mean to do them.
 - [x] Phase 4: Ctrl-P / menu "Print or save": list of the shown records, a report (.frm) or labels (.lbl) from the folder (view on screen or save as text), save the shown records as a table, a CSV with headings and ISO dates, or fixed-width text. Sending to a real printer is not done.
 - [x] Phase 5: mouse (clicks in the table/form/lists/key bar, wheel; xterm SGR on Unix, console events on Windows - test with a real terminal), change structure (menu, MODIFY STRUCTURE), make a new table (chooser), colour schemes saved in ~/.xbrowse (APPDATA\\xbrowse.ini), help updated.
 - [x] Related tables: Ctrl-O (or F10) menu "Show fields from another table": pick the table, the field here and the field there (an index on it is made next to the table, `<table>_<field>_rel.ndx`), then the fields to show; they appear to the right in the table and the form, can be changed, and "Stop showing related tables" removes them. Many-to-one only; the related fields are not in find/sort/filter/print yet.
-- [ ] Next: create an index by name (a menu item in `xbrowse`).
+- [x] Make an index with a name of your own (F7 "Make an index with a name of my own"): pick one or more fields (or type an expression), the direction and the file name; a bad expression makes no file.
 - [ ] Ideas left: one-to-many (the matching records of a child table), related fields in print/export, printer output, undo.
 
 ## Packaging

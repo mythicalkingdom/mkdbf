@@ -17,7 +17,7 @@ Interface
 Uses SysUtils;
 
 Type
-  EScrKeysEnd = Class(Exception);       { a test run: the fed keys are used up and the program wants another }
+  EScrKeysEnd = Class(TObject);       { a test run: the fed keys are used up and the program wants another }
 
   TXScreen = Class
     Rows, Cols: Integer;
@@ -532,7 +532,7 @@ Function TXScreen.KeyRaw(WaitMs: Integer): Integer;
   If (Result = 0) and Not Real and (WaitMs < 0) Then
     Begin
     If StopWhenEmpty Then
-      Raise EScrKeysEnd.Create('keys used up');
+      Raise EScrKeysEnd.Create;
     Result := 27;
     End;
   If Result <> 0 Then

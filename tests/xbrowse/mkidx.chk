@@ -1,0 +1,7 @@
+USE w
+SET INDEX TO w_dept_name
+GO TOP
+? Dept, Name
+GO BOTTOM
+? Dept, Name
+? OrdKey()

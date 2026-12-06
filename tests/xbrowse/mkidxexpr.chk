@@ -1,0 +1,5 @@
+USE w
+SET INDEX TO w_key
+GO TOP
+? Dept, Age, Name
+? OrdKey()

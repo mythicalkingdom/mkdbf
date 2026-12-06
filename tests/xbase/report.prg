@@ -24,7 +24,7 @@ PROCEDURE Main()
    Show()
    ? "== console"
    GO 3
-   REPORT FORM rep3 NEXT 2
+   REPORT FORM rep3 NEXT 2 PLAIN
    ? "end"
 RETURN
 

@@ -1,0 +1,2 @@
+USE w
+? File("w_key.ndx"), File("w_nosuchfield.ndx"), Len(Directory("*.ndx"))

@@ -1,0 +1,29 @@
+ W  in <dir>
+   NAME         DEPT SALARY    AGE HIRED      ACTIVE
+   Asmb21       ADM    8520.60  20 12/24/2008 F
+   Mjjg 6       ADM    3589.48  36 09/13/2011 T
+   Muvj 7       ADM    5629.68  36 09/21/2008 T
+   Aavh20       ADM    5168.84  44 02/21/2011 F
+   Gepq39       ADM    2907.30  44 08/27/2013 F
+   Oupc32       ADM    2147.20  52 05/02/2004 T
+   Aamj38       ADM    4344.72  52 01/01/2007 F
+   Ithz 1       ADM    7316.78  56 07/11/2004 F
+   Ixme 3       ENG    5784.62  20 09/13/2004 T
+   Eeng15       ENG    4012.91  20 01/10/2000 F
+   Qrim 8       ENG    4762.19  36 02/09/2001 T
+   Ojvh10       ENG    4116.04  36 06/28/2007 T
+   Adlv11       ENG    7632.16  36 07/15/2009 F
+   Oywt25       ENG    5235.64  36 09/12/2013 T
+   Cwfz31       ENG    8454.19  44 09/15/2012 T
+   Imwa33       ENG    9032.86  44 05/27/2014 T
+   Cefw35       ENG    7254.19  44 07/30/2013 T
+   Ojun 4       ENG    6747.20  52 05/19/2016 T
+   Imrm40       ENG    9889.14  52 01/17/2006 F
+   Scqb12       HR     9455.58  20 11/02/2013 F
+   Eiqr16       HR     3612.91  20 08/13/2015 F
+ W   Record 1 of 40   in order of W_KEY.NDX   [Table]            Made w_key.ndx
+ F1 Help  F2 Form  F3 Goto  F4 Find  F5 Add  F6 Del  F7 Sort  F9 Filter  ^O Menu
+--
+
+ADM  20 Asmb21      
+RTRIM(DEPT)+STR(AGE,3)
