@@ -10,7 +10,7 @@ Unit XBLex;
 Interface
 
 Type
-  TTokKind = (tkEOL, tkIdent, tkNum, tkStr, tkLogic, tkOp, tkMacro, tkDateLit, tkMacroT);
+  TTokKind = (tkEOL, tkIdent, tkNum, tkStr, tkLogic, tkOp, tkMacro, tkDateLit, tkMacroT, tkStampLit);
 
   TToken = Record
     Kind: TTokKind;
@@ -220,6 +220,15 @@ Function Tokenize(Const Line: AnsiString; Var InBlockComment: Boolean): TTokens;
         i := MacroExtent(Line, Start, Simple);                 { name&macro: one macro expression }
         T.Kind := tkMacroT;
         T.Text := Copy(Line, Start, i - Start);
+        Add(T);
+        Continue;
+        End;
+      If (i - Start = 1) and (UpCase(Line[Start]) = 'T') and (i <= n) and (Line[i] in ['"', '''']) and
+         (PosEx(Line[i], Line, i + 1) > 0) Then
+        Begin                                          { t"2024-03-15 13:45:30" }
+        T.Kind := tkStampLit;
+        T.Text := Copy(Line, i + 1, PosEx(Line[i], Line, i + 1) - i - 1);
+        i := PosEx(Line[i], Line, i + 1) + 1;
         Add(T);
         Continue;
         End;

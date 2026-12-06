@@ -11,7 +11,7 @@ Unit XBVal;
 Interface
 
 Type
-  TXKind = (xkNil, xkChar, xkNum, xkDate, xkLogic, xkArray, xkBlock, xkObject, xkHash);
+  TXKind = (xkNil, xkChar, xkNum, xkDate, xkLogic, xkArray, xkBlock, xkObject, xkHash, xkStamp);
 
   { arrays and code blocks are shared by reference, counted by the interface }
   IXObj = Interface
@@ -77,6 +77,12 @@ Function VNum(N: Double; D: Integer = 0): TXVal;
 Function VNumW(N: Double; W, D: Integer): TXVal;
 Function VInt(N: Int64): TXVal;
 Function VDate(JD: Int64): TXVal;
+Function VStamp(JD: Int64; Ms: Integer): TXVal;      { a date and time: Julian day in N, milliseconds into the day in W }
+Function MsToText(Ms: Integer): AnsiString;          { HH:MM:SS.mmm }
+Function ToStamp(Const V: TXVal): TXVal;             { a date as the stamp at its midnight }
+Function StampShift(Const V: TXVal; Days: Double): TXVal;
+Function StampDiff(Const A, B: TXVal): Double;       { days }
+Function TextToStamp(Const S: AnsiString; Out St: TXVal): Boolean;   { 2024-03-15 13:45:30.25 }
 Function VLogic(B: Boolean): TXVal;
 Function VArray(N: Integer): TXVal;                  { new array of N NIL elements }
 Function VArrayOf(Const A: TXVal): TXArray;          { the array of a value; error when it is not one }
@@ -181,6 +187,7 @@ Function TXHash.Find(Const K: TXVal): Integer;
       Case K.Kind Of
         xkChar: If (CaseMatch and (Keys[i].S = K.S)) or (Not CaseMatch and (UpperCase(Keys[i].S) = UpperCase(K.S))) Then Result := i;
         xkNum, xkDate: If Keys[i].N = K.N Then Result := i;
+        xkStamp: If (Keys[i].N = K.N) and (Keys[i].W = K.W) Then Result := i;
         xkLogic: If Keys[i].B = K.B Then Result := i;
       Else
         If Keys[i].Obj = K.Obj Then Result := i;
@@ -279,6 +286,80 @@ Function VDate(JD: Int64): TXVal;
   Result.N := JD;
   End;
 
+Function VStamp(JD: Int64; Ms: Integer): TXVal;
+  Begin
+  Result := Default(TXVal);
+  Result.Kind := xkStamp;
+  Result.N := JD;
+  Result.W := Ms;
+  End;
+
+Function MsToText(Ms: Integer): AnsiString;
+  Begin
+  Result := Format('%.2d:%.2d:%.2d.%.3d', [Ms div 3600000, (Ms div 60000) mod 60, (Ms div 1000) mod 60, Ms mod 1000]);
+  End;
+
+Function ToStamp(Const V: TXVal): TXVal;
+  Begin
+  If V.Kind = xkDate Then Result := VStamp(Round(V.N), 0) Else Result := V;
+  End;
+
+Function StampShift(Const V: TXVal; Days: Double): TXVal;
+  Var
+    T: Int64;
+
+  Begin
+  T := Round(V.N) * 86400000 + V.W + Round(Days * 86400000);
+  Result := VStamp(T div 86400000, T mod 86400000);
+  If T < 0 Then Result := VStamp(0, 0);
+  End;
+
+Function StampDiff(Const A, B: TXVal): Double;
+  Begin
+  Result := ((Round(A.N) - Round(B.N)) * 86400000.0 + (A.W - B.W)) / 86400000.0;
+  End;
+
+Function TextToStamp(Const S: AnsiString; Out St: TXVal): Boolean;
+  Var
+    Y, M, D, H, Mi, Sc, Ms, k: Integer;
+    T, TimeP, Frac: String;
+
+  Begin
+  Result := False;
+  St := VStamp(0, 0);
+  T := Trim(S);
+  k := Pos(' ', T);
+  TimeP := '';
+  If k > 0 Then
+    Begin
+    TimeP := Trim(Copy(T, k + 1, Length(T)));
+    T := Copy(T, 1, k - 1);
+    End;
+  If (Length(T) <> 10) or (T[5] <> '-') or (T[8] <> '-') Then Exit;
+  Y := StrToIntDef(Copy(T, 1, 4), -1);
+  M := StrToIntDef(Copy(T, 6, 2), -1);
+  D := StrToIntDef(Copy(T, 9, 2), -1);
+  If (Y < 0) or (M < 0) or (D < 0) Then Exit;
+  H := 0; Mi := 0; Sc := 0; Ms := 0;
+  If TimeP <> '' Then
+    Begin
+    H := StrToIntDef(Copy(TimeP, 1, 2), -1);
+    Mi := StrToIntDef(Copy(TimeP, 4, 2), 0);
+    If Length(TimeP) >= 8 Then Sc := StrToIntDef(Copy(TimeP, 7, 2), 0);
+    If Length(TimeP) > 9 Then
+      Begin
+      Frac := Copy(TimeP, 10, 3);
+      While Length(Frac) < 3 Do
+        Frac := Frac + '0';
+      Ms := StrToIntDef(Frac, 0);
+      End;
+    If H < 0 Then Exit;
+    End;
+  If (Y = 0) and (M = 0) and (D = 0) Then k := 0 Else k := CivilToJD(Y, M, D);
+  St := VStamp(k, ((H * 60 + Mi) * 60 + Sc) * 1000 + Ms);
+  Result := True;
+  End;
+
 Function VLogic(B: Boolean): TXVal;
   Begin
   Result := Default(TXVal);
@@ -292,6 +373,7 @@ Function KindChar(Const V: TXVal): Char;
     xkChar: Result := 'C';
     xkNum: Result := 'N';
     xkDate: Result := 'D';
+    xkStamp: Result := 'T';
     xkLogic: Result := 'L';
     xkArray: Result := 'A';
     xkBlock: Result := 'B';
@@ -434,6 +516,7 @@ Function ValToText(Const V: TXVal): AnsiString;
     xkChar: Result := V.S;
     xkNum: Result := NumToText(V.N, V.W, V.D);
     xkDate: Result := DateToText(Round(V.N));
+    xkStamp: Result := DateToText(Round(V.N)) + ' ' + MsToText(V.W);
     xkLogic: If V.B Then Result := '.T.' Else Result := '.F.';
   Else
     Result := 'NIL';

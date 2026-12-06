@@ -719,6 +719,14 @@ Function TParser.ParsePrimary: TXNode;
       N.Lit := VDate(YMDToDate(T.Text));
       Result := N;
       End;
+    tkStampLit:
+      Begin
+      Inc(P);
+      N := NewNode(nkLit);
+      If Not TextToStamp(T.Text, N.Lit) Then
+        XError('syntax error: bad timestamp literal', 1);
+      Result := N;
+      End;
     tkMacro, tkMacroT:
       Begin
       Inc(P);
@@ -960,6 +968,11 @@ Function ValEqual(Const A, B: TXVal; Exact: Boolean): Boolean;
     Result := (A.Kind = xkNil) and (B.Kind = xkNil);
     Exit;
     End;
+  If (A.Kind in [xkDate, xkStamp]) and (B.Kind in [xkDate, xkStamp]) and (A.Kind <> B.Kind) Then
+    Begin
+    Result := ValEqual(ToStamp(A), ToStamp(B), Exact);
+    Exit;
+    End;
   If A.Kind <> B.Kind Then
     XError('operator/operand type mismatch for =', 1072);
   Case A.Kind Of
@@ -978,6 +991,7 @@ Function ValEqual(Const A, B: TXVal; Exact: Boolean): Boolean;
         End;
       End;
     xkNum, xkDate: Result := A.N = B.N;
+    xkStamp: Result := (A.N = B.N) and (A.W = B.W);
     xkLogic: Result := A.B = B.B;
     xkArray, xkBlock, xkObject, xkHash: Result := A.Obj = B.Obj;
   Else
@@ -990,6 +1004,11 @@ Function ValCompare(Const A, B: TXVal): Integer;
     n: Integer;
 
   Begin
+  If (A.Kind in [xkDate, xkStamp]) and (B.Kind in [xkDate, xkStamp]) and (A.Kind <> B.Kind) Then
+    Begin
+    If A.N < B.N Then Result := -1 Else If A.N > B.N Then Result := 1 Else Result := 0;     { a date against a stamp: the days only }
+    Exit;
+    End;
   If A.Kind <> B.Kind Then
     XError('operator/operand type mismatch', 1072);
   Result := 0;
@@ -1005,6 +1024,9 @@ Function ValCompare(Const A, B: TXVal): Integer;
       End;
     xkNum, xkDate:
       If A.N < B.N Then Result := -1 Else If A.N > B.N Then Result := 1;
+    xkStamp:
+      If A.N < B.N Then Result := -1 Else If A.N > B.N Then Result := 1
+      Else If A.W < B.W Then Result := -1 Else If A.W > B.W Then Result := 1;
     xkLogic:
       Result := Ord(A.B) - Ord(B.B);
   End;
@@ -1044,7 +1066,13 @@ Function EvalBin(Const Op: String; Const A, B: TXVal; Ctx: TXContext): TXVal;
           If (A.Kind = xkNum) and (B.Kind = xkDate) Then
             Result := VDate(Round(A.N + B.N))
           Else
-            XError('operator/operand type mismatch for +', 1081);
+            If (A.Kind = xkStamp) and (B.Kind = xkNum) Then
+              Result := StampShift(A, B.N)
+            Else
+              If (A.Kind = xkNum) and (B.Kind = xkStamp) Then
+                Result := StampShift(B, A.N)
+              Else
+                XError('operator/operand type mismatch for +', 1081);
     Exit;
     End;
   If Op = '-' Then
@@ -1061,7 +1089,16 @@ Function EvalBin(Const Op: String; Const A, B: TXVal; Ctx: TXContext): TXVal;
           If (A.Kind = xkDate) and (B.Kind = xkDate) Then
             Result := VNum(A.N - B.N, 0)
           Else
-            XError('operator/operand type mismatch for -', 1082);
+            If (A.Kind = xkStamp) and (B.Kind = xkNum) Then
+              Result := StampShift(A, -B.N)
+            Else
+              If (A.Kind in [xkDate, xkStamp]) and (B.Kind in [xkDate, xkStamp]) Then
+                Begin
+                d := StampDiff(ToStamp(A), ToStamp(B));
+                If Frac(d) = 0 Then Result := VNum(d, 0) Else Result := VNum(d, 6);
+                End
+              Else
+                XError('operator/operand type mismatch for -', 1082);
     Exit;
     End;
   If (Op = '*') or (Op = '/') or (Op = '%') or (Op = '^') Then

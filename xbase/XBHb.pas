@@ -148,6 +148,8 @@ Procedure Utf8Split(Const S: AnsiString; L: TStringList);
 
 { ---------------- JSON ---------------- }
 
+Function StampText(Const V: TXVal): AnsiString; Forward;
+
 Function JsonStr(Const S: AnsiString): AnsiString;
   Var
     i: Integer;
@@ -188,6 +190,7 @@ Function JsonEnc(Const V: TXVal; Human: Boolean; Level: Integer): AnsiString;
     xkNum: Result := Trim(ValToText(V));
     xkChar: Result := JsonStr(V.S);
     xkDate: Result := JsonStr(DateToYMD(Round(V.N)));
+    xkStamp: Result := JsonStr(StampText(V));
     xkArray:
       Begin
       If Length(VArrayOf(V).Items) = 0 Then
@@ -820,6 +823,20 @@ Function SetCall(Var A: Array of TXVal): TXVal;
 
 { ---------------- arrays and text ---------------- }
 
+{ the time as t\"...\" shows it: seconds and milliseconds only when they are there }
+Function TrimMs(Ms: Integer): AnsiString;
+  Begin
+  Result := MsToText(Ms);
+  If Ms mod 1000 = 0 Then
+    Begin
+    Result := Copy(Result, 1, 8);
+    If (Ms div 1000) mod 60 = 0 Then Result := Copy(Result, 1, 5);
+    End
+  Else
+    While Result[Length(Result)] = '0' Do
+      Delete(Result, Length(Result), 1);
+  End;
+
 Function ExpText(Const V: TXVal): AnsiString;
   Var
     i: Integer;
@@ -853,6 +870,12 @@ Function ExpText(Const V: TXVal): AnsiString;
         Result := Result + ExpText(H.Keys[i]) + '=>' + ExpText(H.Vals[i]);
         End;
       Result := Result + '}';
+      End;
+    xkStamp:
+      Begin
+      Result := 't"' + Copy(DateToYMD(Round(V.N)), 1, 4) + '-' + Copy(DateToYMD(Round(V.N)), 5, 2) + '-' + Copy(DateToYMD(Round(V.N)), 7, 2);
+      If V.W <> 0 Then Result := Result + ' ' + TrimMs(V.W);
+      Result := Result + '"';
       End;
     xkBlock: Result := '{||...}';
   Else
@@ -932,6 +955,96 @@ Function MLPosOf(Const S: AnsiString; Width, N: Integer): Integer;
     End;
   End;
 
+
+{ ---------------- timestamps ---------------- }
+
+Function StampText(Const V: TXVal): AnsiString;                 { YYYYMMDDHHMMSSFFF }
+  Begin
+  Result := DateToYMD(Round(V.N));
+  If Round(V.N) <= 0 Then Result := '00000000';
+  Result := Result + Format('%.2d%.2d%.2d%.3d', [V.W div 3600000, (V.W div 60000) mod 60, (V.W div 1000) mod 60, V.W mod 1000]);
+  End;
+
+Function StampFmt(Const V: TXVal; DFmt, TFmt: String): AnsiString;
+  Var
+    Y, M, D, i: Integer;
+    F, Res, T: String;
+
+  Begin
+  If DFmt = #1 Then
+    Result := DateToText(Round(V.N))
+  Else
+    Begin
+    JDToCivil(Round(V.N), Y, M, D);
+    F := LowerCase(DFmt);
+    Res := '';
+    i := 1;
+    While i <= Length(F) Do
+      Begin
+      If Copy(F, i, 4) = 'yyyy' Then Begin Res := Res + Format('%.4d', [Y]); Inc(i, 4); End
+      Else If Copy(F, i, 2) = 'yy' Then Begin Res := Res + Format('%.2d', [Y mod 100]); Inc(i, 2); End
+      Else If Copy(F, i, 2) = 'mm' Then Begin Res := Res + Format('%.2d', [M]); Inc(i, 2); End
+      Else If Copy(F, i, 2) = 'dd' Then Begin Res := Res + Format('%.2d', [D]); Inc(i, 2); End
+      Else Begin Res := Res + F[i]; Inc(i); End;
+      End;
+    Result := Res;
+    If Round(V.N) <= 0 Then Result := StringOfChar(' ', Length(Res));
+    End;
+  If TFmt = #1 Then
+    T := MsToText(V.W)
+  Else
+    If TFmt = '' Then
+      T := ''
+    Else
+    Begin
+    F := LowerCase(TFmt);
+    T := '';
+    i := 1;
+    While i <= Length(F) Do
+      Begin
+      If Copy(F, i, 2) = 'hh' Then Begin T := T + Format('%.2d', [V.W div 3600000]); Inc(i, 2); End
+      Else If Copy(F, i, 2) = 'mm' Then Begin T := T + Format('%.2d', [(V.W div 60000) mod 60]); Inc(i, 2); End
+      Else If Copy(F, i, 2) = 'ss' Then Begin T := T + Format('%.2d', [(V.W div 1000) mod 60]); Inc(i, 2); End
+      Else If Copy(F, i, 3) = 'fff' Then Begin T := T + Format('%.3d', [V.W mod 1000]); Inc(i, 3); End
+      Else Begin T := T + F[i]; Inc(i); End;
+      End;
+    End;
+  If T <> '' Then
+    Result := Result + ' ' + T;
+  End;
+
+{ the time of day in text: hh[:mm[:ss[.fff]]] }
+Function TimePart(Const T: String; Out Ms: Integer): Boolean;
+  Var
+    H, Mi, Sc, k: Integer;
+    Fr, Rest: String;
+
+  Begin
+  Result := False;
+  Ms := 0;
+  Rest := Trim(T);
+  If Rest = '' Then Exit;
+  H := StrToIntDef(Copy(Rest, 1, 2), -1);
+  If H < 0 Then Exit;
+  Mi := 0;
+  Sc := 0;
+  If Length(Rest) >= 5 Then Mi := StrToIntDef(Copy(Rest, 4, 2), 0);
+  If Length(Rest) >= 8 Then Sc := StrToIntDef(Copy(Rest, 7, 2), 0);
+  If Length(Rest) > 9 Then
+    Begin
+    Fr := Copy(Rest, 10, 3);
+    While Length(Fr) < 3 Do
+      Fr := Fr + '0';
+    k := StrToIntDef(Fr, 0);
+  End Else k := 0;
+  Ms := ((H * 60 + Mi) * 60 + Sc) * 1000 + k;
+  Result := True;
+  End;
+
+Var
+  PRowV, PColV: Integer;
+  BlinkV: Boolean = True;
+
 Function IsEmptyOrFalse(Const V: TXVal): Boolean;
   Begin
   Result := (V.Kind <> xkLogic) or Not V.B;
@@ -940,6 +1053,8 @@ Function IsEmptyOrFalse(Const V: TXVal): Boolean;
 Function HbCall(Ctx: TXContext; Const Nm: String; Var A: Array of TXVal; Out R: TXVal): Boolean;
   Var
     H, H2: TXHash;
+    Y_, M_, D_, H_, Mi_, Sc_, Ms_: Word;
+    Args_: Array[0..6] of Integer;
     i, j, k, n, St, En: Integer;
     S, T: AnsiString;
     V: TXVal;
@@ -1196,6 +1311,117 @@ Function HbCall(Ctx: TXContext; Const Nm: String; Var A: Array of TXVal; Out R: 
     End
   Else If Nm = 'ISCOLOR' Then R := VLogic(False)
   Else If Nm = 'ISPRINTER' Then R := VLogic(False)
+  Else If Nm = 'HB_DATETIME' Then
+    Begin
+    If Length(A) = 0 Then
+      Begin
+      DecodeDate(Now, Y_, M_, D_);
+      DecodeTime(Now, H_, Mi_, Sc_, Ms_);
+      R := VStamp(CivilToJD(Y_, M_, D_), ((H_ * 60 + Mi_) * 60 + Sc_) * 1000 + Ms_);
+      End
+    Else
+      Begin
+      For i := 0 to 6 Do
+        Args_[i] := 0;
+      For i := 0 to High(A) Do
+        If (i <= 6) and IsN(A, i) Then Args_[i] := Round(A[i].N);
+      If (Args_[3] < 0) or (Args_[3] > 23) or (Args_[4] < 0) or (Args_[4] > 59) or (Args_[5] < 0) or (Args_[5] > 59) or
+         (Args_[6] < 0) or (Args_[6] > 999) Then
+        Begin Args_[3] := 0; Args_[4] := 0; Args_[5] := 0; Args_[6] := 0; End;
+      R := VStamp(CivilToJD(Args_[0], Args_[1], Args_[2]), ((Args_[3] * 60 + Args_[4]) * 60 + Args_[5]) * 1000 + Args_[6]);
+      End;
+    End
+  Else If Nm = 'HB_TTOS' Then
+    Begin
+    If (Length(A) < 1) or (A[0].Kind <> xkStamp) Then ArgErr(Nm);
+    R := VChar(StampText(A[0]));
+    End
+  Else If Nm = 'HB_STOT' Then
+    Begin
+    If Not IsC(A, 0) Then ArgErr(Nm);
+    S := A[0].S;
+    k := 0;
+    If Length(S) >= 8 Then k := Round(YMDToDate(Copy(S, 1, 8)));
+    St := 0;
+    If Length(S) >= 10 Then St := StrToIntDef(Copy(S, 9, 2), 0) * 3600000;
+    If Length(S) >= 12 Then St := St + StrToIntDef(Copy(S, 11, 2), 0) * 60000;
+    If Length(S) >= 14 Then St := St + StrToIntDef(Copy(S, 13, 2), 0) * 1000;
+    If Length(S) >= 15 Then
+      Begin
+      T := Copy(S, 15, 3);
+      While Length(T) < 3 Do
+        T := T + '0';
+      St := St + StrToIntDef(T, 0);
+      End;
+    R := VStamp(k, St);
+    End
+  Else If Nm = 'HB_TTOC' Then
+    Begin
+    If (Length(A) < 1) or (A[0].Kind <> xkStamp) Then ArgErr(Nm);
+    S := #1;                                          { not given: the default }
+    T := #1;
+    If IsC(A, 1) Then S := A[1].S;
+    If IsC(A, 2) Then T := A[2].S;
+    R := VChar(StampFmt(A[0], S, T));
+    End
+  Else If Nm = 'HB_CTOT' Then
+    Begin
+    If Not IsC(A, 0) Then ArgErr(Nm);
+    S := Trim(A[0].S);
+    k := Pos(' ', S);
+    St := 0;
+    If k > 0 Then
+      Begin
+      T := Copy(S, k + 1, Length(S));
+      S := Copy(S, 1, k - 1);
+      If Not TimePart(T, St) Then St := 0;
+      End;
+    R := VStamp(TextToDate(S), St);
+    End
+  Else If Nm = 'HB_DTOT' Then
+    Begin
+    If (Length(A) < 1) or (A[0].Kind <> xkDate) Then ArgErr(Nm);
+    St := 0;
+    If IsN(A, 1) Then St := Round(A[1].N * 1000);
+    R := VStamp(Round(A[0].N), St);
+    End
+  Else If Nm = 'HB_TTOD' Then
+    Begin
+    If (Length(A) < 1) or (A[0].Kind <> xkStamp) Then ArgErr(Nm);
+    R := VDate(Round(A[0].N));
+    End
+  Else If Nm = 'HB_TTON' Then
+    Begin
+    If (Length(A) < 1) or (A[0].Kind <> xkStamp) Then ArgErr(Nm);
+    R := VNum(A[0].N + A[0].W / 86400000.0, XSet.Decimals);
+    End
+  Else If Nm = 'HB_NTOT' Then
+    Begin
+    If Not IsN(A, 0) Then ArgErr(Nm);
+    R := VStamp(Trunc(A[0].N), Round(Frac(A[0].N) * 86400000));
+    End
+  Else If (Nm = 'HB_HOUR') or (Nm = 'HB_MINUTE') or (Nm = 'HB_SEC') Then
+    Begin
+    If (Length(A) < 1) or (A[0].Kind <> xkStamp) Then ArgErr(Nm);
+    If Nm = 'HB_HOUR' Then R := VNumW(A[0].W div 3600000, 3, 0)
+    Else If Nm = 'HB_MINUTE' Then R := VNumW((A[0].W div 60000) mod 60, 3, 0)
+    Else R := VNumW(((A[0].W div 1000) mod 60) + (A[0].W mod 1000) / 1000.0, 7, 3);
+    End
+  Else If Nm = 'HB_ISDATETIME' Then R := VLogic((Length(A) > 0) and (A[0].Kind in [xkDate, xkStamp]))
+  Else If Nm = 'SETPRC' Then
+    Begin
+    If Not (IsN(A, 0) and IsN(A, 1)) Then ArgErr(Nm);
+    PRowV := Round(A[0].N);
+    PColV := Round(A[1].N);
+    End
+  Else If Nm = 'PROW' Then R := VInt(PRowV)
+  Else If Nm = 'PCOL' Then R := VInt(PColV)
+  Else If Nm = 'SETBLINK' Then
+    Begin
+    R := VLogic(BlinkV);
+    If (Length(A) > 0) and (A[0].Kind = xkLogic) Then BlinkV := A[0].B;
+    End
+  Else If Nm = 'SETMODE' Then R := VLogic(False)
   Else If Nm = 'SETCANCEL' Then
     Begin
     If Not SetInit Then InitSets;

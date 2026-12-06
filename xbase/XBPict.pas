@@ -389,6 +389,8 @@ Function Transform(Const V: TXVal; Const Pic: AnsiString): AnsiString;
       Result := TransformChar(V.S, F, Tpl);
     xkNum:
       Result := TransformNum(V.N, V.D, V.W, F, Tpl);
+    xkStamp:
+      Result := ValToText(V);
     xkDate:
       Begin
       If F.E Then

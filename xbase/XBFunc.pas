@@ -38,7 +38,7 @@ Function NeedN(Const Nm: String; Var A: Array of TXVal; i: Integer): Double;
 
 Function NeedD(Const Nm: String; Var A: Array of TXVal; i: Integer): Int64;
   Begin
-  If (i > High(A)) or (A[i].Kind <> xkDate) Then
+  If (i > High(A)) or Not (A[i].Kind in [xkDate, xkStamp]) Then
     ArgErr(Nm);
   Result := Round(A[i].N);
   End;
@@ -88,6 +88,7 @@ Function IsEmptyVal(Const V: TXVal): Boolean;
       End;
     xkNum: Result := V.N = 0;
     xkDate: Result := V.N <= 0;
+    xkStamp: Result := (V.N <= 0) and (V.W = 0);
     xkLogic: Result := Not V.B;
     xkArray: Result := Length(VArrayOf(V).Items) = 0;
     xkHash: Result := Length(VHashOf(V).Keys) = 0;
