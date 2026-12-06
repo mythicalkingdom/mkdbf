@@ -1,0 +1,6 @@
+USE w
+? RecCount()
+GO BOTTOM
+? RTRIM(NAME), RTRIM(DEPT)
+COUNT FOR RTRIM(DEPT) == "ENG" TO n
+? n

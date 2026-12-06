@@ -124,7 +124,8 @@ Roughly in the order we mean to do them.
 - [x] Phase 5: mouse (clicks in the table/form/lists/key bar, wheel; xterm SGR on Unix, console events on Windows - test with a real terminal), change structure (menu, MODIFY STRUCTURE), make a new table (chooser), colour schemes saved in ~/.xbrowse (APPDATA\\xbrowse.ini), help updated.
 - [x] Related tables: Ctrl-O (or F10) menu "Show fields from another table": pick the table, the field here and the field there (an index on it is made next to the table, `<table>_<field>_rel.ndx`), then the fields to show; they appear to the right in the table and the form, can be changed, and "Stop showing related tables" removes them. Many-to-one only; the related fields are not in find/sort/filter/print yet.
 - [x] Make an index with a name of your own (F7 "Make an index with a name of my own"): pick one or more fields (or type an expression), the direction and the file name; a bad expression makes no file.
-- [ ] Ideas left: one-to-many (the matching records of a child table), related fields in print/export, printer output, undo.
+- [x] One-to-many (menu "Show the records of another table that point at this one"): pick the table, the field there that holds the key and the field here it points at; the table opens showing only the matching records (a filter, title `of DEPT.CODE = ADM (Esc: back)`), new records get the key filled in, Esc comes back to the record you left. Drill-downs nest. Tests `drill`, `drillback`, `drilladd`. Not a split pane: one table at a time.
+- [ ] Ideas left: related fields in find/sort/filter/print/export, a split pane showing the child records under the parent, printer output, undo.
 
 ## Packaging
 - [x] `.deb` (`tools/mkdeb.sh`) and Windows installer (`installer/mkdbf.iss`, `tools/mkinstaller.sh`, `installer/build-installer.bat`).

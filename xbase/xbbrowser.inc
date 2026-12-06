@@ -239,6 +239,11 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
     TableName: String;
     S: TXScreen;
     Done, Reload, DesignFirst: Boolean;
+    { one-to-many: the table open now shows only the records that point at a record of the table before it }
+    CurPath, DetFilter, DetFK, DetLit, DetTitle: String;
+    PendRec: LongInt;
+    StPath, StFilter, StFK, StLit, StTitle: Array of String;
+    StRec: Array of LongInt;
 
   Function Fit(Const T: String; W: Integer): String;
     Begin
@@ -442,7 +447,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Else
         T := ' ' + TableName + '   no records';
       If A.Ord > 0 Then T := T + '   in order of ' + A.Orders[A.Ord - 1].Name;
-      If A.FilterText <> '' Then T := T + '   filter: ' + Copy(A.FilterText, 1, 30);
+      If DetTitle <> '' Then T := T + '   of ' + DetTitle + ' (Esc: back)'
+      Else If A.FilterText <> '' Then T := T + '   filter: ' + Copy(A.FilterText, 1, 30);
       If FormMode Then T := T + '   [Form]' Else T := T + '   [Table]';
       If Msg <> '' Then
         Begin
@@ -766,6 +772,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Begin
       Try
         ExecLine('APPEND BLANK');
+        If DetFK <> '' Then
+          ExecLine('REPLACE ' + DetFK + ' WITH ' + DetLit);          { it belongs to the record we came from }
         ShowRecord(A.RecNo);
         ColIdx := 0;
         FormTop := 0;
@@ -1569,12 +1577,175 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         L.Add('Ctrl-O / F10    the menu, also: fields from a related table (shown to the right,');
         L.Add('                and changeable), change the fields of the table, colours');
         L.Add('F6              mark the record deleted / bring it back');
+        L.Add('Ctrl-O          menu "records of another table that point at this one": a table of those');
+        L.Add('                records only; new ones get the key; Esc comes back to this record');
         L.Add('Ctrl-O or F10   the menu (F10 is taken by some terminals)');
         L.Add('Esc             stop changing, or go back to the table list');
         PickList(S, 'Help - press Esc', L, 0);
       Finally
         L.Free;
       End;
+      End;
+
+    { ---- one-to-many: the records of another table that point at this one ---- }
+    Procedure ClearDrill;
+      Begin
+      SetLength(StPath, 0);
+      SetLength(StRec, 0);
+      SetLength(StFilter, 0);
+      SetLength(StFK, 0);
+      SetLength(StLit, 0);
+      SetLength(StTitle, 0);
+      DetFilter := '';
+      DetFK := '';
+      DetLit := '';
+      DetTitle := '';
+      PendRec := 0;
+      End;
+
+    Procedure GoBack;
+      Var
+        k: Integer;
+
+      Begin
+      Leave := True;
+      k := Length(StPath) - 1;
+      If k < 0 Then Exit;
+      CurPath := StPath[k];                          { back to the table above, on the record we left }
+      PendRec := StRec[k];
+      DetFilter := StFilter[k];
+      DetFK := StFK[k];
+      DetLit := StLit[k];
+      DetTitle := StTitle[k];
+      SetLength(StPath, k);
+      SetLength(StRec, k);
+      SetLength(StFilter, k);
+      SetLength(StFK, k);
+      SetLength(StLit, k);
+      SetLength(StTitle, k);
+      Reload := True;
+      End;
+
+    { a value as text that can go into an expression }
+    Function LiteralOf(Const V: TXVal): String;
+      Begin
+      Case V.Kind Of
+        xkChar:
+          If Pos('"', RTrimS(V.S)) = 0 Then Result := '"' + RTrimS(V.S) + '"' Else Result := Chr(39) + RTrimS(V.S) + Chr(39);
+        xkNum: Result := Trim(ValToText(V));
+        xkDate: Result := 'STOD("' + DateToYMD(Round(V.N)) + '")';
+        xkLogic: If V.B Then Result := '.T.' Else Result := '.F.';
+      Else
+        Result := 'NIL';
+      End;
+      End;
+
+    Procedure DrillDown;
+      Var
+        Files, L: TStringList;
+        SR: TSearchRec;
+        Sel, PK, CK, j, n, k: Integer;
+        Child, ChildName, FKName: String;
+        C: TArea;
+        V: TXVal;
+        Lit: String;
+        FKType: Char;
+
+      Begin
+      If CurRec = 0 Then Exit;
+      n := A.Num;
+      Files := TStringList.Create;
+      Try
+        If FindFirst(IncludeTrailingPathDelimiter(Dir) + '*.dbf', faAnyFile, SR) = 0 Then
+          Repeat
+            Files.Add(SR.Name);
+          Until FindNext(SR) <> 0;
+        FindClose(SR);
+        Files.Sort;
+        Sel := PickList(S, 'Show the records of which table that point at this one?', Files, 0);
+        If Sel < 0 Then Exit;
+        Child := IncludeTrailingPathDelimiter(Dir) + Files[Sel];
+      Finally
+        Files.Free;
+      End;
+      ChildName := UpperCase(ChangeFileExt(ExtractFileName(Child), ''));
+      Try
+        ExecLine('SELECT 0');
+        ExecLine('USE "' + Child + '" ALIAS DRILLTMP');
+        C := Cur;
+      Except
+        On E: Exception Do
+          Begin
+          Notice(S, E.Message, True);
+          ExecLine('SELECT ' + IntToStr(n));
+          A := Cur;
+          Exit;
+          End;
+      End;
+      CK := -1;
+      FKName := '';
+      FKType := ' ';
+      L := TStringList.Create;
+      Try
+        For j := 1 to C.FieldCount Do
+          L.Add(UpperCase(C.FieldNameOf(j)));
+        CK := PickList(S, 'Which field of ' + ChildName + ' holds the key?', L, 0);
+        If CK >= 0 Then
+          Begin
+          Inc(CK);
+          FKName := UpperCase(C.FieldNameOf(CK));
+          FKType := C.FieldType(CK);
+          End;
+      Finally
+        L.Free;
+      End;
+      ExecLine('SELECT ' + IntToStr(C.Num));
+      ExecLine('USE');
+      ExecLine('SELECT ' + IntToStr(n));
+      A := Cur;
+      If CK < 0 Then Exit;
+      L := TStringList.Create;
+      Try
+        For j := 1 to NOwn Do
+          L.Add(UpperCase(A.FieldNameOf(j)));
+        PK := PickList(S, 'It points at which field of ' + TableName + '?', L, ColIdx);
+      Finally
+        L.Free;
+      End;
+      If PK < 0 Then Exit;
+      Inc(PK);
+      If A.FieldType(PK) <> FKType Then
+        Begin
+        Notice(S, 'The two fields are not the same kind of data', True);
+        Exit;
+        End;
+      A.GoRec(CurRec);
+      V := EvalText(UpperCase(A.FieldNameOf(PK)), Self);
+      Lit := LiteralOf(V);
+      k := Length(StPath);
+      SetLength(StPath, k + 1);
+      SetLength(StRec, k + 1);
+      SetLength(StFilter, k + 1);
+      SetLength(StFK, k + 1);
+      SetLength(StLit, k + 1);
+      SetLength(StTitle, k + 1);
+      StPath[k] := Path;
+      StRec[k] := CurRec;
+      StFilter[k] := DetFilter;
+      StFK[k] := DetFK;
+      StLit[k] := DetLit;
+      StTitle[k] := DetTitle;
+      If V.Kind = xkChar Then
+        DetFilter := 'RTRIM(' + FKName + ') == ' + Lit
+      Else
+        DetFilter := FKName + ' == ' + Lit;
+      DetFK := FKName;
+      DetLit := Lit;
+      DetTitle := TableName + '.' + UpperCase(A.FieldNameOf(PK)) + ' = ' + Trim(ValToText(V));
+      CurPath := Child;
+      PendRec := 0;
+      Reload := True;
+      Leave := True;
       End;
 
     { ---- fields from related tables ---- }
@@ -1809,6 +1980,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         L.Add('Delete / bring back this record');
         L.Add('Show fields from another table (a relation)');
         L.Add('Stop showing related tables');
+        L.Add('Show the records of another table that point at this one');
         L.Add('Change the structure of the table (fields)');
         L.Add('Settings (colours)');
         L.Add('Choose another table');
@@ -1832,10 +2004,11 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         11: ToggleDelete;
         12: Relate;
         13: Unrelate;
-        14: DesignTable(True);
-        15: SettingsMenu;
-        16: Leave := True;
-        17: Begin Leave := True; Done := True; End;
+        14: DrillDown;
+        15: DesignTable(True);
+        16: SettingsMenu;
+        17: Begin Leave := True; ClearDrill; End;
+        18: Begin Leave := True; Done := True; ClearDrill; End;
       End;
       End;
 
@@ -2032,6 +2205,25 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
     Leave := False;
     Msg := '';
     FirstRecord;
+    If DetFilter <> '' Then
+      Begin
+      Try
+        ExecLine('SET FILTER TO ' + DetFilter);
+      Except
+        On E: Exception Do
+          Notice(S, E.Message, True);
+      End;
+      FirstRecord;
+      End;
+    If PendRec > 0 Then
+      Begin
+      If PendRec <= A.RecCount Then
+        Begin
+        A.GoRec(PendRec);
+        ShowRecord(PendRec);
+        End;
+      PendRec := 0;
+      End;
     If DesignFirst Then
       Begin
       DesignFirst := False;
@@ -2044,7 +2236,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Key := MouseKey(S.Key(-1));
       Case Key Of
         0: ;
-        KEsc: Leave := True;
+        KEsc: GoBack;
         KF1: Help;
         KF2: FormMode := Not FormMode;
         KF3: GoToRecord;
@@ -2091,17 +2283,31 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
   DesignFirst := False;
   Try
     If (Start <> '') and FileExists(Start) Then
+      CurPath := ExpandFileName(Start);
+    If (Start <> '') and FileExists(Start) Then
       Repeat
         Reload := False;
-        Browse(ExpandFileName(Start));
+        Browse(CurPath);
       Until Not Reload;
     While Not Done Do
       Begin
       If Not ChooseTable(Path) Then
         Break;
+      CurPath := Path;
+      SetLength(StPath, 0);
+      SetLength(StRec, 0);
+      SetLength(StFilter, 0);
+      SetLength(StFK, 0);
+      SetLength(StLit, 0);
+      SetLength(StTitle, 0);
+      DetFilter := '';
+      DetFK := '';
+      DetLit := '';
+      DetTitle := '';
+      PendRec := 0;
       Repeat
         Reload := False;
-        Browse(Path);
+        Browse(CurPath);
       Until Not Reload;
       End;
   Except
