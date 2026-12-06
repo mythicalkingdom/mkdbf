@@ -31,6 +31,7 @@ Type
     Constructor Create;
     Destructor Destroy; Override;
     Procedure Add(IsCmd, Full: Boolean; Const Pat, Res: String);
+    Procedure Remove(IsCmd: Boolean; Const Pat: String);          { #uncommand, #untranslate }
     Function Count: Integer;
     Function Apply(Const Line: String): String;
     End;
@@ -75,6 +76,7 @@ Type
 
   TRule = Class
     IsCmd, Full: Boolean;
+    Src: String;                       { the pattern as it was written, squeezed }
     Pat, Res: TList;
     Constructor Create;
     Destructor Destroy; Override;
@@ -817,6 +819,33 @@ Function TRuleSet.Count: Integer;
   Result := Rules.Count;
   End;
 
+Function Squeeze(Const S: String): String;
+  Var
+    T: TToks;
+    Cm, i: Integer;
+
+  Begin
+  Lex(S, T, Cm);
+  Result := '';
+  For i := 0 to High(T) Do
+    Result := Result + ' ' + T[i].Up;
+  End;
+
+Procedure TRuleSet.Remove(IsCmd: Boolean; Const Pat: String);
+  Var
+    i: Integer;
+    K: String;
+
+  Begin
+  K := Squeeze(Pat);
+  For i := Rules.Count - 1 downto 0 Do
+    If (TRule(Rules[i]).IsCmd = IsCmd) and (TRule(Rules[i]).Src = K) Then
+      Begin
+      TRule(Rules[i]).Free;
+      Rules.Delete(i);
+      End;
+  End;
+
 Procedure TRuleSet.Add(IsCmd, Full: Boolean; Const Pat, Res: String);
   Var
     R: TRule;
@@ -825,6 +854,7 @@ Procedure TRuleSet.Add(IsCmd, Full: Boolean; Const Pat, Res: String);
   R := TRule.Create;
   R.IsCmd := IsCmd;
   R.Full := Full;
+  R.Src := Squeeze(Pat);
   ParsePat(Pat, R.Pat);
   ParseRes(Res, R.Res);
   If R.Pat.Count = 0 Then

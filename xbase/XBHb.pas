@@ -818,6 +818,125 @@ Function SetCall(Var A: Array of TXVal): TXVal;
   End;
   End;
 
+{ ---------------- arrays and text ---------------- }
+
+Function ExpText(Const V: TXVal): AnsiString;
+  Var
+    i: Integer;
+    H: TXHash;
+
+  Begin
+  Case V.Kind Of
+    xkNil: Result := 'NIL';
+    xkChar: Result := '"' + V.S + '"';
+    xkNum: Result := Trim(ValToText(V));
+    xkLogic: If V.B Then Result := '.T.' Else Result := '.F.';
+    xkDate: If V.N <= 0 Then Result := '0d00000000' Else Result := '0d' + DateToYMD(Round(V.N));
+    xkArray:
+      Begin
+      Result := '{';
+      For i := 0 to High(VArrayOf(V).Items) Do
+        Begin
+        If i > 0 Then Result := Result + ', ';
+        Result := Result + ExpText(VArrayOf(V).Items[i]);
+        End;
+      Result := Result + '}';
+      End;
+    xkHash:
+      Begin
+      H := VHashOf(V);
+      Result := '{';
+      If Length(H.Keys) = 0 Then Result := Result + '=>';
+      For i := 0 to High(H.Keys) Do
+        Begin
+        If i > 0 Then Result := Result + ', ';
+        Result := Result + ExpText(H.Keys[i]) + '=>' + ExpText(H.Vals[i]);
+        End;
+      Result := Result + '}';
+      End;
+    xkBlock: Result := '{||...}';
+  Else
+    Result := 'NIL';
+  End;
+  End;
+
+{ MEMOTRAN: hard returns become Hard, soft ones Soft }
+Function MemoTran(Const S, Hard, Soft: AnsiString): AnsiString;
+  Var
+    i: Integer;
+
+  Begin
+  Result := '';
+  i := 1;
+  While i <= Length(S) Do
+    Begin
+    If (S[i] = #13) and (i < Length(S)) and (S[i + 1] = #10) Then
+      Begin
+      Result := Result + Hard;
+      Inc(i, 2);
+      End
+    Else
+      If (S[i] = #141) and (i < Length(S)) and (S[i + 1] = #10) Then
+        Begin
+        Result := Result + Soft;
+        Inc(i, 2);
+        End
+      Else
+        Begin
+        Result := Result + S[i];
+        Inc(i);
+        End;
+    End;
+  End;
+
+{ where line N of S begins when it is cut into lines Width wide at spaces; 0 when there are not that many }
+Function MLPosOf(Const S: AnsiString; Width, N: Integer): Integer;
+  Var
+    Start, i, Last, Line: Integer;
+
+  Begin
+  Result := 0;
+  If (Width < 1) or (N < 1) Then Exit;
+  Start := 1;
+  Line := 1;
+  While Start <= Length(S) Do
+    Begin
+    If Line = N Then
+      Begin
+      Result := Start;
+      Exit;
+      End;
+    i := Start;
+    Last := 0;
+    While (i <= Length(S)) and (i - Start < Width) and Not (S[i] in [#13, #10]) Do
+      Begin
+      If S[i] = ' ' Then Last := i;
+      Inc(i);
+      End;
+    If (i <= Length(S)) and (S[i] in [#13, #10]) Then
+      Begin
+      If (S[i] = #13) and (i < Length(S)) and (S[i + 1] = #10) Then Inc(i);
+      Start := i + 1;
+      End
+    Else
+      If i > Length(S) Then
+        Start := Length(S) + 1
+      Else
+        Begin
+        If (S[i] = ' ') Then
+          Start := i + 1
+        Else
+          If Last > 0 Then Start := Last + 1 Else Start := i;
+        End;
+    Inc(Line);
+    End;
+  End;
+
+Function IsEmptyOrFalse(Const V: TXVal): Boolean;
+  Begin
+  Result := (V.Kind <> xkLogic) or Not V.B;
+  End;
+
 Function HbCall(Ctx: TXContext; Const Nm: String; Var A: Array of TXVal; Out R: TXVal): Boolean;
   Var
     H, H2: TXHash;
@@ -965,6 +1084,124 @@ Function HbCall(Ctx: TXContext; Const Nm: String; Var A: Array of TXVal; Out R: 
   Else If (Nm = 'HB_REGEX') or (Nm = 'HB_REGEXATX') or (Nm = 'HB_REGEXALL') or (Nm = 'HB_REGEXSPLIT') or
           (Nm = 'HB_REGEXMATCH') or (Nm = 'HB_REGEXLIKE') or (Nm = 'HB_REGEXHAS') Then
     RegexCall(Nm, A, R)
+  Else If (Nm = 'HB_ASCAN') or (Nm = 'HB_RASCAN') Then
+    Begin
+    If (Length(A) < 2) or (A[0].Kind <> xkArray) Then ArgErr(Nm);
+    n := Length(VArrayOf(A[0]).Items);
+    St := 1;
+    If IsN(A, 2) Then St := Round(A[2].N);
+    If St < 1 Then St := 1;
+    En := n;
+    If IsN(A, 3) Then En := St + Round(A[3].N) - 1;
+    If En > n Then En := n;
+    k := 0;
+    j := St;
+    If Nm = 'HB_RASCAN' Then j := En;
+    While (j >= St) and (j <= En) Do
+      Begin
+      V := VArrayOf(A[0]).Items[j - 1];
+      If A[1].Kind = xkBlock Then
+        Begin
+        SetLength(Args, 2);
+        Args[0] := V;
+        Args[1] := VInt(j);
+        If Not IsEmptyOrFalse(Ctx.RunBlock(TXBlock(A[1].Obj.Instance), Args)) Then k := j;
+        End
+      Else
+        If V.Kind = A[1].Kind Then
+          Case V.Kind Of
+            xkChar:
+              If ((Length(A) > 4) and (A[4].Kind = xkLogic) and A[4].B) or XSet.Exact Then
+                Begin
+                If V.S = A[1].S Then k := j;
+                End
+              Else
+                If (A[1].S <> '') and (Copy(V.S, 1, Length(A[1].S)) = A[1].S) Then k := j;
+            xkNum, xkDate: If V.N = A[1].N Then k := j;
+            xkLogic: If V.B = A[1].B Then k := j;
+            xkNil: k := j;
+          Else
+            If V.Obj = A[1].Obj Then k := j;
+          End;
+      If k > 0 Then Break;
+      If Nm = 'HB_RASCAN' Then Dec(j) Else Inc(j);
+      End;
+    R := VInt(k);
+    End
+  Else If (Nm = 'HB_AINS') or (Nm = 'HB_ADEL') Then
+    Begin
+    If (Length(A) < 2) or (A[0].Kind <> xkArray) or Not IsN(A, 1) Then ArgErr(Nm);
+    n := Length(VArrayOf(A[0]).Items);
+    k := Round(A[1].N);
+    If (k >= 1) and (k <= n) Then
+      Begin
+      If Nm = 'HB_AINS' Then
+        Begin
+        If (Length(A) > 3) and (A[3].Kind = xkLogic) and A[3].B Then
+          SetLength(VArrayOf(A[0]).Items, n + 1);
+        For j := Length(VArrayOf(A[0]).Items) - 1 downto k Do
+          VArrayOf(A[0]).Items[j] := VArrayOf(A[0]).Items[j - 1];
+        If Length(A) > 2 Then VArrayOf(A[0]).Items[k - 1] := A[2] Else VArrayOf(A[0]).Items[k - 1] := VNil;
+        End
+      Else
+        Begin
+        For j := k to n - 1 Do
+          VArrayOf(A[0]).Items[j - 1] := VArrayOf(A[0]).Items[j];
+        VArrayOf(A[0]).Items[n - 1] := VNil;
+        If (Length(A) > 2) and (A[2].Kind = xkLogic) and A[2].B Then
+          SetLength(VArrayOf(A[0]).Items, n - 1);
+        End;
+      End;
+    R := A[0];
+    End
+  Else If Nm = 'HB_VALTOEXP' Then
+    Begin
+    If Length(A) < 1 Then ArgErr(Nm);
+    R := VChar(ExpText(A[0]));
+    End
+  Else If Nm = 'HB_DIREXISTS' Then
+    Begin
+    If Not IsC(A, 0) Then ArgErr(Nm);
+    R := VLogic(DirectoryExists(A[0].S));
+    End
+  Else If Nm = 'HB_FILEEXISTS' Then
+    Begin
+    If Not IsC(A, 0) Then ArgErr(Nm);
+    R := VLogic(FileExists(A[0].S));
+    End
+  Else If Nm = 'MEMOTRAN' Then
+    Begin
+    If Not IsC(A, 0) Then ArgErr(Nm);
+    S := ';';
+    T := ' ';
+    If IsC(A, 1) Then S := A[1].S;
+    If IsC(A, 2) Then T := A[2].S;
+    R := VChar(MemoTran(A[0].S, S, T));
+    End
+  Else If Nm = 'MLPOS' Then
+    Begin
+    If Not (IsC(A, 0) and IsN(A, 1) and IsN(A, 2)) Then ArgErr(Nm);
+    R := VInt(MLPosOf(A[0].S, Round(A[1].N), Round(A[2].N)));
+    End
+  Else If Nm = 'FIELDBLOCK' Then
+    Begin
+    If Not IsC(A, 0) Then ArgErr(Nm);
+    R := EvalText('{|x| IIF(x == NIL, FieldGet(FieldPos("' + UpperCase(Trim(A[0].S)) + '")), FieldPut(FieldPos("' +
+                  UpperCase(Trim(A[0].S)) + '"), x))}', Ctx);
+    End
+  Else If Nm = 'MEMVARBLOCK' Then
+    Begin
+    If Not IsC(A, 0) Then ArgErr(Nm);
+    R := EvalText('{|x| IIF(x == NIL, ' + Trim(A[0].S) + ', ' + Trim(A[0].S) + ' := x)}', Ctx);
+    End
+  Else If Nm = 'ISCOLOR' Then R := VLogic(False)
+  Else If Nm = 'ISPRINTER' Then R := VLogic(False)
+  Else If Nm = 'SETCANCEL' Then
+    Begin
+    If Not SetInit Then InitSets;
+    R := SetVals[12];
+    If (Length(A) > 0) and (A[0].Kind = xkLogic) Then SetVals[12] := A[0];
+    End
   Else If Nm = 'SET' Then R := SetCall(A)
   Else If Nm = 'HB_STRFORMAT' Then
     Begin

@@ -1542,10 +1542,12 @@ Function EvalText(Const Text: AnsiString; Ctx: TXContext): TXVal;
 
   Begin
   N := ParseExpression(Text);
+  Result := VNil;
   Try
     Result := Eval(N, Ctx);
   Finally
-    N.Free;
+    If Result.Kind <> xkBlock Then
+      N.Free;                                        { a block keeps pointing into its tree }
   End;
   End;
 

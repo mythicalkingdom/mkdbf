@@ -113,7 +113,7 @@ Roughly in the order we mean to do them.
 - [x] Macros (`&x`), `x:__enumIndex()` and friends, `ErrorNew()`, `Eval(ErrorBlock(), oErr)`.
 - [x] `Error():New()`, `__enumKey` on hashes, `emp->&cFld := x`, `HB_JSONENCODE` / `HB_JSONDECODE`.
 - [ ] `Len("&x.")` folded at compile time as Harbour does. (Harbour 3.0 has no `TRY/CATCH` either.)
-- [ ] Clipper parts: more of its functions (`DBF*` family, `AFIELDS`, `HB_*`), hash functions and many `HB_*` are done; `HB_REGEX*`, `hb_StrFormat` and `Set()` are done; still missing the `SetXXX()` helpers, `hb_regexComp` and `SET KEY`; `#command` / `#translate` are done (no `#uncommand`, no regular-match markers `<x>` beyond a plain operand heuristic).
+- [ ] Clipper parts: more of its functions (`DBF*` family, `AFIELDS`, `HB_*`), hash functions and many `HB_*` are done; `HB_REGEX*`, `hb_StrFormat` and `Set()` are done; `hb_AScan`, `hb_AIns`, `hb_ADel`, `hb_ValToExp`, `FieldBlock`, `MemvarBlock`, `MemoTran`, `MLPos`, `SetCancel` are done; still missing `hb_regexComp` (a pointer type), `hb_Serialize`, timestamps (`hb_DateTime` and friends), `SetMode` / `SetPRC` / `SetBlink`. `#command` / `#translate` are done, plus `#uncommand` / `#untranslate` as an extension (Harbour 3.0 rejects them); expression ends in a marker are a heuristic, not a parse.
 - [ ] Check `LIST` / `DISPLAY` layout and number display in `?` against dBase itself (Harbour's differ in places).
 
 ## xbrowse (text-mode browser, `xbase/xbrowse.pas`, `xbase/xbbrowser.inc`, widgets in `XBWidget.pas`)

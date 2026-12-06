@@ -395,6 +395,9 @@ Procedure ProcessInto(Out_: TStringList; Const Text, FileName: String; Defs: TPr
           If W = 'undef' Then
             Defs.Undef(Rest)
           Else
+          If (W = 'uncommand') or (W = 'xuncommand') or (W = 'untranslate') or (W = 'xuntranslate') Then
+            Defs.Rules.Remove((W = 'uncommand') or (W = 'xuncommand'), Rest)
+          Else
           If (W = 'command') or (W = 'xcommand') or (W = 'translate') or (W = 'xtranslate') Then
             Begin
             k := Pos('=>', Rest);
