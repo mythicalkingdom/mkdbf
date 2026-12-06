@@ -764,7 +764,7 @@ Function TXInterp.CallFunction(Const Nm: String; Var Args: Array of TXVal; Out R
       End;
     If LibFunc(Nm, Args, R) Then
       Begin
-      If Nm <> 'FREAD' Then
+      If (Nm <> 'FREAD') and (Nm <> 'HB_JSONDECODE') Then
         SetLength(RefOut, 0);
       Result := True;
       Exit;

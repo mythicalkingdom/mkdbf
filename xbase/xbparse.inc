@@ -557,8 +557,9 @@ Function ParseStatement(Const Line: AnsiString; Const Toks: TTokens; LineNo: Int
         End;
       Exit;
       End;
-    If ((T.Kind = tkMacro) or (T.Kind = tkMacroT)) and
-       ((T.Kind = tkMacroT) or ((PNext(Ps, 1).Kind = tkOp) and
+    If (((T.Kind = tkMacro) or (T.Kind = tkMacroT)) or
+        (IsOp(PNext(Ps, 1), '->') and ((PNext(Ps, 2).Kind = tkMacro) or (PNext(Ps, 2).Kind = tkMacroT)))) and
+       ((T.Kind = tkMacroT) or IsOp(PNext(Ps, 1), '->') or ((PNext(Ps, 1).Kind = tkOp) and
         ((PNext(Ps, 1).Text = ':=') or (PNext(Ps, 1).Text = '+=') or (PNext(Ps, 1).Text = '-=') or
          (PNext(Ps, 1).Text = '*=') or (PNext(Ps, 1).Text = '/=') or (PNext(Ps, 1).Text = '=') or
          (PNext(Ps, 1).Text = '++') or (PNext(Ps, 1).Text = '--')))) Then

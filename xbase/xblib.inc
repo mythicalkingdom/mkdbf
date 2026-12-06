@@ -203,7 +203,7 @@ Function TXInterp.LibFunc(Const Nm: String; Var A: Array of TXVal; Out R: TXVal)
     Ar: TArea;
     i, k, n: Integer;
     S, T: String;
-    V: TXVal;
+    V, Jv: TXVal;
     SR: TSearchRec;
     Row: TXVal;
     Items: Array of TXVal;
@@ -516,6 +516,19 @@ Function TXInterp.LibFunc(Const Nm: String; Var A: Array of TXVal; Out R: TXVal)
         Fs.WriteBuffer(S[1], Length(S));
       R := VInt(Length(S));
       End;
+    End
+  Else If Nm = 'HB_JSONDECODE' Then
+    Begin
+    If (Length(A) < 1) or (A[0].Kind <> xkChar) Then
+      XError('Argument error in HB_JSONDECODE', 1099);
+    n := JsonDecode(A[0].S, Jv);
+    R := VInt(n);
+    SetLength(RefOut, Length(A));
+    For i := 0 to High(A) Do
+      RefOut[i] := A[i];
+    If (n > 0) and (Length(A) > 1) Then
+      RefOut[1] := Jv;
+    Exit;                                    { RefOut carries the value back to the @ argument }
     End
   Else If Nm = 'FREAD' Then
     Begin

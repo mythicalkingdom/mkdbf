@@ -1625,11 +1625,39 @@ Procedure TXInterp.SetElement(Target: TXNode; Const V: TXVal);
   Var
     Arr, Idx: TXVal;
     i, n: Integer;
+    Fld, Al: String;
+    Ar_: TArea;
 
   Begin
   If (Target.Kind = nkMsg) or (Target.Kind = nkMacro) Then
     Begin
     StoreTo(Target, V, Self);
+    Exit;
+    End;
+  If Target.Kind = nkAlias Then
+    Begin                                          { alias->&field := value }
+    Fld := Target.Field;
+    If Target.FieldText <> Nil Then
+      Fld := UpperS(Trim(MacroText(Target.FieldText, Self)));
+    If Target.AliasExpr <> Nil Then
+      Begin
+      Idx := EvalN(Target.AliasExpr);
+      If Idx.Kind = xkNum Then Al := IntToStr(Round(Idx.N)) Else Al := UpperS(RTrimS(Idx.S));
+      End
+    Else
+      Al := Target.Name;
+    If (Al = 'M') or (Al = 'MEMVAR') Then
+      SetVar(Fld, V)
+    Else
+      Begin
+      If (Al = 'FIELD') or (Al = '_FIELD') Then Ar_ := Cur Else Ar_ := AreaFor(Al);
+      If (Ar_ = Nil) or Not Ar_.Used Then
+        XError('Alias does not exist: ' + Al, 1002);
+      n := Ar_.FieldIndex(Fld);
+      If n = 0 Then
+        XError('Variable does not exist: ' + Fld, 1003);
+      StoreField(Ar_, n, V);
+      End;
     Exit;
     End;
   Arr := EvalN(Target.L);

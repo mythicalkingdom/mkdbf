@@ -244,7 +244,7 @@ Function IsDigits(Const S: String): Boolean;
 
 Implementation
 
-Uses MKExpr, MKIdxAbs, MKIdxOpn, MKFile, MKDBF, XBTerm, XBPict, XBWidget;
+Uses MKExpr, MKIdxAbs, MKIdxOpn, MKFile, MKDBF, XBTerm, XBPict, XBWidget, XBHb;
 
 {$I xbparse.inc}
 {$I xbexec.inc}

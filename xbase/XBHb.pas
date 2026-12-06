@@ -9,10 +9,17 @@ Interface
 Uses XBVal, XBExpr;
 
 Function HbCall(Ctx: TXContext; Const Nm: String; Var A: Array of TXVal; Out R: TXVal): Boolean;
+Function JsonEncode(Const V: TXVal; Human: Boolean): AnsiString;
+Function JsonDecode(Const S: AnsiString; Out V: TXVal): Integer;   { how far it read, 0 when it is not JSON }
 
 Implementation
 
 Uses SysUtils, Classes, md5, sha1, base64;
+
+Function CompareStr_(List: TStringList; i, j: Integer): Integer;
+  Begin
+  Result := CompareStr(List[i], List[j]);
+  End;
 
 Procedure ArgErr(Const Nm: String);
   Begin
@@ -136,6 +143,314 @@ Procedure Utf8Split(Const S: AnsiString; L: TStringList);
     L.Add(Copy(S, i, n));
     Inc(i, n);
     End;
+  End;
+
+
+{ ---------------- JSON ---------------- }
+
+Function JsonStr(Const S: AnsiString): AnsiString;
+  Var
+    i: Integer;
+
+  Begin
+  Result := '"';
+  For i := 1 to Length(S) Do
+    Case S[i] Of
+      '"': Result := Result + '\"';
+      '\': Result := Result + '\\';
+      #8: Result := Result + '\b';
+      #9: Result := Result + '\t';
+      #10: Result := Result + '\n';
+      #12: Result := Result + '\f';
+      #13: Result := Result + '\r';
+    Else
+      If S[i] < ' ' Then
+        Result := Result + '\u00' + IntToHex(Ord(S[i]), 2)
+      Else
+        Result := Result + S[i];
+    End;
+  Result := Result + '"';
+  End;
+
+Function JsonEnc(Const V: TXVal; Human: Boolean; Level: Integer): AnsiString;
+  Var
+    i, k: Integer;
+    L: TStringList;
+    H: TXHash;
+    Pad, Pad1, Item: AnsiString;
+
+  Begin
+  Pad := StringOfChar(' ', Level * 2);
+  Pad1 := StringOfChar(' ', Level * 2 + 2);
+  Case V.Kind Of
+    xkNil: Result := 'null';
+    xkLogic: If V.B Then Result := 'true' Else Result := 'false';
+    xkNum: Result := Trim(ValToText(V));
+    xkChar: Result := JsonStr(V.S);
+    xkDate: Result := JsonStr(DateToYMD(Round(V.N)));
+    xkArray:
+      Begin
+      If Length(VArrayOf(V).Items) = 0 Then
+        Result := '[]'
+      Else
+        Begin
+        Result := '[';
+        If Human Then Result := Result + LineEnding;
+        For i := 0 to High(VArrayOf(V).Items) Do
+          Begin
+          If i > 0 Then
+            Begin
+            Result := Result + ',';
+            If Human Then Result := Result + LineEnding;
+            End;
+          If Human Then Result := Result + Pad1;
+          Result := Result + JsonEnc(VArrayOf(V).Items[i], Human, Level + 1);
+          End;
+        If Human Then Result := Result + LineEnding + Pad;
+        Result := Result + ']';
+        End;
+      End;
+    xkHash:
+      Begin
+      H := VHashOf(V);
+      L := TStringList.Create;
+      Try
+        L.CaseSensitive := True;
+        For i := 0 to High(H.Keys) Do
+          If H.Keys[i].Kind = xkChar Then L.AddObject(H.Keys[i].S, TObject(PtrInt(i)));
+        L.CustomSort(@CompareStr_);
+        If L.Count = 0 Then
+          Result := '{}'
+        Else
+          Begin
+          Result := '{';
+          If Human Then Result := Result + LineEnding;
+          For i := 0 to L.Count - 1 Do
+            Begin
+            If i > 0 Then
+              Begin
+              Result := Result + ',';
+              If Human Then Result := Result + LineEnding;
+              End;
+            k := PtrInt(L.Objects[i]);
+            If Human Then Result := Result + Pad1;
+            Result := Result + JsonStr(L[i]);
+            If Human Then
+              Begin
+              Result := Result + ' : ';
+              If H.Vals[k].Kind in [xkArray, xkHash] Then
+                Result := Result + LineEnding + Pad1;
+              End
+            Else
+              Result := Result + ':';
+            Result := Result + JsonEnc(H.Vals[k], Human, Level + 1);
+            End;
+          If Human Then Result := Result + LineEnding + Pad;
+          Result := Result + '}';
+          End;
+      Finally
+        L.Free;
+      End;
+      End;
+  Else
+    Result := 'null';
+  End;
+  End;
+
+Function JsonEncode(Const V: TXVal; Human: Boolean): AnsiString;
+  Begin
+  Result := JsonEnc(V, Human, 0);
+  End;
+
+Function JsonDecode(Const S: AnsiString; Out V: TXVal): Integer;
+  Var
+    P: Integer;
+    Bad: Boolean;
+
+  Procedure Skip;
+    Begin
+    While (P <= Length(S)) and (S[P] in [' ', #9, #10, #13]) Do
+      Inc(P);
+    End;
+
+  Function Utf8Of(n: Integer): AnsiString;
+    Begin
+    If n < $80 Then Result := Chr(n)
+    Else If n < $800 Then Result := Chr($C0 or (n shr 6)) + Chr($80 or (n and $3F))
+    Else Result := Chr($E0 or (n shr 12)) + Chr($80 or ((n shr 6) and $3F)) + Chr($80 or (n and $3F));
+    End;
+
+  Function Value: TXVal;
+    Var
+      T: AnsiString;
+      Key, Item: TXVal;
+      St, Dec: Integer;
+      c: Char;
+      Num: Double;
+
+    Begin
+    Result := VNil;
+    Skip;
+    If (P > Length(S)) or Bad Then
+      Begin
+      Bad := True;
+      Exit;
+      End;
+    c := S[P];
+    If c = '"' Then
+      Begin
+      Inc(P);
+      T := '';
+      While (P <= Length(S)) and (S[P] <> '"') Do
+        Begin
+        If S[P] = '\' Then
+          Begin
+          Inc(P);
+          If P > Length(S) Then Break;
+          Case S[P] Of
+            'n': T := T + #10;
+            't': T := T + #9;
+            'r': T := T + #13;
+            'b': T := T + #8;
+            'f': T := T + #12;
+            'u':
+              Begin
+              T := T + Utf8Of(StrToIntDef('$' + Copy(S, P + 1, 4), 63));
+              Inc(P, 4);
+              End;
+          Else
+            T := T + S[P];
+          End;
+          End
+        Else
+          T := T + S[P];
+        Inc(P);
+        End;
+      If P > Length(S) Then Bad := True Else Inc(P);
+      Result := VChar(T);
+      End
+    Else
+      If c = '[' Then
+        Begin
+        Inc(P);
+        Result := VArray(0);
+        Skip;
+        If (P <= Length(S)) and (S[P] = ']') Then
+          Inc(P)
+        Else
+          Repeat
+            Item := Value();
+            If Bad Then Exit;
+            SetLength(VArrayOf(Result).Items, Length(VArrayOf(Result).Items) + 1);
+            VArrayOf(Result).Items[High(VArrayOf(Result).Items)] := Item;
+            Skip;
+            If (P <= Length(S)) and (S[P] = ',') Then
+              Begin
+              Inc(P);
+              Continue;
+              End;
+            If (P <= Length(S)) and (S[P] = ']') Then
+              Begin
+              Inc(P);
+              Break;
+              End;
+            Bad := True;
+            Exit;
+          Until False;
+        End
+      Else
+        If c = '{' Then
+          Begin
+          Inc(P);
+          Result := VHash;
+          Skip;
+          If (P <= Length(S)) and (S[P] = '}') Then
+            Inc(P)
+          Else
+            Repeat
+              Skip;
+              If (P > Length(S)) or (S[P] <> '"') Then
+                Begin
+                Bad := True;
+                Exit;
+                End;
+              Key := Value();
+              Skip;
+              If (P > Length(S)) or (S[P] <> ':') Then
+                Begin
+                Bad := True;
+                Exit;
+                End;
+              Inc(P);
+              Item := Value();
+              If Bad Then Exit;
+              VHashOf(Result).Put(Key, Item);
+              Skip;
+              If (P <= Length(S)) and (S[P] = ',') Then
+                Begin
+                Inc(P);
+                Continue;
+                End;
+              If (P <= Length(S)) and (S[P] = '}') Then
+                Begin
+                Inc(P);
+                Break;
+                End;
+              Bad := True;
+              Exit;
+            Until False;
+          End
+        Else
+          If Copy(S, P, 4) = 'true' Then
+            Begin
+            Inc(P, 4);
+            Result := VLogic(True);
+            End
+          Else
+            If Copy(S, P, 5) = 'false' Then
+              Begin
+              Inc(P, 5);
+              Result := VLogic(False);
+              End
+            Else
+              If Copy(S, P, 4) = 'null' Then
+                Inc(P, 4)
+              Else
+                If c in ['-', '0'..'9'] Then
+                  Begin
+                  St := P;
+                  Dec := 0;
+                  If S[P] = '-' Then Inc(P);
+                  While (P <= Length(S)) and (S[P] in ['0'..'9']) Do
+                    Inc(P);
+                  If (P <= Length(S)) and (S[P] = '.') Then
+                    Begin
+                    Inc(P);
+                    While (P <= Length(S)) and (S[P] in ['0'..'9']) Do
+                      Begin
+                      Inc(P);
+                      Inc(Dec);
+                      End;
+                    End;
+                  T := Copy(S, St, P - St);
+                  Num := StrToFloatDef(StringReplace(T, '.', DefaultFormatSettings.DecimalSeparator, []), 0);
+                  If Dec = 0 Then Result := VInt(Round(Num)) Else Result := VNum(Num, XSet.Decimals);
+                  End
+                Else
+                  Bad := True;
+    End;
+
+  Begin
+  P := 1;
+  Bad := False;
+  V := Value();
+  If Bad Then
+    Begin
+    V := VNil;
+    Result := 0;
+    End
+  Else
+    Result := P - 1;
   End;
 
 Function HbCall(Ctx: TXContext; Const Nm: String; Var A: Array of TXVal; Out R: TXVal): Boolean;
@@ -277,6 +592,11 @@ Function HbCall(Ctx: TXContext; Const Nm: String; Var A: Array of TXVal; Out R: 
   Else If Nm = 'HB_HCASEMATCH' Then
     R := VLogic(NeedHash(Nm, A, 0).CaseMatch)
   { ---- types ---- }
+  Else If Nm = 'HB_JSONENCODE' Then
+    Begin
+    If Length(A) < 1 Then ArgErr(Nm);
+    R := VChar(JsonEncode(A[0], (Length(A) > 1) and (A[1].Kind = xkLogic) and A[1].B));
+    End
   Else If Nm = 'HB_ISHASH' Then R := VLogic((Length(A) > 0) and (A[0].Kind = xkHash))
   Else If Nm = 'HB_ISSTRING' Then R := VLogic((Length(A) > 0) and (A[0].Kind = xkChar))
   Else If Nm = 'HB_ISOBJECT' Then R := VLogic((Length(A) > 0) and (A[0].Kind = xkObject))

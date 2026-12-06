@@ -71,6 +71,7 @@ Function ApplyBinary(Const Op: String; Const A, B: TXVal): TXVal;   { + - * / % 
 
 { for the statement parser: parse one expression from Toks starting at P, which is left after it }
 Function ParseExprAt(Const Toks: TTokens; Var P: Integer): TXNode;
+Function MacroText(N: TXNode; Ctx: TXContext): String;
 Function ParseTargetAt(Const Toks: TTokens; Var P: Integer): TXNode;     { the same, but stops at := }
 
 Procedure XError(Const Msg: String; Code: Integer = 0);
@@ -1341,6 +1342,14 @@ Function Eval(N: TXNode; Ctx: TXContext): TXVal;
       If (N.Field = 'CALL') and (N.L.Kind = nkName) and (Copy(N.Name, 1, 6) = '__ENUM') and
          Ctx.EnumQuery(N.L.Name, N.Name, Result) Then
         Exit;
+      If (N.Field = 'CALL') and (N.Name = 'NEW') and (N.L.Kind = nkCall) and (UpperS(N.L.Name) = 'ERROR') and
+         (Length(N.L.Args) = 0) Then
+        Begin                                        { Error():New(), the class of Harbour, not the dBase ERROR() }
+        SetLength(Args, 0);
+        If Not Ctx.CallFunction('ERRORNEW', Args, Result) Then
+          XError('Undefined function: ERRORNEW', 1001);
+        Exit;
+        End;
       A := Eval(N.L, Ctx);
       If (N.Field = 'CALL') and (N.Name = 'CLASSNAME') and (A.Kind = xkObject) Then
         Begin
