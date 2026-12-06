@@ -11,7 +11,7 @@ Unit XBVal;
 Interface
 
 Type
-  TXKind = (xkNil, xkChar, xkNum, xkDate, xkLogic, xkArray, xkBlock, xkObject);
+  TXKind = (xkNil, xkChar, xkNum, xkDate, xkLogic, xkArray, xkBlock, xkObject, xkHash);
 
   { arrays and code blocks are shared by reference, counted by the interface }
   IXObj = Interface
@@ -35,6 +35,17 @@ Type
 
   TXArray = Class(TXObj)
     Items: Array of TXVal;
+    End;
+
+  { a hash: keys of any kind but NIL and arrays, kept in the order they came in }
+  TXHash = Class(TXObj)
+    Keys: Array of TXVal;
+    Vals: Array of TXVal;
+    CaseMatch: Boolean;              { string keys are told apart by case }
+    Constructor Create;
+    Function Find(Const K: TXVal): Integer;             { 0 based, -1 when the key is not there }
+    Procedure Put(Const K, V: TXVal);                   { sets the key, adding it when it is new }
+    Procedure Delete(i: Integer);
     End;
 
   { an object with named members (the error object) }
@@ -69,6 +80,8 @@ Function VDate(JD: Int64): TXVal;
 Function VLogic(B: Boolean): TXVal;
 Function VArray(N: Integer): TXVal;                  { new array of N NIL elements }
 Function VArrayOf(Const A: TXVal): TXArray;          { the array of a value; error when it is not one }
+Function VHash: TXVal;                               { a new empty hash }
+Function VHashOf(Const A: TXVal): TXHash;
 
 Function KindChar(Const V: TXVal): Char;             { 'C' 'N' 'D' 'L' 'U' }
 Function RoundHalfUp(X: Double; D: Integer): Double;     { half away from zero }
@@ -150,6 +163,76 @@ Function TXRecord.GetMember(Const Nm: String; Out V: TXVal): Boolean;
   Result := False;
   End;
 
+Constructor TXHash.Create;
+  Begin
+  Inherited Create;
+  CaseMatch := True;
+  End;
+
+Function TXHash.Find(Const K: TXVal): Integer;
+  Var
+    i: Integer;
+
+  Begin
+  Result := -1;
+  For i := 0 to High(Keys) Do
+    If Keys[i].Kind = K.Kind Then
+      Begin
+      Case K.Kind Of
+        xkChar: If (CaseMatch and (Keys[i].S = K.S)) or (Not CaseMatch and (UpperCase(Keys[i].S) = UpperCase(K.S))) Then Result := i;
+        xkNum, xkDate: If Keys[i].N = K.N Then Result := i;
+        xkLogic: If Keys[i].B = K.B Then Result := i;
+      Else
+        If Keys[i].Obj = K.Obj Then Result := i;
+      End;
+      If Result >= 0 Then Exit;
+      End;
+  End;
+
+Procedure TXHash.Put(Const K, V: TXVal);
+  Var
+    i: Integer;
+
+  Begin
+  i := Find(K);
+  If i < 0 Then
+    Begin
+    SetLength(Keys, Length(Keys) + 1);
+    SetLength(Vals, Length(Vals) + 1);
+    i := High(Keys);
+    Keys[i] := K;
+    End;
+  Vals[i] := V;
+  End;
+
+Procedure TXHash.Delete(i: Integer);
+  Var
+    j: Integer;
+
+  Begin
+  For j := i to High(Keys) - 1 Do
+    Begin
+    Keys[j] := Keys[j + 1];
+    Vals[j] := Vals[j + 1];
+    End;
+  SetLength(Keys, Length(Keys) - 1);
+  SetLength(Vals, Length(Vals) - 1);
+  End;
+
+Function VHash: TXVal;
+  Begin
+  Result := VNil;
+  Result.Kind := xkHash;
+  Result.Obj := TXHash.Create;
+  End;
+
+Function VHashOf(Const A: TXVal): TXHash;
+  Begin
+  If (A.Kind <> xkHash) or (A.Obj = Nil) Then
+    Raise Exception.Create('hash expected');
+  Result := TXHash(A.Obj.Instance);
+  End;
+
 Function VArrayOf(Const A: TXVal): TXArray;
   Begin
   If (A.Kind <> xkArray) or (A.Obj = Nil) Then
@@ -213,6 +296,7 @@ Function KindChar(Const V: TXVal): Char;
     xkArray: Result := 'A';
     xkBlock: Result := 'B';
     xkObject: Result := 'O';
+    xkHash: Result := 'H';
   Else
     Result := 'U';
   End;

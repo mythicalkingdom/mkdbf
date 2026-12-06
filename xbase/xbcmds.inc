@@ -743,31 +743,36 @@ Function TXInterp.CallFunction(Const Nm: String; Var Args: Array of TXVal; Out R
     Path: String;
 
   Begin
-  If BuiltinCall(Self, Nm, Args, R) Then
-    Begin
-    SetLength(RefOut, 0);                { a block run by AEVAL may have left its own }
-    Result := True;
-    Exit;
-    End;
-  If DbFunc(Nm, Args, R) Then
-    Begin
-    SetLength(RefOut, 0);
-    Result := True;
-    Exit;
-    End;
-  If ScrFunc(Nm, Args, R) Then
-    Begin
-    SetLength(RefOut, 0);
-    Result := True;
-    Exit;
-    End;
-  If LibFunc(Nm, Args, R) Then
-    Begin
-    If Nm <> 'FREAD' Then
+  Try
+    If BuiltinCall(Self, Nm, Args, R) Then
+      Begin
+      SetLength(RefOut, 0);                { a block run by AEVAL may have left its own }
+      Result := True;
+      Exit;
+      End;
+    If DbFunc(Nm, Args, R) Then
+      Begin
       SetLength(RefOut, 0);
-    Result := True;
-    Exit;
-    End;
+      Result := True;
+      Exit;
+      End;
+    If ScrFunc(Nm, Args, R) Then
+      Begin
+      SetLength(RefOut, 0);
+      Result := True;
+      Exit;
+      End;
+    If LibFunc(Nm, Args, R) Then
+      Begin
+      If Nm <> 'FREAD' Then
+        SetLength(RefOut, 0);
+      Result := True;
+      Exit;
+      End;
+  Except
+    On EAccessViolation Do                { too few arguments for a function that reads them by position }
+      XError('Argument error in ' + Nm, 1099);
+  End;
   P := FindProc(Nm);
   If P = Nil Then
     P := TryLoadProc(Nm);

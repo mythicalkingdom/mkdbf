@@ -363,7 +363,7 @@ Function Tokenize(Const Line: AnsiString; Var InBlockComment: Boolean): TTokens;
       S := Copy(Line, i, 2);
       If (S = ':=') or (S = '+=') or (S = '-=') or (S = '*=') or (S = '/=') or (S = '%=') or (S = '^=') or
          (S = '==') or (S = '!=') or (S = '<>') or (S = '<=') or (S = '>=') or (S = '->') or (S = '++') or
-         (S = '--') or (S = '**') Then
+         (S = '--') or (S = '**') or (S = '=>') Then
         Begin
         If S = '**' Then
           AddOp('^', i)

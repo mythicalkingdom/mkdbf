@@ -15,7 +15,7 @@ Function NeedArr(Const Nm: String; Var A: Array of TXVal; i: Integer): TXArray;
 
 Implementation
 
-Uses SysUtils, Math, XBPict;
+Uses SysUtils, Math, XBPict, XBHb;
 
 Procedure ArgErr(Const Nm: String);
   Begin
@@ -90,6 +90,7 @@ Function IsEmptyVal(Const V: TXVal): Boolean;
     xkDate: Result := V.N <= 0;
     xkLogic: Result := Not V.B;
     xkArray: Result := Length(VArrayOf(V).Items) = 0;
+    xkHash: Result := Length(VHashOf(V).Keys) = 0;
   Else
     Result := False;
   End;
@@ -442,12 +443,19 @@ Function BuiltinCall(Ctx: TXContext; Const Nm: String; Var A: Array of TXVal; Ou
   R := VNil;
   If ArrayCall(Ctx, Nm, A, R) Then
     Exit;
+  If HbCall(Ctx, Nm, A, R) Then
+    Exit;
   Case Nm Of
     'LEN':
       Begin
       If (Length(A) >= 1) and (A[0].Kind = xkArray) Then
         Begin
         R := VInt(Length(VArrayOf(A[0]).Items));
+        Exit;
+        End;
+      If (Length(A) >= 1) and (A[0].Kind = xkHash) Then
+        Begin
+        R := VInt(Length(VHashOf(A[0]).Keys));
         Exit;
         End;
       If (Length(A) < 1) or (A[0].Kind <> xkChar) Then ArgErr(Nm);

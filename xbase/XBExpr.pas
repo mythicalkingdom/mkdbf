@@ -640,9 +640,25 @@ Function TParser.ParseBraces: TXNode;
     Inc(P);
     Exit;
     End;
+  If AtOp('=>') and (P + 1 < Length(Toks)) and (Toks[P + 1].Kind = tkOp) and (Toks[P + 1].Text = '}') Then
+    Begin
+    Inc(P, 2);                                       { {=>} an empty hash }
+    N.Field := 'HASH';
+    Exit;
+    End;
   Repeat
     SetLength(N.Args, Length(N.Args) + 1);
     N.Args[High(N.Args)] := ParseAssign;
+    If AtOp('=>') Then
+      Begin
+      Inc(P);
+      N.Field := 'HASH';
+      SetLength(N.Args, Length(N.Args) + 1);
+      N.Args[High(N.Args)] := ParseAssign;
+      End
+    Else
+      If N.Field = 'HASH' Then
+        XError('syntax error: => expected', 1);
     If AtOp(',') Then
       Begin
       Inc(P);
@@ -962,7 +978,7 @@ Function ValEqual(Const A, B: TXVal; Exact: Boolean): Boolean;
       End;
     xkNum, xkDate: Result := A.N = B.N;
     xkLogic: Result := A.B = B.B;
-    xkArray, xkBlock, xkObject: Result := A.Obj = B.Obj;
+    xkArray, xkBlock, xkObject, xkHash: Result := A.Obj = B.Obj;
   Else
     Result := True;
   End;
@@ -1113,7 +1129,18 @@ Function EvalBin(Const Op: String; Const A, B: TXVal; Ctx: TXContext): TXVal;
 
 { element Idx (1 based) of an array value }
 Function ArrayGet(Const Arr, Idx: TXVal): TXVal;
+  Var
+    k: Integer;
+
   Begin
+  If Arr.Kind = xkHash Then
+    Begin
+    k := VHashOf(Arr).Find(Idx);
+    If k < 0 Then
+      XError('Bound error: array access', 1132);
+    Result := VHashOf(Arr).Vals[k];
+    Exit;
+    End;
   If Arr.Kind <> xkArray Then
     XError('Bound error: array access', 1068);
   If Idx.Kind <> xkNum Then
@@ -1199,6 +1226,15 @@ Procedure StoreTo(T: TXNode; Const V: TXVal; Ctx: TXContext);
   Arr := Eval(T.L, Ctx);
   For i := 0 to High(T.Args) Do
     Begin
+    If Arr.Kind = xkHash Then
+      Begin
+      Old_ := Eval(T.Args[i], Ctx);
+      If i = High(T.Args) Then
+        VHashOf(Arr).Put(Old_, V)
+      Else
+        Arr := ArrayGet(Arr, Old_);
+      Continue;
+      End;
     n := Round(Eval(T.Args[i], Ctx).N);
     If Arr.Kind <> xkArray Then
       XError('Bound error: array access', 1068);
@@ -1265,6 +1301,20 @@ Function Eval(N: TXNode; Ctx: TXContext): TXVal;
       End;
     nkRef: Result := Eval(N.L, Ctx);
     nkArr:
+      If N.Field = 'HASH' Then
+        Begin
+        Result := VHash;
+        i := 0;
+        While i < High(N.Args) Do
+          Begin
+          A := Eval(N.Args[i], Ctx);
+          If A.Kind in [xkNil, xkArray, xkBlock, xkObject, xkHash] Then
+            XError('Argument error: hash key', 1069);
+          VHashOf(Result).Put(A, Eval(N.Args[i + 1], Ctx));
+          Inc(i, 2);
+          End;
+        End
+      Else
       Begin
       Result := VArray(Length(N.Args));
       For i := 0 to High(N.Args) Do

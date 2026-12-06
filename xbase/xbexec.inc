@@ -609,6 +609,9 @@ Function TXInterp.EnumQuery(Const VarName, Member: String; Out V: TXVal): Boolea
       If Member = '__ENUMINDEX' Then
         V := VInt(EnumIdx[k])
       Else
+        If (Member = '__ENUMKEY') and (EnumBase[k].Kind = xkHash) Then
+          V := VHashOf(EnumBase[k]).Keys[EnumIdx[k] - 1]
+        Else
         If Member = '__ENUMBASE' Then
           V := EnumBase[k]
         Else
@@ -1125,6 +1128,9 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
       If EachSrc[pc][k].Kind = xkArray Then
         SetVar(EachName(P.Stmts[pc], k), VArrayOf(EachSrc[pc][k]).Items[At - 1])
       Else
+      If EachSrc[pc][k].Kind = xkHash Then
+        SetVar(EachName(P.Stmts[pc], k), VHashOf(EachSrc[pc][k]).Vals[At - 1])
+      Else
         SetVar(EachName(P.Stmts[pc], k), VChar(EachSrc[pc][k].S[At]));
     End;
 
@@ -1139,7 +1145,11 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
     For k := 0 to High(EachSrc[pc]) Do
       If (EachSrc[pc][k].Kind = xkArray) and (At >= 1) and (At <= Length(VArrayOf(EachSrc[pc][k]).Items)) and
          GetVar(EachName(P.Stmts[pc], k), W) Then
-        VArrayOf(EachSrc[pc][k]).Items[At - 1] := W;
+        VArrayOf(EachSrc[pc][k]).Items[At - 1] := W
+      Else
+        If (EachSrc[pc][k].Kind = xkHash) and (At >= 1) and (At <= Length(VHashOf(EachSrc[pc][k]).Keys)) and
+           GetVar(EachName(P.Stmts[pc], k), W) Then
+          VHashOf(EachSrc[pc][k]).Vals[At - 1] := W;
     End;
 
   { the loop is over: the variables get back what they held before it, and it is no longer asked about }
@@ -1307,6 +1317,9 @@ Function TXInterp.RunProc(P: TXProc; Var Args: Array of TXVal): TXVal;
               If V.Kind = xkArray Then
                 i := Length(VArrayOf(V).Items)
               Else
+                If V.Kind = xkHash Then
+                  i := Length(VHashOf(V).Keys)
+                Else
                 If V.Kind = xkChar Then
                   i := Length(V.S)
                 Else
@@ -1623,6 +1636,14 @@ Procedure TXInterp.SetElement(Target: TXNode; Const V: TXVal);
   For i := 0 to High(Target.Args) Do
     Begin
     Idx := EvalN(Target.Args[i]);
+    If Arr.Kind = xkHash Then
+      Begin
+      If i = High(Target.Args) Then
+        VHashOf(Arr).Put(Idx, V)
+      Else
+        Arr := ArrayGet(Arr, Idx);
+      Continue;
+      End;
     If (Arr.Kind <> xkArray) or (Idx.Kind <> xkNum) Then
       XError('Bound error: array access', 1068);
     n := Round(Idx.N);

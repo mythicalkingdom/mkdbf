@@ -112,7 +112,7 @@ Roughly in the order we mean to do them.
 - [x] `MODIFY STRUCTURE`: a field grid (arrows, Enter / typing edits a cell, Ins adds, Ctrl-U removes, Ctrl-W saves, Esc abandons); the table is rebuilt keeping data by position (renames keep values, type changes convert, deleted flags kept), old files become `.bak` / `.tbk`. Not Harbour-checked (test `modstru`).
 - [x] Macros (`&x`), `x:__enumIndex()` and friends, `ErrorNew()`, `Eval(ErrorBlock(), oErr)`.
 - [ ] `Error():New()`, `__enumKey` on hashes, `emp->&cFld := x`, `Len("&x.")` folded at compile time as Harbour does. (Harbour 3.0 has no `TRY/CATCH` either.)
-- [ ] Clipper parts: more of its functions (`DBF*` family, `AFIELDS`, `HB_*`), `SET KEY`; `#command` / `#translate` are done (no `#uncommand`, no regular-match markers `<x>` beyond a plain operand heuristic).
+- [ ] Clipper parts: more of its functions (`DBF*` family, `AFIELDS`, `HB_*`), hash functions and many `HB_*` are done; still missing `HB_JSON*`, `HB_REGEX*`, `HB_STRFORMAT`, `Set*()`, `SET KEY`; `#command` / `#translate` are done (no `#uncommand`, no regular-match markers `<x>` beyond a plain operand heuristic).
 - [ ] Check `LIST` / `DISPLAY` layout and number display in `?` against dBase itself (Harbour's differ in places).
 
 ## xbrowse (text-mode browser, `xbase/xbrowse.pas`, `xbase/xbbrowser.inc`, widgets in `XBWidget.pas`)
