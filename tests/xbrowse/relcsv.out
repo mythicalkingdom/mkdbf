@@ -1,0 +1,68 @@
+ W  in <dir>
+   NAME         DEPT SALARY    AGE HIRED      ACTIVE REL1.TITLE
+   Ithz 1       ADM    7316.78  56 07/11/2004 F      Administration
+   Iera 2       OPS    8865.02  20 09/01/2010 F      Operations
+   Ixme 3       ENG    5784.62  20 09/13/2004 T      Engineering
+   Ojun 4       ENG    6747.20  52 05/19/2016 T      Engineering
+   Sgwc 5       OPS    7015.38  20 07/07/2000 T      Operations
+   Mjjg 6       ADM    3589.48  36 09/13/2011 T      Administration
+   Muvj 7       ADM    5629.68  36 09/21/2008 T      Administration
+   Qrim 8       ENG    4762.19  36 02/09/2001 T      Engineering
+   Qrsg 9       HR     5593.35  52 07/07/2012 F      Human Resources
+   Ojvh10       ENG    4116.04  36 06/28/2007 T      Engineering
+   Adlv11       ENG    7632.16  36 07/15/2009 F      Engineering
+   Scqb12       HR     9455.58  20 11/02/2013 F      Human Resources
+   Kubw13       OPS    7087.05  28 06/30/2005 T      Operations
+   Gtvt14       OPS    5907.30  44 08/15/2014 T      Operations
+   Eeng15       ENG    4012.91  20 01/10/2000 F      Engineering
+   Eiqr16       HR     3612.91  20 08/13/2015 F      Human Resources
+   Qglr17       HR     4681.79  36 01/21/2012 T      Human Resources
+   Qniv18       HR     2609.43  20 08/25/2009 T      Human Resources
+   Snmk19       OPS    8760.10  52 10/06/2015 F      Operations
+   Aavh20       ADM    5168.84  44 02/21/2011 F      Administration
+   Asmb21       ADM    8520.60  20 12/24/2008 F      Administration
+ W   Record 1 of 40   [Table]                                  Saved w_copy.csv
+ F1 Help  F2 Form  F3 Goto  F4 Find  F5 Add  F6 Del  F7 Sort  F9 Filter  ^O Menu
+--
+
+"NAME","DEPT","SALARY","AGE","HIRED","ACTIVE","REL1.TITLE","REL1.BOSS"
+"Ithz 1","ADM",7316.78,56,2004-07-11,false,"Administration","Rivera"
+"Iera 2","OPS",8865.02,20,2010-09-01,false,"Operations","Silva"
+"Ixme 3","ENG",5784.62,20,2004-09-13,true,"Engineering","Chen"
+"Ojun 4","ENG",6747.20,52,2016-05-19,true,"Engineering","Chen"
+"Sgwc 5","OPS",7015.38,20,2000-07-07,true,"Operations","Silva"
+"Mjjg 6","ADM",3589.48,36,2011-09-13,true,"Administration","Rivera"
+"Muvj 7","ADM",5629.68,36,2008-09-21,true,"Administration","Rivera"
+"Qrim 8","ENG",4762.19,36,2001-02-09,true,"Engineering","Chen"
+"Qrsg 9","HR",5593.35,52,2012-07-07,false,"Human Resources","Okafor"
+"Ojvh10","ENG",4116.04,36,2007-06-28,true,"Engineering","Chen"
+"Adlv11","ENG",7632.16,36,2009-07-15,false,"Engineering","Chen"
+"Scqb12","HR",9455.58,20,2013-11-02,false,"Human Resources","Okafor"
+"Kubw13","OPS",7087.05,28,2005-06-30,true,"Operations","Silva"
+"Gtvt14","OPS",5907.30,44,2014-08-15,true,"Operations","Silva"
+"Eeng15","ENG",4012.91,20,2000-01-10,false,"Engineering","Chen"
+"Eiqr16","HR",3612.91,20,2015-08-13,false,"Human Resources","Okafor"
+"Qglr17","HR",4681.79,36,2012-01-21,true,"Human Resources","Okafor"
+"Qniv18","HR",2609.43,20,2009-08-25,true,"Human Resources","Okafor"
+"Snmk19","OPS",8760.10,52,2015-10-06,false,"Operations","Silva"
+"Aavh20","ADM",5168.84,44,2011-02-21,false,"Administration","Rivera"
+"Asmb21","ADM",8520.60,20,2008-12-24,false,"Administration","Rivera"
+"Ydza22","HR",4810.13,28,2006-07-12,true,"Human Resources","Okafor"
+"Ieyn23","OPS",3673.06,44,2011-11-16,false,"Operations","Silva"
+"Eaat24","HR",1916.43,52,2013-01-11,false,"Human Resources","Okafor"
+"Oywt25","ENG",5235.64,36,2013-09-12,true,"Engineering","Chen"
+"Sroj26","HR",2111.86,28,2011-01-09,false,"Human Resources","Okafor"
+"Wodp27","OPS",8828.29,20,2014-06-16,true,"Operations","Silva"
+"Wsdq28","HR",8244.37,28,2008-11-19,true,"Human Resources","Okafor"
+"Uviz29","HR",1749.98,44,2001-07-27,true,"Human Resources","Okafor"
+"Imob30","HR",4105.22,20,2012-10-12,true,"Human Resources","Okafor"
+"Cwfz31","ENG",8454.19,44,2012-09-15,true,"Engineering","Chen"
+"Oupc32","ADM",2147.20,52,2004-05-02,true,"Administration","Rivera"
+"Imwa33","ENG",9032.86,44,2014-05-27,true,"Engineering","Chen"
+"Skaq34","HR",1592.26,28,2016-03-19,true,"Human Resources","Okafor"
+"Cefw35","ENG",7254.19,44,2013-07-30,true,"Engineering","Chen"
+"Onhr36","OPS",4547.20,52,2009-05-11,true,"Operations","Silva"
+"Qcrv37","OPS",4569.23,20,2001-09-03,false,"Operations","Silva"
+"Aamj38","ADM",4344.72,52,2007-01-01,false,"Administration","Rivera"
+"Gepq39","ADM",2907.30,44,2013-08-27,false,"Administration","Rivera"
+"Imrm40","ENG",9889.14,52,2006-01-17,false,"Engineering","Chen"

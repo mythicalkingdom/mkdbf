@@ -1,0 +1,25 @@
+ W  in <dir>
+   DEPT SALARY    AGE HIRED      ACTIVE REL1.TITLE           REL1.BOSS
+   ADM    7316.78  56 07/11/2004 F      Administration       Rivera
+   OPS    8865.02  20 09/01/2010 F      Operations           Silva
+   ENG    5784.62  20 09/13/2004 T      Engineering          Chen
+   ENG    6747.20  52 05/19/2016 T      Engineering          Chen
+   OPS    7015.38  20 07/07/2000 T      Operations           Silva
+   ADM    3589.48  36 09/13/2011 T      Administration       Rivera
+   ADM    5629.68  36 09/21/2008 T      Administration       Rivera
+   ENG    4762.19  36 02/09/2001 T      Engineering          Chen
+   HR     5593.35  52 07/07/2012 F      Human Resources      Okafor
+   ENG    4116.04  36 06/28/2007 T      Engineering          Chen
+   ENG    7632.16  36 07/15/2009 F      Engineering          Chen
+   HR     9455.58  20 11/02/2013 F      Human Resources      Okafor
+   OPS    7087.05  28 06/30/2005 T      Operations           Silva
+   OPS    5907.30  44 08/15/2014 T      Operations           Silva
+   ENG    4012.91  20 01/10/2000 F      Engineering          Chen
+   HR     3612.91  20 08/13/2015 F      Human Resources      Okafor
+   HR     4681.79  36 01/21/2012 T      Human Resources      Okafor
+   HR     2609.43  20 08/25/2009 T      Human Resources      Okafor
+   OPS    8760.10  52 10/06/2015 F      Operations           Silva
+   ADM    5168.84  44 02/21/2011 F      Administration       Rivera
+   ADM    8520.60  20 12/24/2008 F      Administration       Rivera
+ W   Record 3 of 40   [Table]                                             Found
+ F1 Help  F2 Form  F3 Goto  F4 Find  F5 Add  F6 Del  F7 Sort  F9 Filter  ^O Menu

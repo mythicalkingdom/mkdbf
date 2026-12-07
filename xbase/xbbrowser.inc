@@ -494,6 +494,20 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Result := CArea(k).FieldType(CFld(k));
       End;
 
+    { column k as it is written in an expression: NAME, or REL1->NAME for a field of a related table }
+    Function CExpr(k: Integer): String;
+      Begin
+      If k <= NOwn Then
+        Result := UpperCase(A.FieldNameOf(k))
+      Else
+        Result := UpperCase(CArea(k).Alias) + '->' + UpperCase(CArea(k).FieldNameOf(CFld(k)));
+      End;
+
+    Function CLen(k: Integer): Integer;
+      Begin
+      Result := CArea(k).FieldLen(CFld(k));
+      End;
+
     { the related record for the record the table stands on; False when nothing matches }
     Function Linked(k: Integer): Boolean;
       Var
@@ -806,10 +820,10 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         T: String;
 
       Begin
-      If A.FieldType(k) in ['M', 'G', 'P'] Then
-        T := A.MemoText(k)
+      If CType(k) in ['M', 'G', 'P'] Then
+        T := CMemo(k)
       Else
-        T := CellText(A, k);
+        T := CCell(k);
       Result := Pos(UpperCase(What), UpperCase(T)) > 0;
       End;
 
@@ -827,8 +841,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         Begin
         L := TStringList.Create;
         Try
-          For j := 1 to A.FieldCount Do
-            L.Add(UpperCase(A.FieldNameOf(j)));
+          For j := 1 to CCount Do
+            L.Add(CName(j));
           Sel := PickList(S, 'Look in which field?', L, ColIdx);
         Finally
           L.Free;
@@ -1020,14 +1034,19 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
           Begin
           F := TStringList.Create;
           Try
-            For j := 1 to A.FieldCount Do
-              F.Add(UpperCase(A.FieldNameOf(j)));
+            For j := 1 to CCount Do
+              F.Add(CName(j));
             k := PickList(S, 'Sort by which field?', F, ColIdx);
+            If k >= NOwn Then
+              Begin
+              Notice(S, 'Sort by the field here that points at it', True);
+              Exit;
+              End;
           Finally
             F.Free;
           End;
           If k < 0 Then Exit;
-          If A.FieldType(k + 1) in ['M', 'G', 'P', 'L', 'B', '0'] Then
+          If CType(k + 1) in ['M', 'G', 'P', 'L', 'B', '0'] Then
             Begin
             Notice(S, 'Records cannot be sorted on this kind of field', True);
             Exit;
@@ -1041,8 +1060,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
             L.Free;
           End;
           If Dir_ < 0 Then Exit;
-          Key := UpperCase(A.FieldNameOf(k + 1));
-          If A.FieldType(k + 1) = 'C' Then Key := 'UPPER(' + Key + ')';
+          Key := CExpr(k + 1);
+          If CType(k + 1) = 'C' Then Key := 'UPPER(' + Key + ')';
           Fn := ChangeFileExt(Path, '') + '_' + LowerCase(A.FieldNameOf(k + 1));
           If Dir_ = 1 Then Fn := Fn + '_desc';
           Fn := Fn + '.ndx';
@@ -1119,15 +1138,15 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Narrow := (Sel = 1) and (A.FilterText <> '');
       L := TStringList.Create;
       Try
-        For k := 1 to A.FieldCount Do
-          L.Add(UpperCase(A.FieldNameOf(k)));
+        For k := 1 to CCount Do
+          L.Add(CName(k));
         k := PickList(S, 'Which field?', L, ColIdx);
       Finally
         L.Free;
       End;
       If k < 0 Then Exit;
       Inc(k);
-      T := A.FieldType(k);
+      T := CType(k);
       If T in ['M', 'G', 'P', 'B', '0'] Then
         Begin
         Notice(S, 'Records cannot be chosen by this kind of field', True);
@@ -1146,13 +1165,13 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         Else
           For Op := 1 to 8 Do
             L.Add(Ops[Op]);
-        Op := PickList(S, UpperCase(A.FieldNameOf(k)) + ' ...', L, 0);
+        Op := PickList(S, CName(k) + ' ...', L, 0);
       Finally
         L.Free;
       End;
       If Op < 0 Then Exit;
       If T = 'C' Then Op := Op Else If T = 'L' Then Op := Op + 1 Else Op := Op + 1;
-      Fld := UpperCase(A.FieldNameOf(k));
+      Fld := CExpr(k);
       If Op >= 7 Then
         Begin
         E := 'EMPTY(' + Fld + ')';
@@ -1161,7 +1180,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Else
         Begin
         Txt := '';
-        If Not Prompt(S, 'Filter', UpperCase(A.FieldNameOf(k)) + ' ' + Ops[Op] + ' ...', Txt, 30) Then Exit;
+        If Not Prompt(S, 'Filter', CName(k) + ' ' + Ops[Op] + ' ...', Txt, 30) Then Exit;
         If Op = 0 Then
           Begin
           If (Pos('"', Txt) > 0) Then Begin Notice(S, 'Leave the quote marks out', True); Exit; End;
@@ -1170,7 +1189,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         Else
           Begin
           If T <> 'C' Then
-            If Not ParseEdit(A, k, Txt, V, Err) Then
+            If Not ParseEdit(CArea(k), CFld(k), Txt, V, Err) Then
               Begin
               Notice(S, Err, True);
               Exit;
@@ -1327,33 +1346,33 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
 
       Begin
       ShownRecs(R);
-      SetLength(Wd, A.FieldCount);
-      For j := 1 to A.FieldCount Do
+      SetLength(Wd, CCount);
+      For j := 1 to CCount Do
         Begin
-        Wd[j - 1] := Length(A.FieldNameOf(j));
-        If A.FieldType(j) in ['M', 'G', 'P'] Then
+        Wd[j - 1] := Length(CName(j));
+        If CType(j) in ['M', 'G', 'P'] Then
           Begin
           If Wd[j - 1] < 4 Then Wd[j - 1] := 4;
           End
         Else
-          If A.FieldLen(j) > Wd[j - 1] Then Wd[j - 1] := A.FieldLen(j);
-        If A.FieldType(j) = 'D' Then
+          If CLen(j) > Wd[j - 1] Then Wd[j - 1] := CLen(j);
+        If CType(j) = 'D' Then
           If Wd[j - 1] < 10 Then Wd[j - 1] := 10;
         End;
       Lines := TStringList.Create;
       Try
         Row := '';
-        For j := 1 to A.FieldCount Do
-          Row := Row + PadRight(UpperCase(A.FieldNameOf(j)), Wd[j - 1]) + ' ';
+        For j := 1 to CCount Do
+          Row := Row + PadRight(CName(j), Wd[j - 1]) + ' ';
         Lines.Add(TrimRight(Row));
         For n := 0 to High(R) Do
           Begin
           A.GoRec(R[n]);
           Row := '';
-          For j := 1 to A.FieldCount Do
+          For j := 1 to CCount Do
             Begin
-            T := StringReplace(CellText(A, j), #13#10, ' ', [rfReplaceAll]);
-            If A.FieldType(j) in ['N', 'F'] Then
+            T := StringReplace(CCell(j), #13#10, ' ', [rfReplaceAll]);
+            If CType(j) in ['N', 'F'] Then
               Row := Row + StringOfChar(' ', Wd[j - 1] - Length(T)) + T + ' '
             Else
               Row := Row + PadRight(T, Wd[j - 1]) + ' ';
@@ -1469,26 +1488,31 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
           Lines := TStringList.Create;
           Try
             Row := '';
-            For j := 1 to A.FieldCount Do
+            For j := 1 to CCount Do
               Begin
               If j > 1 Then Row := Row + ',';
-              Row := Row + '"' + UpperCase(A.FieldNameOf(j)) + '"';
+              Row := Row + '"' + CName(j) + '"';
               End;
             Lines.Add(Row);
             For n := 0 to High(R) Do
               Begin
               A.GoRec(R[n]);
               Row := '';
-              For j := 1 to A.FieldCount Do
+              For j := 1 to CCount Do
                 Begin
                 If j > 1 Then Row := Row + ',';
-                V := A.GetFieldVal(j);
-                If A.FieldType(j) in ['M', 'G', 'P'] Then
-                  T := '"' + StringReplace(A.MemoText(j), '"', '""', [rfReplaceAll]) + '"'
+                If Not Linked(j) Then
+                  Begin
+                  If CType(j) in ['C', 'M', 'G', 'P', 'D'] Then Row := Row + '""' Else Row := Row + '';
+                  Continue;
+                  End;
+                V := CArea(j).GetFieldVal(CFld(j));
+                If CType(j) in ['M', 'G', 'P'] Then
+                  T := '"' + StringReplace(CMemo(j), '"', '""', [rfReplaceAll]) + '"'
                 Else
                   Case V.Kind Of
                     xkChar: T := '"' + StringReplace(TrimRight(V.S), '"', '""', [rfReplaceAll]) + '"';
-                    xkNum: T := Trim(NumToText(V.N, A.FieldLen(j), A.FieldDec(j)));
+                    xkNum: T := Trim(NumToText(V.N, CLen(j), CArea(j).FieldDec(CFld(j))));
                     xkDate:
                       If Round(V.N) = 0 Then T := ''
                       Else
@@ -1755,6 +1779,13 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         Ar: TArea;
 
       Begin
+      If Pos('->', A.FilterText) > 0 Then
+        Begin
+        PendRec := CurRec;                       { a filter uses them: open the table afresh }
+        Reload := True;
+        Leave := True;
+        Exit;
+        End;
       n := A.Num;
       For q := 0 to High(XArea) Do
         Begin

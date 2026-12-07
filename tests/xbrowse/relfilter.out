@@ -1,0 +1,25 @@
+ W  in <dir>
+   NAME         DEPT SALARY    AGE HIRED      ACTIVE REL1.TITLE
+   Ixme 3       ENG    5784.62  20 09/13/2004 T      Engineering
+   Ojun 4       ENG    6747.20  52 05/19/2016 T      Engineering
+   Qrim 8       ENG    4762.19  36 02/09/2001 T      Engineering
+   Ojvh10       ENG    4116.04  36 06/28/2007 T      Engineering
+   Adlv11       ENG    7632.16  36 07/15/2009 F      Engineering
+   Eeng15       ENG    4012.91  20 01/10/2000 F      Engineering
+   Oywt25       ENG    5235.64  36 09/12/2013 T      Engineering
+   Cwfz31       ENG    8454.19  44 09/15/2012 T      Engineering
+   Imwa33       ENG    9032.86  44 05/27/2014 T      Engineering
+   Cefw35       ENG    7254.19  44 07/30/2013 T      Engineering
+   Imrm40       ENG    9889.14  52 01/17/2006 F      Engineering
+
+
+
+
+
+
+
+
+
+
+ W   Record 3 of 40   filter: AT("ENGIN", UPPER(REL1->TITLE)   11 records match
+ F1 Help  F2 Form  F3 Goto  F4 Find  F5 Add  F6 Del  F7 Sort  F9 Filter  ^O Menu
