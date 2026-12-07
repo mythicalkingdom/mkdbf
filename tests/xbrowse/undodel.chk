@@ -1,0 +1,5 @@
+USE w
+GO 1
+? DELETED()
+GO 2
+? DELETED()

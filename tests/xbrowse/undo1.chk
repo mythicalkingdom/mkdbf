@@ -1,0 +1,5 @@
+USE w
+GO 2
+? Name, Dept, Salary, Age, Hired, Active
+GO 1
+? Name

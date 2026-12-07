@@ -127,7 +127,7 @@ Function ParseEdit(A: TArea; k: Integer; Const Txt: String; Out V: TXVal; Out Er
   End;
 
 { keys fed to the screen from a text: letters as they are, <Enter> <Esc> <Up> <Down> <Left> <Right> <Home> <End>
-  <PgUp> <PgDn> <Del> <Ins> <Tab> <BTab> <Bksp> <F1> .. <F10>, <Ctrl-O>, <Ctrl-P>, <Ctrl-W>, and << for a < }
+  <PgUp> <PgDn> <Del> <Ins> <Tab> <BTab> <Bksp> <F1> .. <F10>, <Ctrl-O>, <Ctrl-P>, <Ctrl-W>, <Ctrl-Z>, <Ctrl-Y>, and << for a < }
 { the colour scheme is kept in a small file: $XBROWSE_INI, else .xbrowse in the home folder (xbrowse.ini in APPDATA) }
 Function SettingsFile: String;
   Begin
@@ -188,9 +188,9 @@ Procedure SaveSettings(Colours: Integer);
 
 Procedure FeedKeys(Scr: TXScreen; Const T: String);
   Const
-    Names: Array[0..27] of String = ('ENTER', 'ESC', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'HOME', 'END', 'PGUP', 'PGDN',
-      'DEL', 'INS', 'TAB', 'BTAB', 'BKSP', 'CTRL-O', 'CTRL-P', 'CTRL-W', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10');
-    Codes: Array[0..27] of Integer = (13, 27, 5, 24, 19, 4, 1, 6, 18, 3, 7, 22, 9, 271, 8, 15, 16, 23, 28, -1, -2, -3, -4, -5, -6, -7, -8, -9);
+    Names: Array[0..29] of String = ('ENTER', 'ESC', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'HOME', 'END', 'PGUP', 'PGDN',
+      'DEL', 'INS', 'TAB', 'BTAB', 'BKSP', 'CTRL-O', 'CTRL-P', 'CTRL-W', 'CTRL-Z', 'CTRL-Y', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10');
+    Codes: Array[0..29] of Integer = (13, 27, 5, 24, 19, 4, 1, 6, 18, 3, 7, 22, 9, 271, 8, 15, 16, 23, 26, 25, 28, -1, -2, -3, -4, -5, -6, -7, -8, -9);
   Var
     i, p, k: Integer;
     N: String;
@@ -231,6 +231,15 @@ Procedure FeedKeys(Scr: TXScreen; Const T: String);
     Inc(i);
     End;
   End;
+
+Type
+  { one change that Ctrl-Z can take back: a field value (Fld > 0), the deleted mark (Fld = 0) or a new record (Fld = -1) }
+  TUndo = Record
+    Ar: TArea;
+    Rec, ARec: LongInt;                 { the record in Ar, and the record of the table on the screen to go back to }
+    Fld, Grp: Integer;
+    Old, New: TXVal;
+    End;
 
 Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
   Var
@@ -359,6 +368,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
     Var
       Wid: Array of Integer;
       NOwn, NRel: Integer;
+      Jr: Array of TUndo;                       { the changes made, oldest first; the first JrN can be undone, the rest redone }
+      JrN, Grp: Integer;
       XArea: Array of TArea;
       XFld: Array of Integer;
       XName: Array of String;
@@ -607,6 +618,107 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       S.GoTo_(CurRow + 2, CellX(ColIdx));
       End;
 
+    Procedure ShowRecord(Rec: LongInt); Forward;
+
+    { ---- undo ---- }
+    Procedure Journal(Ar: TArea; Rec: LongInt; Fld: Integer; Const Old, New: TXVal);
+      Var
+        q: Integer;
+
+      Begin
+      SetLength(Jr, JrN);                              { a new change ends the redo list }
+      If JrN >= 500 Then
+        Begin
+        For q := 1 to JrN - 1 Do
+          Jr[q - 1] := Jr[q];
+        Dec(JrN);
+        SetLength(Jr, JrN);
+        End;
+      SetLength(Jr, JrN + 1);
+      Jr[JrN].Ar := Ar;
+      Jr[JrN].Rec := Rec;
+      Jr[JrN].ARec := CurRec;
+      Jr[JrN].Fld := Fld;
+      Jr[JrN].Grp := Grp;
+      Jr[JrN].Old := Old;
+      Jr[JrN].New := New;
+      Inc(JrN);
+      End;
+
+    { StoreField that remembers the old value }
+    Procedure PutField(Ar: TArea; k: Integer; Const V: TXVal);
+      Var
+        Old: TXVal;
+
+      Begin
+      If Ar.FieldType(k) = 'M' Then Old := VChar(Ar.MemoText(k)) Else Old := Ar.GetFieldVal(k);
+      StoreField(Ar, k, V);
+      Journal(Ar, Ar.RecNo, k, Old, V);
+      End;
+
+    Procedure ApplyUndo(Const E: TUndo; Back: Boolean);
+      Var
+        V: TXVal;
+        Del: Boolean;
+
+      Begin
+      E.Ar.GoRec(E.Rec);
+      If E.Fld > 0 Then
+        Begin
+        If Back Then V := E.Old Else V := E.New;
+        StoreField(E.Ar, E.Fld, V);
+        End
+      Else
+        Begin
+        If E.Fld = 0 Then
+          Begin
+          If Back Then Del := E.Old.B Else Del := E.New.B;
+          End
+        Else
+          Del := Back;                                 { a new record: undoing it marks it deleted }
+        ExecLine('SELECT ' + IntToStr(E.Ar.Num));
+        If Del Then ExecLine('DELETE') Else ExecLine('RECALL');
+        End;
+      End;
+
+    Procedure UndoRedo(Back: Boolean);
+      Var
+        g, n, Rec: Integer;
+        R: LongInt;
+
+      Begin
+      If (Back and (JrN = 0)) or ((Not Back) and (JrN >= Length(Jr))) Then
+        Begin
+        If Back Then Msg := 'Nothing to undo' Else Msg := 'Nothing to redo';
+        Exit;
+        End;
+      n := 0;
+      R := 0;
+      Try
+        If Back Then g := Jr[JrN - 1].Grp Else g := Jr[JrN].Grp;
+        While (Back and (JrN > 0) and (Jr[JrN - 1].Grp = g)) or ((Not Back) and (JrN < Length(Jr)) and (Jr[JrN].Grp = g)) Do
+          Begin
+          If Back Then Dec(JrN);
+          ApplyUndo(Jr[JrN], Back);
+          R := Jr[JrN].ARec;
+          If Jr[JrN].Fld = -1 Then R := Jr[JrN].Rec;
+          If Not Back Then Inc(JrN);
+          Inc(n);
+          End;
+      Except
+        On E: Exception Do
+          Notice(S, E.Message, True);
+      End;
+      A := Cur;
+      If (R > 0) and (R <= A.RecCount) Then
+        Begin
+        A.GoRec(R);
+        If PassFilter(Self, A) Then ShowRecord(R) Else A.GoRec(CurRec);
+        End;
+      If Back Then Msg := 'Undone' Else Msg := 'Done again';
+      If n > 1 Then Msg := Msg + ' (' + IntToStr(n) + ' changes)';
+      End;
+
     { ---- changing a value ---- }
     { edit field k of the current record at the screen place R, C; the key that ended it comes back, 0 for none }
     Function EditMemo(k: Integer): Integer;
@@ -624,7 +736,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Txt := CArea(k).MemoText(CFld(k));
       If MemoEdit(S, 'Memo ' + CName(k) + '  (record ' + IntToStr(CurRec) + ')', Txt) Then
         Try
-          StoreField(CArea(k), CFld(k), VChar(Txt));
+          Inc(Grp);
+          PutField(CArea(k), CFld(k), VChar(Txt));
           Msg := 'The memo was saved';
           Result := KEnter;
         Except
@@ -669,7 +782,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         First := 0;
       Until False;
       Try
-        StoreField(CArea(k), CFld(k), V);
+        Inc(Grp);
+        PutField(CArea(k), CFld(k), V);
         Result := EndK;
         If Result = 0 Then Result := KEnter;
       Except
@@ -788,6 +902,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         ExecLine('APPEND BLANK');
         If DetFK <> '' Then
           ExecLine('REPLACE ' + DetFK + ' WITH ' + DetLit);          { it belongs to the record we came from }
+        Inc(Grp);
+        Journal(A, A.RecNo, -1, VLogic(False), VLogic(False));
         ShowRecord(A.RecNo);
         ColIdx := 0;
         FormTop := 0;
@@ -802,11 +918,18 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
       Begin
       If CurRec = 0 Then Exit;
       A.GoRec(CurRec);
+      Inc(Grp);
       Try
         If A.DB^.IsDeleted(CurRec) Then
-          ExecLine('RECALL')
+          Begin
+          ExecLine('RECALL');
+          Journal(A, CurRec, 0, VLogic(True), VLogic(False));
+          End
         Else
+          Begin
           ExecLine('DELETE');
+          Journal(A, CurRec, 0, VLogic(False), VLogic(True));
+          End;
       Except
         On E: Exception Do
           Notice(S, E.Message, True);
@@ -1271,11 +1394,12 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
           Exit;
           End;
         If Not Ask(S, 'Change ' + IntToStr(Length(R)) + ' records?') Then Exit;
+        Inc(Grp);
         Try
           For j := 0 to High(R) Do
             Begin
             A.GoRec(R[j]);
-            StoreField(A, k, V);
+            PutField(A, k, V);
             End;
         Except
           On E: Exception Do
@@ -1287,10 +1411,12 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         Begin
         If What = 1 Then Txt := 'Delete' Else Txt := 'Bring back';
         If Not Ask(S, Txt + ' ' + IntToStr(Length(R)) + ' records?') Then Exit;
+        Inc(Grp);
         For j := 0 to High(R) Do
           Begin
           A.GoRec(R[j]);
           If What = 1 Then ExecLine('DELETE') Else ExecLine('RECALL');
+          Journal(A, R[j], 0, VLogic(What <> 1), VLogic(What = 1));
           End;
         Msg := IntToStr(Length(R)) + ' records done';
         End;
@@ -1601,6 +1727,7 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         L.Add('Ctrl-O / F10    the menu, also: fields from a related table (shown to the right,');
         L.Add('                and changeable), change the fields of the table, colours');
         L.Add('F6              mark the record deleted / bring it back');
+        L.Add('Ctrl-Z / Ctrl-Y take back the last change / do it again (this table, until you leave it)');
         L.Add('Ctrl-O          menu "records of another table that point at this one": a table of those');
         L.Add('                records only; new ones get the key; Esc comes back to this record');
         L.Add('Ctrl-O or F10   the menu (F10 is taken by some terminals)');
@@ -1786,6 +1913,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         Leave := True;
         Exit;
         End;
+      SetLength(Jr, 0);                          { the related areas it points at are going }
+      JrN := 0;
       n := A.Num;
       For q := 0 to High(XArea) Do
         Begin
@@ -1958,6 +2087,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
     Procedure DesignTable(Confirm: Boolean);
       Begin
       If Confirm and Not Ask(S, 'Change the fields? (indexes are not rebuilt)') Then Exit;
+      SetLength(Jr, 0);
+      JrN := 0;
       Try
         ExecLine('MODIFY STRUCTURE');
       Except
@@ -2225,6 +2356,9 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
     TableName := UpperCase(ChangeFileExt(ExtractFileName(Path), ''));
     NOwn := A.FieldCount;
     NRel := 0;
+    SetLength(Jr, 0);
+    JrN := 0;
+    Grp := 0;
     SetLength(XArea, 0);
     SetLength(XFld, 0);
     SetLength(XName, 0);
@@ -2276,6 +2410,8 @@ Function TXInterp.RunBrowser(Const Start, Keys: String): Integer;
         KF7: SortMenu;
         KF9: FilterMenu;
         16: PrintMenu;
+        26: UndoRedo(True);
+        25: UndoRedo(False);
         KF5: AddRecord;
         KF6: ToggleDelete;
         KF10, 15: Menu;

@@ -126,7 +126,8 @@ Roughly in the order we mean to do them.
 - [x] Make an index with a name of your own (F7 "Make an index with a name of my own"): pick one or more fields (or type an expression), the direction and the file name; a bad expression makes no file.
 - [x] One-to-many (menu "Show the records of another table that point at this one"): pick the table, the field there that holds the key and the field here it points at; the table opens showing only the matching records (a filter, title `of DEPT.CODE = ADM (Esc: back)`), new records get the key filled in, Esc comes back to the record you left. Drill-downs nest. Tests `drill`, `drillback`, `drilladd`. Not a split pane: one table at a time.
 - [x] Related fields in find (F4), filter (F9; written `REL1->TITLE`), the quick list and the CSV file. Sorting on one is refused (an index key can only name fields of its own table; the message says to sort by the field here that points at it). "Stop showing related tables" reopens the table when a filter uses them. REPORT/LABEL layouts can use `REL1->field` themselves. Tests `relfilter`, `relfind`, `relsort`, `relcsv`, `relunrel`.
-- [ ] Ideas left: a split pane showing the child records under the parent, printer output, undo.
+- [x] Undo: Ctrl-Z takes back the last change, Ctrl-Y does it again (up to 500 steps; typed values, memos, delete/recall, "change/delete every shown record" as one step; a new record is marked deleted, not removed). Cleared when the structure changes or related tables are stopped; no check for other users' changes. Tests `undo1`, `undo2`, `undodel`, `undoadd`, `undoadd2`, `undoglobal`, `undonone`.
+- [ ] Ideas left: a split pane showing the child records under the parent, printer output.
 
 ## Packaging
 - [x] `.deb` (`tools/mkdeb.sh`) and Windows installer (`installer/mkdbf.iss`, `tools/mkinstaller.sh`, `installer/build-installer.bat`).

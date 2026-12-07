@@ -1,0 +1,4 @@
+USE w
+? RecCount()
+GO BOTTOM
+? DELETED()
