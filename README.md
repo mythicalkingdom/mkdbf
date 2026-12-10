@@ -29,6 +29,9 @@ to change, remember the other MK projects that use it.
 
 ## Building
 
+The base units (`MKFile`, `MKPlat`, `MKString` ...) come from the project [mkrtl](https://github.com/mythicalkingdom/mkrtl), a git submodule: clone with `git clone --recurse-submodules` (or run `git submodule update --init`).
+A sibling checkout `../mkrtl` is used first when it exists, `MKRTL=dir` overrides it.
+
 ```sh
 ./build.sh          # compile the test programs (which compiles all the units) into build/
 ./build.sh test     # build, then run every test
