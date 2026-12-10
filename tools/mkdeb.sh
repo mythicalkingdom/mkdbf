@@ -4,14 +4,15 @@
 # the licence, a menu entry for xbrowse and a few sample tables.  Needs fpc, fakeroot and dpkg-deb.
 set -e
 cd "$(dirname "$0")/.."
+. tools/mkrtl.sh || exit 1   # MKRTL: the base units (sibling ../mkrtl, the submodule mkrtl, or $MKRTL)
 VERSION=$(sed -n "s/^ *XBVersion = '\(.*\)';/\1/p" xbase/xbver.inc)
 [ -n "$VERSION" ] || { echo "no version in xbase/xbver.inc"; exit 1; }
 ARCH=$(dpkg --print-architecture)
 STAGE=build/deb-stage
 OUT=build/mkdbf_${VERSION}_${ARCH}.deb
 mkdir -p build
-fpc -B -O2 -vewn -Fusrc -Fisrc -Fuxbase -FUbuild -FEbuild xbase/xb.pas > /dev/null
-fpc -B -O2 -vewn -Fusrc -Fisrc -Fuxbase -FUbuild -FEbuild xbase/xbrowse.pas > /dev/null
+fpc -B -O2 -vewn -Fusrc -Fu"$MKRTL/src" -Fi"$MKRTL/src" -Fisrc -Fuxbase -FUbuild -FEbuild xbase/xb.pas > /dev/null
+fpc -B -O2 -vewn -Fusrc -Fu"$MKRTL/src" -Fi"$MKRTL/src" -Fisrc -Fuxbase -FUbuild -FEbuild xbase/xbrowse.pas > /dev/null
 [ -d "$STAGE" ] && rm -r "$STAGE"
 install -d "$STAGE/usr/bin" "$STAGE/usr/share/man/man1" "$STAGE/usr/share/doc/mkdbf/examples" "$STAGE/usr/share/applications" "$STAGE/usr/share/lintian/overrides"
 install -m 755 build/xb build/xbrowse "$STAGE/usr/bin/"

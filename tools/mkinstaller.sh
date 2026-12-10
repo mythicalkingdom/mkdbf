@@ -5,6 +5,7 @@
 # mingw-w64 binutils) and wine with Inno Setup 6 or 7 installed in C:\Program Files.
 set -e
 cd "$(dirname "$0")/.."
+. tools/mkrtl.sh || exit 1   # MKRTL: the base units (sibling ../mkrtl, the submodule mkrtl, or $MKRTL)
 FPCUP=${FPCUP:-$HOME/fpcupdeluxe}
 PPC=$FPCUP/fpc/bin/x86_64-linux/ppcrossx64
 [ -x "$PPC" ] || { echo "no cross compiler at $PPC (set FPCUP)"; exit 1; }
@@ -18,7 +19,7 @@ VERSION=$(sed -n "s/^ *XBVersion = '\(.*\)';/\1/p" xbase/xbver.inc)
 export WINEDEBUG=-all
 BIN=build/win64
 mkdir -p "$BIN"
-FPC="$PPC -Twin64 -Px86_64 -XPx86_64-w64-mingw32- -Fu$FPCUP/fpcsrc/rtl/units/x86_64-win64 -B -O2 -vewn -Fusrc -Fisrc -Fuxbase -FU$BIN -FE$BIN"
+FPC="$PPC -Twin64 -Px86_64 -XPx86_64-w64-mingw32- -Fu$FPCUP/fpcsrc/rtl/units/x86_64-win64 -B -O2 -vewn -Fusrc -Fu"$MKRTL/src" -Fi"$MKRTL/src" -Fisrc -Fuxbase -FU$BIN -FE$BIN"
 $FPC xbase/xb.pas > /dev/null
 $FPC xbase/xbrowse.pas > /dev/null
 x86_64-w64-mingw32-strip --strip-unneeded "$BIN/xb.exe" "$BIN/xbrowse.exe"

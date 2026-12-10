@@ -10,6 +10,7 @@
 #   ./build.sh clean     remove build/ output
 set -e
 cd "$(dirname "$0")"
+. tools/mkrtl.sh || exit 1   # MKRTL: the base units (sibling ../mkrtl, the submodule mkrtl, or $MKRTL)
 mkdir -p build
 
 case "$1" in
@@ -20,7 +21,7 @@ esac
 
 # which compiler and where the programs go: the native ones, or the Windows ones run under wine
 BIN=build; EXE=; RUN=
-FPC="fpc -B -vewn -Fusrc -Fisrc -Fuxbase -FUbuild -FEbuild"
+FPC="fpc -B -vewn -Fusrc -Fu"$MKRTL/src" -Fi"$MKRTL/src" -Fisrc -Fuxbase -FUbuild -FEbuild"
 if [ "$1" = "win" ]; then
   FPCUP=${FPCUP:-$HOME/fpcupdeluxe}
   PPC=$FPCUP/fpc/bin/x86_64-linux/ppcrossx64
@@ -31,7 +32,7 @@ if [ "$1" = "win" ]; then
   BIN=build/win64; EXE=.exe; RUN=wine64
   export WINEDEBUG=-all
   mkdir -p "$BIN"
-  FPC="$PPC -Twin64 -Px86_64 -XPx86_64-w64-mingw32- -Fu$FPCUP/fpcsrc/rtl/units/x86_64-win64 -Fu$FPCUP/fpcsrc/packages/hash/src -Fu$FPCUP/fpcsrc/packages/fcl-base/src -Fu$FPCUP/fpcsrc/packages/regexpr/src -B -vewn -Fusrc -Fisrc -Fuxbase -FU$BIN -FE$BIN"
+  FPC="$PPC -Twin64 -Px86_64 -XPx86_64-w64-mingw32- -Fu$FPCUP/fpcsrc/rtl/units/x86_64-win64 -Fu$FPCUP/fpcsrc/packages/hash/src -Fu$FPCUP/fpcsrc/packages/fcl-base/src -Fu$FPCUP/fpcsrc/packages/regexpr/src -B -vewn -Fusrc -Fu"$MKRTL/src" -Fi"$MKRTL/src" -Fisrc -Fuxbase -FU$BIN -FE$BIN"
 fi
 
 # -B rebuilds every unit, so a stale .ppu can never hide a source change.

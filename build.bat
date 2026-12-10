@@ -7,6 +7,12 @@ rem fpc must be on the PATH.  The Python structure checks (tests\*check.py) run 
 rem Set NOBUILD=1 to run the tests on the programs already in build\.
 setlocal enableextensions enabledelayedexpansion
 cd /d "%~dp0"
+if not defined MKRTL if exist ..\mkrtl\src\MKFile.pas set "MKRTL=..\mkrtl"
+if not defined MKRTL set "MKRTL=mkrtl"
+if not exist "%MKRTL%\src\MKFile.pas" (
+  echo MKFile.pas was not found in %MKRTL%\src: run git submodule update --init, put the project mkrtl next to this one, or set MKRTL.
+  exit /b 1
+)
 set "ROOT=%~dp0"
 if /i "%1"=="clean" (
   if exist build del /q build\* 2>nul
@@ -22,12 +28,12 @@ if errorlevel 1 (
 )
 rem -B rebuilds every unit, so a stale .ppu can never hide a source change.
 for %%P in (dumpdbf testndx testmdx testdbf testcdx testntx testnsx testabs testsort testmemo dumpcdx) do (
-  fpc -B -vewn -Fusrc -Fisrc -FUbuild -FEbuild tests\%%P.pas
+  fpc -B -vewn -Fusrc -Fu%MKRTL%\src -Fi%MKRTL%\src -Fisrc -FUbuild -FEbuild tests\%%P.pas
   if errorlevel 1 exit /b 1
 )
-fpc -B -vewn -Fusrc -Fisrc -Fuxbase -FUbuild -FEbuild xbase\xb.pas
+fpc -B -vewn -Fusrc -Fu%MKRTL%\src -Fi%MKRTL%\src -Fisrc -Fuxbase -FUbuild -FEbuild xbase\xb.pas
 if errorlevel 1 exit /b 1
-fpc -B -vewn -Fusrc -Fisrc -Fuxbase -FUbuild -FEbuild xbase\xbrowse.pas
+fpc -B -vewn -Fusrc -Fu%MKRTL%\src -Fi%MKRTL%\src -Fisrc -Fuxbase -FUbuild -FEbuild xbase\xbrowse.pas
 if errorlevel 1 exit /b 1
 :built
 if /i not "%1"=="test" exit /b 0
